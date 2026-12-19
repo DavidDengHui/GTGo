@@ -341,6 +341,7 @@ private struct HCMWebViewHost: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        coordinator.detach()
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: WeChatJSBridge.handlerName)
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: WeChatJSBridge.pullHandlerName)
     }
@@ -385,6 +386,45 @@ private struct HCMWebViewHost: UIViewRepresentable {
         private var scrollTopArmed = false
         private var lastOffsetY: CGFloat = 0
         private var lastTopFireAt = Date.distantPast
+        private var latestKeyboardFrame: CGRect?
+
+        @objc private func keyboardWillChangeFrame(_ note: Notification) {
+            latestKeyboardFrame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+            scheduleKeyboardInsetSync()
+        }
+
+        @objc private func keyboardWillHide(_ note: Notification) {
+            latestKeyboardFrame = nil
+            scheduleKeyboardInsetSync()
+        }
+
+        private func scheduleKeyboardInsetSync() {
+            for delay in [0.0, 0.12, 0.32] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    self?.applyKeyboardInsetToWebView()
+                }
+            }
+        }
+
+        private func applyKeyboardInsetToWebView() {
+            guard let webView, let window = webView.window else { return }
+            var overlap: CGFloat = 0
+            if let kb = latestKeyboardFrame {
+                let webRect = webView.convert(webView.bounds, to: window)
+                let kbRect = CGRect(x: window.bounds.minX, y: kb.minY, width: window.bounds.width, height: kb.height)
+                let inter = webRect.intersection(kbRect)
+                if !inter.isNull, !inter.isEmpty {
+                    overlap = max(0, inter.height)
+                }
+            }
+            let css = overlap > 1 ? String(format: "%.1f", Double(overlap)) : "0"
+            webView.evaluateJavaScript("window.__gtgoHandleKeyboard && window.__gtgoHandleKeyboard(\(css))")
+        }
+
+        func detach() {
+            NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+            NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardWillHideNotification, object: nil)
+        }
 
         /// 不满屏页面垫 1pt 可滚动量：让系统「点选中的 Tab/状态栏回顶」能命中本 WebView，
         /// 再由 contentOffset 观察转发为页面内滚动容器回顶。
@@ -424,6 +464,8 @@ private struct HCMWebViewHost: UIViewRepresentable {
         func attach(_ webView: WKWebView, uaMode: String) {
             self.webView = webView
             self.lastUA = uaMode
+            NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillChangeFrame(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+            NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillHide(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
             scrollObs?.invalidate()
             scrollObs = webView.scrollView.observe(\.contentOffset, options: [.new]) { [weak self, weak webView] sv, _ in
                 guard let self, let webView, self.scrollTopArmed else { return }

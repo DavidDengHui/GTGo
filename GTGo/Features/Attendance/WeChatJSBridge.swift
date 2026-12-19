@@ -894,6 +894,219 @@ enum WeChatJSBridge {
             opts.refreshLocation = function () { return manualRefresh(model, opts); };
           } catch (e) {}
         };
+        var fixHcFooter = function () {
+          try {
+            var offset = Number(window.__gtgoTabInset) || 83;
+            var views = document.querySelectorAll('.hc-view');
+            for (var i = 0; i < views.length; i++) {
+              var v = views[i];
+              var f = v.querySelector(':scope > .hc-view-footer');
+              if (!f) { continue; }
+              var fr = f.getBoundingClientRect();
+              if (fr.width < 20 || fr.height < 10) { continue; }
+              if (fr.bottom > innerHeight - offset + 2) {
+                if (v.getAttribute('data-gtgo-hvbase') == null) {
+                  v.setAttribute('data-gtgo-hvbase', v.style.getPropertyValue('padding-bottom') || '');
+                  v.setAttribute('data-gtgo-hvbox', v.style.getPropertyValue('box-sizing') || '');
+                }
+                v.style.setProperty('box-sizing', 'border-box', 'important');
+                v.style.setProperty('padding-bottom', Math.max(0, Math.round(offset + 12)) + 'px', 'important');
+              } else if (v.hasAttribute('data-gtgo-hvbase')) {
+                var base = v.getAttribute('data-gtgo-hvbase') || '';
+                var box = v.getAttribute('data-gtgo-hvbox') || '';
+                if (base) { v.style.setProperty('padding-bottom', base, 'important'); } else { v.style.removeProperty('padding-bottom'); }
+                if (box) { v.style.setProperty('box-sizing', box, 'important'); } else { v.style.removeProperty('box-sizing'); }
+                v.removeAttribute('data-gtgo-hvbase');
+                v.removeAttribute('data-gtgo-hvbox');
+              }
+            }
+          } catch (e) {}
+        };
+        var kbState = { inset: 0, scroller: null, pad: '', box: '', imgFixed: null, imgDisplay: '', fieldFixed: null, fieldTransform: '', fieldShift: 0 };
+        var findFixedAncestor = function (el) {
+          var cur = el;
+          while (cur && cur !== document.body) {
+            try {
+              var cs = getComputedStyle(cur);
+              if (cs && (cs.position === 'fixed' || cs.position === 'absolute')) { return cur; }
+            } catch (e) {}
+            cur = cur.parentElement;
+          }
+          return null;
+        };
+        var restoreKb = function () {
+          try {
+            if (kbState.scroller) {
+              if (kbState.pad) { kbState.scroller.style.setProperty('padding-bottom', kbState.pad, 'important'); }
+              else { kbState.scroller.style.removeProperty('padding-bottom'); }
+              if (kbState.box) { kbState.scroller.style.setProperty('box-sizing', kbState.box, 'important'); }
+              else { kbState.scroller.style.removeProperty('box-sizing'); }
+            }
+          } catch (e) {}
+          kbState.scroller = null;
+          kbState.pad = '';
+          kbState.box = '';
+          try {
+            if (kbState.imgFixed) {
+              if (kbState.imgDisplay) { kbState.imgFixed.style.setProperty('display', kbState.imgDisplay, 'important'); }
+              else { kbState.imgFixed.style.removeProperty('display'); }
+            }
+          } catch (e) {}
+          kbState.imgFixed = null;
+          kbState.imgDisplay = '';
+          try {
+            if (kbState.fieldFixed) {
+              if (kbState.fieldTransform) { kbState.fieldFixed.style.setProperty('transform', kbState.fieldTransform, 'important'); }
+              else { kbState.fieldFixed.style.removeProperty('transform'); }
+            }
+          } catch (e) {}
+          kbState.fieldFixed = null;
+          kbState.fieldTransform = '';
+          kbState.fieldShift = 0;
+        };
+        var applyKeyboardLayout = function () {
+          try {
+            var active = document.activeElement;
+            var editing = !!(active && /^(INPUT|TEXTAREA)$/.test(active.tagName || ''));
+            var rect = editing ? active.getBoundingClientRect() : null;
+            var inset = Math.max(0, Number(kbState.inset) || 0);
+            var vvH = (window.visualViewport && window.visualViewport.height) ? window.visualViewport.height : window.innerHeight;
+            var visibleBottom = window.innerHeight;
+            if (inset > 20) { visibleBottom = window.innerHeight - inset; }
+            else if (vvH < window.innerHeight - 40) { visibleBottom = vvH; }
+            var kbOpen = editing && (visibleBottom < window.innerHeight - 40 || (rect && (rect.bottom > visibleBottom - 12 || rect.top < 8)));
+            var imgField = document.querySelector('[data-key="images"]');
+            var fixedImg = imgField ? findFixedAncestor(imgField) : null;
+            if (kbOpen) {
+              if (fixedImg && !kbState.imgFixed) {
+                kbState.imgFixed = fixedImg;
+                kbState.imgDisplay = fixedImg.style.getPropertyValue('display') || '';
+                fixedImg.style.setProperty('display', 'none', 'important');
+              }
+              var activeFixed = findFixedAncestor(active);
+              if (activeFixed && activeFixed !== fixedImg) {
+                // HCM 外勤原因输入框自身是 position: fixed 固定在底部；
+                // 键盘弹出时滚动容器无法带动它，直接把固定字段上移到键盘上方。
+                restoreKbScrollerOnly();
+                if (kbState.fieldFixed && kbState.fieldFixed !== activeFixed) {
+                  try {
+                    if (kbState.fieldTransform) { kbState.fieldFixed.style.setProperty('transform', kbState.fieldTransform, 'important'); }
+                    else { kbState.fieldFixed.style.removeProperty('transform'); }
+                  } catch (e) {}
+                  kbState.fieldFixed = null; kbState.fieldTransform = ''; kbState.fieldShift = 0;
+                }
+                if (!kbState.fieldFixed) {
+                  kbState.fieldFixed = activeFixed;
+                  kbState.fieldTransform = activeFixed.style.getPropertyValue('transform') || '';
+                  kbState.fieldShift = 0;
+                }
+                var fRect = activeFixed.getBoundingClientRect();
+                var baseBottom = fRect.bottom + kbState.fieldShift;
+                var desiredBottom = visibleBottom - 14;
+                var shift = Math.max(0, Math.ceil(baseBottom - desiredBottom));
+                if (shift > 0) {
+                  var tr = 'translateY(-' + shift + 'px)';
+                  if (kbState.fieldTransform && kbState.fieldTransform !== 'none') { tr = kbState.fieldTransform + ' ' + tr; }
+                  try { activeFixed.style.setProperty('transform', tr, 'important'); } catch (e) {}
+                } else if (kbState.fieldTransform) {
+                  try { activeFixed.style.setProperty('transform', kbState.fieldTransform, 'important'); } catch (e) {}
+                }
+                kbState.fieldShift = shift;
+              } else {
+                if (kbState.fieldFixed) {
+                  try {
+                    if (kbState.fieldTransform) { kbState.fieldFixed.style.setProperty('transform', kbState.fieldTransform, 'important'); }
+                    else { kbState.fieldFixed.style.removeProperty('transform'); }
+                  } catch (e) {}
+                  kbState.fieldFixed = null; kbState.fieldTransform = ''; kbState.fieldShift = 0;
+                }
+                var sc = null;
+                var cur = active.parentElement;
+                while (cur && cur !== document.body) {
+                  try {
+                    var cs = getComputedStyle(cur);
+                    var oy = cs.overflowY;
+                    if ((oy === 'auto' || oy === 'scroll' || oy === 'overlay') && cur.clientHeight > 40) { sc = cur; break; }
+                  } catch (e) {}
+                  cur = cur.parentElement;
+                }
+                if (!sc) { sc = document.querySelector('.hc-view') || document.querySelector('.el-main') || document.scrollingElement || document.body; }
+                if (sc && kbState.scroller !== sc) {
+                  restoreKbScrollerOnly();
+                  kbState.scroller = sc;
+                  kbState.pad = sc.style.getPropertyValue('padding-bottom') || '';
+                  kbState.box = sc.style.getPropertyValue('box-sizing') || '';
+                }
+                if (sc) {
+                  var padTarget = inset > 0 ? Math.round(inset + 180) : 200;
+                  try {
+                    sc.style.setProperty('box-sizing', 'border-box', 'important');
+                    sc.style.setProperty('padding-bottom', padTarget + 'px', 'important');
+                  } catch (e) {}
+                }
+                if (rect && (rect.bottom > visibleBottom - 12 || rect.top < 8)) {
+                  try { active.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (e) {}
+                  setTimeout(function () {
+                    try {
+                      var a2 = document.activeElement;
+                      if (!a2 || !/^(INPUT|TEXTAREA)$/.test(a2.tagName || '')) { return; }
+                      var r2 = a2.getBoundingClientRect();
+                      var ins2 = Math.max(0, Number(kbState.inset) || 0);
+                      var vv2 = (window.visualViewport && window.visualViewport.height) ? window.visualViewport.height : window.innerHeight;
+                      var vb2 = window.innerHeight;
+                      if (ins2 > 20) { vb2 = window.innerHeight - ins2; }
+                      else if (vv2 < window.innerHeight - 40) { vb2 = vv2; }
+                      if (r2.bottom > vb2 - 12) {
+                        var dy = r2.bottom - (vb2 - 12);
+                        if (kbState.scroller && kbState.scroller.scrollHeight > kbState.scroller.clientHeight) {
+                          kbState.scroller.scrollTop += dy;
+                        } else {
+                          window.scrollBy(0, dy);
+                        }
+                      } else if (r2.top < 8) {
+                        var up = 8 - r2.top;
+                        if (kbState.scroller) { kbState.scroller.scrollTop -= up; } else { window.scrollBy(0, -up); }
+                      }
+                    } catch (e) {}
+                  }, 90);
+                }
+              }
+            } else {
+              restoreKb();
+            }
+          } catch (e) {}
+        };
+        var restoreKbScrollerOnly = function () {
+          try {
+            if (kbState.scroller) {
+              if (kbState.pad) { kbState.scroller.style.setProperty('padding-bottom', kbState.pad, 'important'); }
+              else { kbState.scroller.style.removeProperty('padding-bottom'); }
+              if (kbState.box) { kbState.scroller.style.setProperty('box-sizing', kbState.box, 'important'); }
+              else { kbState.scroller.style.removeProperty('box-sizing'); }
+            }
+          } catch (e) {}
+          kbState.scroller = null; kbState.pad = ''; kbState.box = '';
+        };
+        window.__gtgoHandleKeyboard = function (inset) {
+          kbState.inset = Math.max(0, Number(inset) || 0);
+          applyKeyboardLayout();
+          setTimeout(applyKeyboardLayout, 80);
+          setTimeout(applyKeyboardLayout, 280);
+        };
+        document.addEventListener('focusin', function () { setTimeout(applyKeyboardLayout, 120); }, true);
+        document.addEventListener('focusout', function () {
+          setTimeout(function () {
+            var a = document.activeElement;
+            if (!a || !/^(INPUT|TEXTAREA)$/.test(a.tagName || '')) {
+              kbState.inset = 0;
+              applyKeyboardLayout();
+            }
+          }, 120);
+        }, true);
+        try {
+          if (window.visualViewport) { window.visualViewport.addEventListener('resize', function () { applyKeyboardLayout(); }); }
+        } catch (e) {}
+        window.addEventListener('resize', function () { applyKeyboardLayout(); });
         var fixOverlap = function () {
           try {
             var ta = document.querySelector('[data-key="description"] textarea') || document.querySelector('textarea');
@@ -925,6 +1138,7 @@ enum WeChatJSBridge {
         var autoGeoState = { startedAt: 0, done: false, sign: null };
         var sync = function () {
           try {
+            fixHcFooter();
             fixOverlap();
             if (!document.querySelector('[data-key="geo_location"]')) {
               autoGeoState.startedAt = 0;
@@ -1330,9 +1544,68 @@ enum WeChatJSBridge {
             for (var mk = 0; mk < MUTATING_KEYS.length; mk++) {
               if (reqUrl.indexOf(MUTATING_KEYS[mk]) >= 0) { mutating = true; break; }
             }
-            if (!isHcmApi || mutating) {
+            // get_auth 会切换服务端会话加密密钥，重放会导致页面与服务器密钥错位。
+            if (reqUrl.indexOf('auth/get_auth') >= 0) {
               return originalSend.apply(this, arguments);
             }
+            var allowMutatingRetry = reqUrl.indexOf('time.sign.in.create') >= 0;
+            if (!isHcmApi || (mutating && !allowMutatingRetry)) {
+              return originalSend.apply(this, arguments);
+            }
+            // JSL 每请求 token：URL query 名与请求头同名；重放前清掉旧 token，
+            // 让新建 XHR 经 WAF hook 重新生成，避免旧 token/重复 token 被边缘拒绝。
+            var replayReq = (function () {
+              var removed = {};
+              var std = { accept: 1, 'content-type': 1, 'content-length': 1, 'accept-encoding': 1, 'accept-language': 1, 'cache-control': 1, 'x-requested-with': 1 };
+              var args = req.args.slice();
+              var queryKeys = {};
+              if (args.length > 1 && typeof args[1] === 'string') {
+                var rawUrl = args[1];
+                var qi0 = rawUrl.indexOf('?');
+                if (qi0 >= 0) {
+                  var qpart = rawUrl.slice(qi0 + 1);
+                  var hi0 = qpart.indexOf('#');
+                  if (hi0 >= 0) { qpart = qpart.slice(0, hi0); }
+                  qpart.split('&').forEach(function (kv) {
+                    if (!kv) { return; }
+                    var k = kv.split('=')[0];
+                    try { k = decodeURIComponent(k); } catch (e) {}
+                    queryKeys[String(k).toLowerCase()] = 1;
+                  });
+                }
+              }
+              for (var i = 0; i < req.headers.length; i++) {
+                var hn = String(req.headers[i][0]).toLowerCase();
+                if (!std[hn] && queryKeys[hn]) { removed[hn] = true; }
+              }
+              if (args.length > 1 && typeof args[1] === 'string') {
+                var url = args[1];
+                var hashIdx = url.indexOf('#');
+                var hashPart = '';
+                if (hashIdx >= 0) { hashPart = url.slice(hashIdx); url = url.slice(0, hashIdx); }
+                var qi = url.indexOf('?');
+                if (qi >= 0) {
+                  var base = url.slice(0, qi);
+                  var kept = [];
+                  url.slice(qi + 1).split('&').forEach(function (kv) {
+                    if (!kv) { return; }
+                    var k = kv.split('=')[0];
+                    try { k = decodeURIComponent(k); } catch (e) {}
+                    if (removed[String(k).toLowerCase()]) { return; }
+                    kept.push(kv);
+                  });
+                  args[1] = base + (kept.length ? '?' + kept.join('&') : '') + hashPart;
+                } else {
+                  args[1] = url + hashPart;
+                }
+              }
+              var headers = req.headers.filter(function (h) {
+                return !removed[String(h[0]).toLowerCase()];
+              });
+              return { args: args, headers: headers };
+            })();
+            var maxAttempts = allowMutatingRetry ? 8 : MAX_ATTEMPTS;
+            var retryDelays = allowMutatingRetry ? [300, 500, 800, 1200, 1600, 2200, 3000] : RETRY_DELAYS;
             var attempt = 0;
             function nextAttempt() {
               if (done) { return; }
@@ -1374,21 +1647,29 @@ enum WeChatJSBridge {
                   });
                   retryable = false;
                 }
-                if (retryable && attempt < MAX_ATTEMPTS && !done) {
-                  var delay = RETRY_DELAYS[Math.min(attempt - 1, RETRY_DELAYS.length - 1)];
+                if (retryable && attempt < maxAttempts && !done) {
+                  var delay = retryDelays[Math.min(attempt - 1, retryDelays.length - 1)];
                   setTimeout(nextAttempt, delay);
                   return;
+                }
+                if (retryable && allowMutatingRetry) {
+                  // 重试耗尽仍是边缘错误页/空响应时，明确作为错误交给页面，
+                  // 避免 HCM 把 200 空 HTML 误当成成功并跳到空的「外勤成功」页。
+                  status = 502;
+                  statusText = 'Bad Gateway';
+                  headers = 'content-type: text/html';
+                  if (!text) { text = '<html></html>'; }
                 }
                 if (done) { return; }
                 done = true;
                 finish(status, statusText, text, headers, respURL);
               }
               try {
-                internal.open.apply(internal, req.args);
+                internal.open.apply(internal, replayReq.args);
                 if (xhr.withCredentials) { internal.withCredentials = true; }
                 if (xhr.responseType) { internal.responseType = xhr.responseType; }
-                for (var i = 0; i < req.headers.length; i++) {
-                  try { internal.setRequestHeader(req.headers[i][0], req.headers[i][1]); } catch (e) {}
+                for (var i = 0; i < replayReq.headers.length; i++) {
+                  try { internal.setRequestHeader(replayReq.headers[i][0], replayReq.headers[i][1]); } catch (e) {}
                 }
               } catch (e) {
                 handle(0, '', '', '', reqUrl);

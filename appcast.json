@@ -92,6 +92,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "4.9.7-beta.146",
+              "buildVersion": "146",
+              "date": "2026-12-19T21:41:38Z",
+              "size": 2227084,
+              "minOSVersion": "18.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v4.9.7-beta.146/com.ddh.GTGo.ipa",
+              "localizedDescription": "修复外勤表单软键盘遮挡输入框与成功页被底部 Tab 遮挡：原因输入字段本身为 position:fixed 固定在底部，键盘弹出时不会被滚动容器带动；新增原生键盘监听与 JS 键盘避让，弹出时上移固定字段并隐藏固定拍照按钮，收起恢复。另为 HCM 成功/结果页 .hc-view-footer 自动补底部内边距，返回按钮不再被应用内 Tab 遮挡；提交接口重试前清理旧 JSL token、停止重试 get_auth，并为 time.sign.in.create 增加干净 token 重试（失败不再误跳空的外勤成功页）。"
+            },
+            {
               "version": "4.9.6-beta.145",
               "buildVersion": "145",
               "date": "2026-12-19T20:32:04Z",
