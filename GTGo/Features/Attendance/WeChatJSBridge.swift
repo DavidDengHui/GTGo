@@ -29,22 +29,28 @@ enum WeChatJSBridge {
     }
 
     static var fixedCoordinate: Coordinate {
-        if let place = selectedPunchPlace {
-            return CoordinateTransform.gcj02ToWgs84(place.coordinate)
+        if UserDefaults.standard.bool(forKey: customPunchLocationKey) {
+            if let place = selectedPunchPlace {
+                return place.coordinate
+            }
+            // 开启自定义打卡位置但选中项缺失时，兜底为广州市越秀区中国铁路广州局集团有限公司。
+            return .guangzhouRailway
         }
         if let data = UserDefaults.standard.data(forKey: "fakeLocation.lastCoordinate"),
            let gcj = try? JSONDecoder().decode(Coordinate.self, from: data),
            gcj.isValid {
-            return CoordinateTransform.gcj02ToWgs84(gcj)
+            return gcj
         }
-        return CoordinateTransform.gcj02ToWgs84(.guangzhouRailway)
+        return .guangzhouRailway
     }
 
     static var shimJS: String {
         let fixed = fixedCoordinate
+        let force = UserDefaults.standard.bool(forKey: customPunchLocationKey)
         return shimTemplate
             .replacingOccurrences(of: "$FIXED_LAT", with: String(format: "%.6f", fixed.latitude))
             .replacingOccurrences(of: "$FIXED_LNG", with: String(format: "%.6f", fixed.longitude))
+            .replacingOccurrences(of: "$FORCE_FIXED", with: force ? "true" : "false")
     }
 
     /// 页面内底部导航上移 + 内容底部留白：
@@ -1292,7 +1298,7 @@ enum WeChatJSBridge {
     (function () {
       if (window.WeixinJSBridge && window.WeixinJSBridge.invoke) { return; }
       var FIXED = { latitude: $FIXED_LAT, longitude: $FIXED_LNG, accuracy: 60, speed: 0 };
-      var FORCE_FIXED = false;
+      var FORCE_FIXED = $FORCE_FIXED;
       window.__gtgoSetFixedLocation = function (lat, lng, acc, force) {
         FIXED = { latitude: +lat, longitude: +lng, accuracy: +acc || 60, speed: 0 };
         FORCE_FIXED = !!force;
@@ -1314,6 +1320,10 @@ enum WeChatJSBridge {
       }
       window.__gtgoGeo = { deliver: deliver };
       function requestLocation(type, cb) {
+        if (FORCE_FIXED) {
+          cb({ latitude: FIXED.latitude, longitude: FIXED.longitude, accuracy: FIXED.accuracy, speed: 0 });
+          return;
+        }
         var id = ++seq;
         var settled = false;
         var done = function (loc) { if (settled) { return; } settled = true; cb(loc); };
@@ -1460,50 +1470,21 @@ enum WeChatJSBridge {
             timestamp: Date.now()
           };
         };
-        var originalGet = geo.getCurrentPosition.bind(geo);
+        // 直接返回桥接坐标，不再调用 WebKit 定位：避免 hcmcloud.cn 出现在系统位置记录，
+        // 也不再等待真实定位超时（自定义位置与默认位置均立即可用）。
         geo.getCurrentPosition = function (success, failure, options) {
-          log('nav:getCurrentPosition');
-          if (FORCE_FIXED) {
-            if (success) { success(pos(FIXED)); }
-            return;
-          }
-          var settled = false;
-          var timer = setTimeout(function () {
-            if (settled) { return; }
-            settled = true;
-            if (success) { success(pos(FIXED)); }
-          }, 8000);
-          try {
-            originalGet(function (p) {
-              if (settled) { return; }
-              settled = true;
-              clearTimeout(timer);
-              if (success) { success(p); }
-            }, function (e) {
-              if (settled) { return; }
-              settled = true;
-              clearTimeout(timer);
-              if (success) { success(pos(FIXED)); }
-              else if (failure) { failure(e); }
-            }, options);
-          } catch (e) {
-            if (!settled) {
-              settled = true;
-              clearTimeout(timer);
-              if (success) { success(pos(FIXED)); }
-            }
+          log('nav:getCurrentPosition:fixed');
+          if (success) {
+            try { success(pos(FIXED)); } catch (e) {}
           }
         };
         geo.watchPosition = function (success, failure, options) {
-          log('nav:watchPosition');
-          var fire = function (p) {
-            try { if (success) { success(p || pos(FIXED)); } } catch (e) {}
+          log('nav:watchPosition:fixed');
+          var fire = function () {
+            try { if (success) { success(pos(FIXED)); } } catch (e) {}
           };
           fire();
-          try {
-            originalGet(function (p) { fire(p); }, function () {}, options);
-          } catch (e) {}
-          var id = setInterval(function () { fire(); }, 3000);
+          var id = setInterval(fire, 3000);
           return id;
         };
         geo.clearWatch = function (id) { clearInterval(id); };

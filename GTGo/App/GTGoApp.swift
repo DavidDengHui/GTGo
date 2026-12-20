@@ -45,6 +45,7 @@ struct RootView: View {
     @ObservedObject private var quickLaunch = QuickLaunch.shared
     @ObservedObject private var updater = AppUpdateService.shared
     @State private var didAutoPrompt = false
+    @State private var didAutoSyncWeChat = false
     @State private var selectedTab = TabFeatureFlags.firstEnabledTag
 
     var body: some View {
@@ -138,6 +139,7 @@ struct RootView: View {
             promptAccessIfNeeded()
             consumePending()
             updater.autoCheckOnLaunch()
+            syncWeChatSessionOnLaunchIfNeeded()
             #if DEBUG
             applyDebugRouteIfNeeded()
             #endif
@@ -178,6 +180,14 @@ struct RootView: View {
             router.externalURL = nil
             handleOpenURL(url)
         }
+    }
+
+    private func syncWeChatSessionOnLaunchIfNeeded() {
+        guard !didAutoSyncWeChat else { return }
+        didAutoSyncWeChat = true
+        guard AppTab.attendance.isEnabled(),
+              UserDefaults.standard.bool(forKey: "hcm.reuseWeChatSession") else { return }
+        WeChatSessionSync.shared.importToWebView()
     }
 
     @ViewBuilder

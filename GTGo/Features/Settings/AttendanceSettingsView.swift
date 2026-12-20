@@ -13,6 +13,8 @@ struct AttendanceSettingsView: View {
     @AppStorage("hcm.punchPlaceId") private var punchPlaceId = ""
     @ObservedObject private var weChatSync = WeChatSessionSync.shared
     @State private var favoritePlaces: [Place] = []
+    @State private var exportedCookiesURL: URL?
+    @State private var showCookieShare = false
     @State private var confirmClearWeb = false
     @State private var clearDone = false
 
@@ -128,6 +130,16 @@ struct AttendanceSettingsView: View {
                         Label("仅检测", systemImage: "magnifyingglass")
                     }
                     .disabled(weChatSync.isBusy)
+                    Button {
+                        weChatSync.exportCookies { url in
+                            guard let url else { return }
+                            exportedCookiesURL = url
+                            showCookieShare = true
+                        }
+                    } label: {
+                        Label("导出 Cookie 文件", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(weChatSync.isBusy)
                     HStack(alignment: .top, spacing: 8) {
                         if weChatSync.isBusy { ProgressView().controlSize(.small) }
                         Text(weChatSync.status)
@@ -189,6 +201,11 @@ struct AttendanceSettingsView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("将清除 Cookie 与缓存。")
+        }
+        .sheet(isPresented: $showCookieShare) {
+            if let exportedCookiesURL {
+                ShareSheet(items: [exportedCookiesURL])
+            }
         }
     }
 }

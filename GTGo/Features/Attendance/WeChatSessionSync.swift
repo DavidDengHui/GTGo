@@ -28,6 +28,52 @@ final class WeChatSessionSync: ObservableObject {
         run(importing: true)
     }
 
+    /// 导出当前微信容器内 HCM Cookie 到 JSON 文件，供调试复用。
+    func exportCookies(completion: @escaping (URL?) -> Void) {
+        guard !isBusy else { completion(nil); return }
+        isBusy = true
+        status = "正在导出微信 Cookie…"
+        details = []
+        let manual = UserDefaults.standard.string(forKey: Self.manualPathKey)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let scan = Self.scan(manualContainerPath: manual)
+            var url: URL?
+            if scan.ok, !scan.cookies.isEmpty {
+                let payload = Self.ExportPayload(
+                    exportedAt: ISO8601DateFormatter().string(from: Date()),
+                    domain: "wxd209e8d8d56cf2bf.hcmcloud.cn",
+                    cookies: scan.cookies.map {
+                        Self.ExportCookie(name: $0.name, value: $0.value, domain: $0.domain,
+                                          path: $0.path, expires: $0.expires?.timeIntervalSince1970)
+                    }
+                )
+                if let data = try? JSONEncoder().encode(payload),
+                   let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                    let dir = docs.appendingPathComponent("GTGoExports", isDirectory: true)
+                    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    let file = dir.appendingPathComponent("hcm_wechat_cookies.json")
+                    if (try? data.write(to: file, options: .atomic)) != nil {
+                        try? (file as NSURL).setResourceValue(true, forKey: .isExcludedFromBackupKey)
+                        url = file
+                    }
+                }
+            }
+            DispatchQueue.main.async {
+                guard let self else { completion(url); return }
+                self.details = scan.details
+                if let url {
+                    self.status = "已导出 \(scan.cookies.count) 个 Cookie，仅调试用勿外传"
+                    self.isBusy = false
+                    completion(url)
+                } else {
+                    self.status = scan.ok ? "导出失败：无法写入文件" : scan.message
+                    self.isBusy = false
+                    completion(nil)
+                }
+            }
+        }
+    }
+
     /// 关闭「复用微信登录状态」时清除本 App 已导入的人资 Cookie 并重载。
     func disableReuse() {
         guard !isBusy else { return }
@@ -119,6 +165,20 @@ final class WeChatSessionSync: ObservableObject {
                 }
             }
         }
+    }
+
+    private struct ExportPayload: Codable {
+        let exportedAt: String
+        let domain: String
+        let cookies: [ExportCookie]
+    }
+
+    private struct ExportCookie: Codable {
+        let name: String
+        let value: String
+        let domain: String
+        let path: String
+        let expires: Double?
     }
 
     private static func makeHTTPCookie(_ item: BinaryCookie) -> HTTPCookie? {
