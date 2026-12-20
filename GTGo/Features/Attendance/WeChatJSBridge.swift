@@ -1266,7 +1266,7 @@ enum WeChatJSBridge {
             } else if (!autoGeoState.done && forceFixedNow) {
               // 自定义打卡位置：桥接坐标已经是固定点，不再等 HCM 默认定位流程，
               // 约 300ms 后直接补挂并触发 refreshLocation（HCM 仅需做地址解析/校验）。
-              if (now - autoGeoState.startedAt >= 300 && !autoGeoState.fastTried && optsAuto) {
+              if (now - autoGeoState.startedAt >= 120 && !autoGeoState.fastTried && optsAuto) {
                 autoGeoState.fastTried = true;
                 ensureManual(model);
                 try { manualRefresh(model, optsAuto); } catch (err) {}
@@ -1328,9 +1328,10 @@ enum WeChatJSBridge {
           } catch (err) { return false; }
         };
         sync();
-        setTimeout(sync, 250);
+        setTimeout(sync, 120);
+        setTimeout(sync, 300);
         setTimeout(sync, 600);
-        setInterval(function () { sync(); }, 700);
+        setInterval(function () { sync(); }, 500);
         document.addEventListener('click', function (e) {
           if (prepareGeoClick(e)) { return; }
           sync();
@@ -1582,8 +1583,8 @@ enum WeChatJSBridge {
           var originalSetHeader = proto.setRequestHeader;
           var RETRY_STATUS = { 400: 1, 403: 1, 404: 1, 405: 1, 412: 1, 429: 1, 500: 1, 501: 1, 502: 1, 503: 1, 504: 1, 505: 1 };
           var MUTATING_KEYS = ['.create', '.save', '.edit', '.update', '.delete', '.submit', '.send', '.upload', '.import', '.remove', '.approve', '.reject'];
-          var MAX_ATTEMPTS = 6;
-          var RETRY_DELAYS = [400, 800, 1400, 2200, 3200];
+          var MAX_ATTEMPTS = 3;
+          var RETRY_DELAYS = [180, 320];
           proto.open = function (method, url) {
             if (!this.__gtgoInternal) {
               try {
@@ -1712,7 +1713,7 @@ enum WeChatJSBridge {
               var timer = setTimeout(function () {
                 try { internal.abort(); } catch (e) {}
                 handle(0, '', '', '', reqUrl);
-              }, 12000);
+              }, 6000);
               function handle(status, statusText, text, headers, respURL) {
                 if (finished) { return; }
                 finished = true;

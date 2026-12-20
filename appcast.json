@@ -92,6 +92,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "4.11.5-beta.157",
+              "buildVersion": "157",
+              "date": "2026-12-20T12:36:11Z",
+              "size": 2275299,
+              "minOSVersion": "18.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v4.11.5-beta.157/com.ddh.GTGo.ipa",
+              "localizedDescription": "继续压缩位置等待：读接口最多重试 3 次且间隔缩至 180/320ms（原 1.2–6s 累计约 8s 是 10 秒+412 的根因），自定义位置约 120ms 触发 refreshLocation，页面注入后 0/120/300/600ms 同步并每 500ms 巡检，定位桥接目标 3 秒内完成。"
+            },
+            {
               "version": "4.11.4-beta.156",
               "buildVersion": "156",
               "date": "2026-12-20T12:26:02Z",
