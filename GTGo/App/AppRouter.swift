@@ -26,6 +26,7 @@ enum PendingAction: Equatable {
     case browse
     case searchQuery(String)
     case openFieldwork
+    case openHCMPage(HCMPage)
     case simulateLocation(latitude: Double?, longitude: Double?, name: String?, placeName: String?)
 }
 

@@ -92,6 +92,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "4.13.0-beta.160",
+              "buildVersion": "160",
+              "date": "2026-12-20T13:58:32Z",
+              "size": 2278837,
+              "minOSVersion": "18.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v4.13.0-beta.160/com.ddh.GTGo.ipa",
+              "localizedDescription": "人资功能新增进入页面设置：点击人资 Tab 可进入人资首页或移动签到；下拉快捷按钮（快捷人资）新增人资首页与移动签到模式，在本 App 内直接打开对应页面，图标快捷操作与深链同步。"
+            },
+            {
               "version": "4.12.0-beta.159",
               "buildVersion": "159",
               "date": "2026-12-20T13:37:43Z",

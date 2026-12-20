@@ -258,7 +258,9 @@ struct RootView: View {
             switchToTab(.files); router.path = [.favorites]
         case "browse":
             switchToTab(.files); openBrowse()
-        case "attendance", "web":
+        case "web":
+            router.enqueue(.openHCMPage(.home))
+        case "attendance":
             switchToTab(.attendance)
         case "location", "cellular":
             switchToTab(.location)
@@ -284,7 +286,7 @@ struct RootView: View {
         // 位置类动作不依赖文件访问：冷启动时即使沙箱访问尚未解析也立即执行
         if !model.isResolved {
             switch pending {
-            case .openFieldwork, .simulateLocation:
+            case .openFieldwork, .openHCMPage, .simulateLocation:
                 break
             default:
                 return
@@ -314,6 +316,8 @@ struct RootView: View {
             router.path = [.search]
         case .openFieldwork:
             openInAppFieldwork()
+        case .openHCMPage(let page):
+            openInAppPage(page)
         case .simulateLocation(let latitude, let longitude, let name, let placeName):
             switchToTab(.location)
             Task {
@@ -327,6 +331,21 @@ struct RootView: View {
         guard AppTab.attendance.isEnabled() else { return }
         switchToTab(.attendance)
         let post = { NotificationCenter.default.post(name: .hcmOpenFieldwork, object: nil) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: post)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1, execute: post)
+    }
+
+    private func openInAppPage(_ page: HCMPage) {
+        guard AppTab.attendance.isEnabled() else { return }
+        switchToTab(.attendance)
+        let url = page.url.absoluteString
+        let post = {
+            NotificationCenter.default.post(
+                name: .hcmWebNavigate,
+                object: nil,
+                userInfo: ["url": url]
+            )
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: post)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.1, execute: post)
     }

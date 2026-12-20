@@ -3,10 +3,53 @@ import SwiftUI
 import UIKit
 import WebKit
 
+/// 人资页可选的落地页面：人资首页或移动签到。
+enum HCMPage: String, CaseIterable, Identifiable {
+    case home
+    case mobileSignIn
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .home: return "人资首页"
+        case .mobileSignIn: return "移动签到"
+        }
+    }
+
+    var path: String {
+        switch self {
+        case .home:
+            return "/hcm/v/"
+        case .mobileSignIn:
+            return "/hcm/v/#/common_model_nav/info?c_model=TimeSignIn&meta_state=punch_vue&base_object_str=time.sign.in&model=TimeSignIn&key=time_punch_in&caption=%E6%89%93%E5%8D%A1&nav_state=vue"
+        }
+    }
+
+    var url: URL { URL(string: HCMWebViewPage.host + path)! }
+
+    /// 「快捷人资」下拉快捷按钮中对应本页面的模式值。
+    var quickMode: String {
+        switch self {
+        case .home: return "hcmHome"
+        case .mobileSignIn: return "mobileSignIn"
+        }
+    }
+
+    static func fromQuickMode(_ mode: String) -> HCMPage? {
+        switch mode {
+        case HCMPage.home.quickMode: return .home
+        case HCMPage.mobileSignIn.quickMode: return .mobileSignIn
+        default: return nil
+        }
+    }
+}
+
 /// 人资：可见 HCM WebView 主页；顶部下拉出现「快捷人资」胶囊（点击经广铁通深链跳转），
 /// 下拉超过阈值松手刷新，游客态右上角提供登录入口。
 struct HCMWebViewPage: View {
     @AppStorage("hcm.webUA") private var webUA = "wechat"
+    @AppStorage("hcm.tabPage") private var tabPageRaw = HCMPage.home.rawValue
     @State private var loadError: String?
     @State private var isLoading = false
     @State private var isGuest = false
@@ -31,6 +74,8 @@ struct HCMWebViewPage: View {
     /// HCM 公网入口（镜像域名保留在 EmobileDeepLinks 之外，人资页固定主域名）。
     static let host = "https://wxd209e8d8d56cf2bf.hcmcloud.cn"
 
+    private var tabPage: HCMPage { HCMPage(rawValue: tabPageRaw) ?? .home }
+
     /// 本 App 内直达的外勤打卡页。
     static var fieldworkURL: URL {
         URL(string: host + "/hcm/v/#/common_model_nav/info?c_model=TimeSignIn&meta_state=fieldwork_vue&base_object_str=time.sign.in&model=TimeSignIn&key=time_field_in&caption=%E5%A4%96%E5%8B%A4&nav_state=vue")!
@@ -39,7 +84,7 @@ struct HCMWebViewPage: View {
     var body: some View {
         ZStack(alignment: .top) {
             HCMWebViewHost(
-                path: "/hcm/v/",
+                path: tabPage.path,
                 uaMode: webUA,
                 isGuest: $isGuest,
                 loadError: $loadError,
@@ -100,6 +145,13 @@ struct HCMWebViewPage: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .hcmWebReset)) { _ in
             resetWebView()
+        }
+        .onChange(of: tabPageRaw) { _, _ in
+            NotificationCenter.default.post(
+                name: .hcmWebNavigate,
+                object: nil,
+                userInfo: ["url": tabPage.url.absoluteString]
+            )
         }
     }
 

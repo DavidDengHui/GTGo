@@ -125,7 +125,10 @@ enum EmobileDeepLinks {
             Task { @MainActor in AppRouter.shared.enqueue(.openFieldwork) }
             return true
         default:
-            break
+            if let page = HCMPage.fromQuickMode(mode) {
+                Task { @MainActor in AppRouter.shared.enqueue(.openHCMPage(page)) }
+                return true
+            }
         }
         return openApp()
     }

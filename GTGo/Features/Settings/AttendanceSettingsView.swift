@@ -4,6 +4,7 @@ import WebKit
 /// 人资（考勤网页）功能的设置入口（设置 Tab → 人资设置）。
 struct AttendanceSettingsView: View {
     @AppStorage("hcm.webUA") private var webUA = "wechat"
+    @AppStorage("hcm.tabPage") private var tabPageRaw = HCMPage.home.rawValue
     @AppStorage("punch.mode") private var punchMode = "deeplink"
     @AppStorage("punch.path") private var punchPath = "/mobile/uk/application"
     @AppStorage("punch.shortcutName") private var punchShortcutName = "广铁通快捷指令"
@@ -27,9 +28,20 @@ struct AttendanceSettingsView: View {
         EmobileDeepLinks.item(for: punchPath)?.name ?? punchPath
     }
 
+    private var punchModeFooter: String {
+        if punchMode == "fieldwork" { return "在本 App 打开外勤打卡页。" }
+        if let page = HCMPage.fromQuickMode(punchMode) { return "在本 App 打开\(page.title)。" }
+        return "下拉人资页胶囊，按所选方式跳转。"
+    }
+
     var body: some View {
         List {
             Section {
+                Picker("进入页面", selection: $tabPageRaw) {
+                    ForEach(HCMPage.allCases) { page in
+                        Text(page.title).tag(page.rawValue)
+                    }
+                }
                 Picker("网页标识", selection: $webUA) {
                     Text("微信内置").tag("wechat")
                     Text("兼容浏览器").tag("browser")
@@ -132,10 +144,12 @@ struct AttendanceSettingsView: View {
 
             Section {
                 Picker("跳转方式", selection: $punchMode) {
+                    Text("人资首页").tag(HCMPage.home.quickMode)
+                    Text("移动签到").tag(HCMPage.mobileSignIn.quickMode)
+                    Text("自助外勤").tag("fieldwork")
                     Text("深链直达（推荐）").tag("deeplink")
                     Text("快捷指令").tag("shortcut")
                     Text("仅打开广铁通").tag("app")
-                    Text("自助外勤").tag("fieldwork")
                 }
                 if punchMode == "deeplink" {
                     NavigationLink {
@@ -158,7 +172,7 @@ struct AttendanceSettingsView: View {
             } header: {
                 Text("下拉快捷按钮")
             } footer: {
-                Text(punchMode == "fieldwork" ? "在本 App 打开外勤打卡页。" : "下拉人资页胶囊，按所选方式跳转。")
+                Text(punchModeFooter)
             }
 
             Section {
