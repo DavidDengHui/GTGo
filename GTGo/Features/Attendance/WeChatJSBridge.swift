@@ -1733,6 +1733,24 @@ enum WeChatJSBridge {
                   headers = 'content-type: application/json';
                   text = JSON.stringify({ result: { success: false } });
                   retryable = false;
+                } else if (retryable && reqUrl.indexOf('wx_js_sign') >= 0) {
+                  // 微信 JS-SDK 签名接口在边缘 WAF 下会返回 412；页面只是用它配置 wx.config，
+                  // 在假桥环境中返回与真实结构一致的签名占位，避免 412 弹窗和无效重试。
+                  status = 200;
+                  statusText = 'OK';
+                  headers = 'content-type: application/json';
+                  text = JSON.stringify({
+                    js_sign: {
+                      timestamp: Math.floor(Date.now() / 1000),
+                      appId: 'wxd209e8d8d56cf2bf',
+                      signature: 'gtgo',
+                      debug: false,
+                      nonceStr: 'gtgo',
+                      jsApiList: ['chooseImage', 'previewImage', 'getLocation', 'openLocation', 'uploadImage', 'scanQRCode', 'hideMenuItems', 'showMenuItems', 'onMenuShareAppMessage', 'onMenuShareTimeline', 'getNetworkType', 'startSearchBeacons', 'stopSearchBeacons', 'onSearchBeacons']
+                    },
+                    location_sign: {}
+                  });
+                  retryable = false;
                 } else if (retryable && reqUrl.indexOf('attend.signin.geocheck.without.regeo') >= 0) {
                   // 范围校验是快速预判；被边缘 WAF 拦截时立即给出未匹配结果继续，
                   // 真正的打卡点匹配由后续 time.sign.in.field.geo.check 服务端结果决定。

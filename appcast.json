@@ -92,6 +92,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "4.11.6-beta.158",
+              "buildVersion": "158",
+              "date": "2026-12-20T12:56:36Z",
+              "size": 2275438,
+              "minOSVersion": "18.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v4.11.6-beta.158/com.ddh.GTGo.ipa",
+              "localizedDescription": "消除 wx_js_sign 412 弹窗：WAF 拦截时返回与真实结构一致的本地签名占位（假微信桥仅需 wx.config 通过），避免 412 提示和无效重试；复用微信 Cookie 在模拟器实测打开移动签到页后自动切外勤并显示地点地址约 2.59 秒。"
+            },
+            {
               "version": "4.11.5-beta.157",
               "buildVersion": "157",
               "date": "2026-12-20T12:36:11Z",
