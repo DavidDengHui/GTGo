@@ -92,6 +92,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "4.11.3-beta.155",
+              "buildVersion": "155",
+              "date": "2026-12-20T12:01:42Z",
+              "size": 2271536,
+              "minOSVersion": "18.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v4.11.3-beta.155/com.ddh.GTGo.ipa",
+              "localizedDescription": "进入移动签到页更早自动切到「外勤」选项卡；关闭自定义位置时优先使用原生最近定位缓存并统一按 GCJ-02 返回，不再回落到旧 lastCoordinate，兜底为广州局默认点；navigator.geolocation 走 App 定位不产生 hcmcloud.cn 记录；缩短读接口重试间隔，geo.check 连续失败两次快速降级，避免卡约 17 秒和 412 弹错。"
+            },
+            {
               "version": "4.11.2-beta.154",
               "buildVersion": "154",
               "date": "2026-12-20T11:13:14Z",

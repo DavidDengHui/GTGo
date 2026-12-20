@@ -29,18 +29,11 @@ enum WeChatJSBridge {
     }
 
     static var fixedCoordinate: Coordinate {
-        if UserDefaults.standard.bool(forKey: customPunchLocationKey) {
-            if let place = selectedPunchPlace {
-                return place.coordinate
-            }
-            // 开启自定义打卡位置但选中项缺失时，兜底为广州市越秀区中国铁路广州局集团有限公司。
-            return .guangzhouRailway
+        if UserDefaults.standard.bool(forKey: customPunchLocationKey), let place = selectedPunchPlace {
+            return place.coordinate
         }
-        if let data = UserDefaults.standard.data(forKey: "fakeLocation.lastCoordinate"),
-           let gcj = try? JSONDecoder().decode(Coordinate.self, from: data),
-           gcj.isValid {
-            return gcj
-        }
+        // 自定义未选中或关闭时，兜底统一为广州市越秀区中国铁路广州局集团有限公司；
+        // 关闭自定义时的真实定位由原生 CoreLocation 提供，不再使用旧的 lastCoordinate。
         return .guangzhouRailway
     }
 
@@ -1198,25 +1191,33 @@ enum WeChatJSBridge {
         };
         var autoGeoState = { startedAt: 0, done: false, sign: null };
         var autoFieldworkKey = '';
-        var autoOpenFieldwork = function (model, d) {
+        var autoOpenFieldwork = function () {
           try {
-            var key = location.hash || location.href;
             var fieldTab = null;
             var all = document.querySelectorAll('div,span,li,a,button');
-            for (var i = 0; i < all.length && i < 600; i++) {
+            for (var i = 0; i < all.length && i < 500; i++) {
               var el = all[i];
               if (el.children && el.children.length) { continue; }
               if ((el.textContent || '').replace(/\\s+/g, '') !== '外勤') { continue; }
               var r = el.getBoundingClientRect();
               if (r.width < 4 || r.height < 4 || r.top < 0 || r.top > 160) { continue; }
-              var p = el.parentElement;
-              var ptxt = p ? (p.textContent || '').replace(/\\s+/g, '') : '';
-              var ptxt2 = p && p.parentElement ? (p.parentElement.textContent || '').replace(/\\s+/g, '') : '';
-              if (ptxt.indexOf('打卡') < 0 && ptxt2.indexOf('打卡') < 0) { continue; }
+              var anc = el.parentElement;
+              var hasPunch = false;
+              for (var a = 0; a < 4 && anc; a++) {
+                var txt = (anc.textContent || '').replace(/\\s+/g, '');
+                if (txt.indexOf('打卡') >= 0) { hasPunch = true; break; }
+                anc = anc.parentElement;
+              }
+              if (!hasPunch) { continue; }
               fieldTab = el;
               break;
             }
-            if (!fieldTab) { return; }
+            if (!fieldTab) {
+              if (!/打卡|外勤/.test(document.body.innerText || '')) { autoFieldworkKey = ''; }
+              return;
+            }
+            var key = location.hash || location.href;
+            if (autoFieldworkKey === key) { return; }
             var active = false;
             var cur = fieldTab;
             for (var j = 0; j < 4 && cur; j++) {
@@ -1224,21 +1225,18 @@ enum WeChatJSBridge {
               if (/(^|\\s|-)active(\\s|$)|is-active|selected|is-checked/.test(cls)) { active = true; break; }
               cur = cur.parentElement;
             }
-            if (active || (d && d.sign_type && d.sign_type !== 'punch' && d.sign_type !== 'punchin')) {
-              autoFieldworkKey = key;
-              return;
-            }
-            if (autoFieldworkKey === key) { return; }
             autoFieldworkKey = key;
-            try { fieldTab.click(); } catch (e) {}
+            if (!active) {
+              try { fieldTab.click(); } catch (e) {}
+            }
           } catch (e) {}
         };
         var sync = function () {
           try {
             fixHcFooter();
             fixOverlap();
+            autoOpenFieldwork();
             if (!document.querySelector('[data-key="geo_location"]')) {
-              autoFieldworkKey = '';
               autoGeoState.startedAt = 0;
               autoGeoState.done = false;
               autoGeoState.sign = null;
@@ -1247,7 +1245,6 @@ enum WeChatJSBridge {
             var model = findModel();
             if (!model || !model.data) { return; }
             var d = model.data;
-            autoOpenFieldwork(model, d);
             if (autoGeoState.sign !== d.sign_type) {
               autoGeoState.sign = d.sign_type;
               autoGeoState.startedAt = 0;
@@ -1369,7 +1366,7 @@ enum WeChatJSBridge {
         try {
           window.webkit.messageHandlers.gtLocation.postMessage({ id: id, type: 'gcj02' });
         } catch (e) {}
-        setTimeout(function () { if (!settled) { deliver(id, null); } }, 5000);
+        setTimeout(function () { if (!settled) { deliver(id, null); } }, 6000);
       }
       function err(api, ok) { return api + ':' + (ok ? 'ok' : 'fail'); }
       var Bridge = {
@@ -1571,7 +1568,7 @@ enum WeChatJSBridge {
           var RETRY_STATUS = { 400: 1, 403: 1, 404: 1, 405: 1, 412: 1, 429: 1, 500: 1, 501: 1, 502: 1, 503: 1, 504: 1, 505: 1 };
           var MUTATING_KEYS = ['.create', '.save', '.edit', '.update', '.delete', '.submit', '.send', '.upload', '.import', '.remove', '.approve', '.reject'];
           var MAX_ATTEMPTS = 6;
-          var RETRY_DELAYS = [1200, 2000, 3200, 4500, 6000];
+          var RETRY_DELAYS = [400, 800, 1400, 2200, 3200];
           proto.open = function (method, url) {
             if (!this.__gtgoInternal) {
               try {
@@ -1731,8 +1728,17 @@ enum WeChatJSBridge {
                   });
                   retryable = false;
                 }
+                var geoCheck = reqUrl.indexOf('time.sign.in.field.geo.check') >= 0 || reqUrl.indexOf('time.sign.in.punch.geo.check') >= 0;
+                if (retryable && geoCheck && attempt >= 2) {
+                  // 定位范围校验被边缘 WAF 连续拦截时快速降级，避免卡 17 秒并弹 412。
+                  status = 200;
+                  statusText = 'OK';
+                  headers = 'content-type: application/json';
+                  text = JSON.stringify({ result: { success: false, matchtype: 0, timestamp: Date.now(), match_type: 0, locations: [], hash: '' } });
+                  retryable = false;
+                }
                 if (retryable && attempt < maxAttempts && !done) {
-                  var delay = retryDelays[Math.min(attempt - 1, retryDelays.length - 1)];
+                  var delay = geoCheck ? 350 : retryDelays[Math.min(attempt - 1, retryDelays.length - 1)];
                   setTimeout(nextAttempt, delay);
                   return;
                 }

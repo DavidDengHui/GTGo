@@ -543,6 +543,12 @@ private struct HCMWebViewHost: UIViewRepresentable {
                 deliverLocation(id: id, data: nil)
                 return
             }
+            if let cached = locationManager.location,
+               cached.horizontalAccuracy >= 0,
+               abs(cached.timestamp.timeIntervalSinceNow) <= 120 {
+                deliverLocation(id: id, location: cached, type: type)
+                return
+            }
             pendingLocationIDs.append(id)
             pendingLocationTypes[id] = type
             locationManager.requestLocation()
