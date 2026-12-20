@@ -18,6 +18,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// and reads each container's identifier attribute to match.
 - (nullable NSString *)findContainerForBundleID:(nonnull NSString *)bundleID;
 
+/// Locate a container without touching the cached Guangtie container path.
+- (nullable NSString *)locateContainerForBundleID:(nonnull NSString *)bundleID;
+
 /// Grant sandbox read-write access to the given path via hotd0g.
 - (BOOL)grantAccess:(nonnull NSString *)path;
 

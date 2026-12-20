@@ -7,6 +7,8 @@ struct AttendanceSettingsView: View {
     @AppStorage("punch.mode") private var punchMode = "deeplink"
     @AppStorage("punch.path") private var punchPath = "/mobile/uk/application"
     @AppStorage("punch.shortcutName") private var punchShortcutName = "广铁通快捷指令"
+    @AppStorage("hcm.wechatCookieExperiment") private var weChatCookieExperiment = false
+    @ObservedObject private var weChatSync = WeChatSessionSync.shared
     @State private var confirmClearWeb = false
     @State private var clearDone = false
 
@@ -70,6 +72,44 @@ struct AttendanceSettingsView: View {
                 Text(clearDone
                      ? "已清除，重开人资页需重新登录。"
                      : "清除 Cookie 与缓存后需重新登录。")
+            }
+
+            Section {
+                Toggle("启用实验面板", isOn: $weChatCookieExperiment)
+                if weChatCookieExperiment {
+                    Button {
+                        weChatSync.inspect()
+                    } label: {
+                        Label("仅检测微信 Cookie", systemImage: "magnifyingglass")
+                    }
+                    .disabled(weChatSync.isBusy)
+                    Button {
+                        weChatSync.importToWebView()
+                    } label: {
+                        Label("同步到人资页并重载", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .disabled(weChatSync.isBusy)
+                    HStack(alignment: .top, spacing: 8) {
+                        if weChatSync.isBusy { ProgressView().controlSize(.small) }
+                        Text(weChatSync.status)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    if !weChatSync.details.isEmpty {
+                        DisclosureGroup("检测详情（\(weChatSync.details.count)）") {
+                            ForEach(weChatSync.details, id: \.self) { line in
+                                Text(line)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text("实验：微信组件会话同步")
+            } footer: {
+                Text("通过 hotd0g 读取本机微信的 WKWebView Cookie 并导入人资页，仅用于真机验证；Cookie 只在内存中使用，不打印、不保存。读取/导入可能使微信内人资页掉线，请谨慎开启。")
             }
         }
         .contentMargins(.bottom, 64, for: .scrollContent)

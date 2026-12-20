@@ -1,0 +1,198 @@
+import Foundation
+import WebKit
+
+/// 实验功能：通过 hotd0g 读取本机微信 WKWebView 的 Cookie，筛选 HCM 域名并导入人资 WebView。
+/// Cookie 只在内存中使用，绝不打印、落盘或上传；仅用于真机验证微信组件会话是否可用。
+final class WeChatSessionSync: ObservableObject {
+    static let shared = WeChatSessionSync()
+
+    @Published private(set) var isBusy = false
+    @Published private(set) var status = "尚未检测"
+    @Published private(set) var details: [String] = []
+
+    static let weChatBundleID = "com.tencent.xinWeChat"
+    private static let hcmDomainToken = "wxd209e8d8d56cf2bf.hcmcloud.cn"
+    private static let hcmDomainSuffix = "hcmcloud.cn"
+    private static let tokenCookieName = "token"
+    private static let ssoSuffix = "_sso"
+    private static let ssoPrefix = "wechat_component_"
+
+    private init() {}
+
+    func inspect() {
+        run(importing: false)
+    }
+
+    func importToWebView() {
+        run(importing: true)
+    }
+
+    private func run(importing: Bool) {
+        guard !isBusy else { return }
+        isBusy = true
+        status = importing ? "正在读取微信 Cookie 并导入…" : "正在检测微信 Cookie…"
+        details = []
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let scan = Self.scan()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.details = scan.details
+                guard scan.ok else {
+                    self.status = scan.message
+                    self.isBusy = false
+                    return
+                }
+                guard importing else {
+                    self.status = "检测完成：找到 \(scan.cookies.count) 个 HCM Cookie（token=\(scan.hasToken ? "有" : "无")，组件 SSO=\(scan.hasSSO ? "有" : "无")）"
+                    self.isBusy = false
+                    return
+                }
+                guard scan.hasToken, scan.hasSSO else {
+                    self.status = "未导入：缺少 \(!scan.hasToken ? "token" : "wechat_component_sso")，请先在微信内打开一次人资页并保持登录"
+                    self.isBusy = false
+                    return
+                }
+                self.importCookies(scan.cookies)
+            }
+        }
+    }
+
+    private func importCookies(_ cookies: [BinaryCookie]) {
+        let store = WKWebsiteDataStore.default().httpCookieStore
+        store.getAllCookies { [weak self] existing in
+            let oldHCM = existing.filter {
+                let d = $0.domain.lowercased()
+                return d.contains("hcmcloud.cn") || d.contains("wxd209e8d8d56cf2bf")
+            }
+            let deleteGroup = DispatchGroup()
+            for cookie in oldHCM {
+                deleteGroup.enter()
+                store.delete(cookie) { deleteGroup.leave() }
+            }
+            deleteGroup.notify(queue: .main) {
+                guard let self else { return }
+                let setGroup = DispatchGroup()
+                var imported = 0
+                for item in cookies {
+                    guard let cookie = Self.makeHTTPCookie(item) else { continue }
+                    imported += 1
+                    setGroup.enter()
+                    store.setCookie(cookie) { setGroup.leave() }
+                }
+                setGroup.notify(queue: .main) {
+                    self.status = "已导入 \(imported) 个 HCM Cookie，正在重载人资页"
+                    self.isBusy = false
+                    NotificationCenter.default.post(name: .hcmWebReload, object: nil)
+                }
+            }
+        }
+    }
+
+    private static func makeHTTPCookie(_ item: BinaryCookie) -> HTTPCookie? {
+        var props: [HTTPCookiePropertyKey: Any] = [
+            .name: item.name,
+            .value: item.value,
+            .domain: item.domain,
+            .path: item.path.isEmpty ? "/" : item.path,
+            .secure: "TRUE"
+        ]
+        if let expires = item.expires { props[.expires] = expires }
+        props[HTTPCookiePropertyKey(rawValue: "HttpOnly")] = "TRUE"
+        return HTTPCookie(properties: props)
+    }
+
+    private struct ScanResult {
+        let ok: Bool
+        let message: String
+        let cookies: [BinaryCookie]
+        let details: [String]
+        let hasToken: Bool
+        let hasSSO: Bool
+    }
+
+    private static func scan() -> ScanResult {
+        let sandbox = SandboxEscape.shared()
+        guard sandbox.hotdogHasCarrier else {
+            return ScanResult(ok: false, message: "hotd0g 载体不可用，请先在设置中选择载体文件夹", cookies: [], details: [], hasToken: false, hasSSO: false)
+        }
+        guard let containerPath = sandbox.locateContainer(forBundleID: weChatBundleID) else {
+            return ScanResult(ok: false, message: "未找到微信数据容器（com.tencent.xinWeChat）", cookies: [], details: [], hasToken: false, hasSSO: false)
+        }
+        _ = sandbox.grantAccess(containerPath)
+        let containerURL = URL(fileURLWithPath: containerPath, isDirectory: true)
+        let files = cookieFiles(in: containerURL)
+        guard !files.isEmpty else {
+            return ScanResult(ok: false, message: "微信容器中未找到 Cookies 文件", cookies: [],
+                              details: ["容器：\(containerPath)"], hasToken: false, hasSSO: false)
+        }
+
+        var details: [String] = []
+        var byName: [String: BinaryCookie] = [:]
+        var scanned = 0
+        for file in files {
+            _ = sandbox.grantAccess(file.path)
+            guard let data = try? Data(contentsOf: file, options: [.mappedIfSafe]), data.count <= 8 * 1024 * 1024 else { continue }
+            scanned += 1
+            let parsed = BinaryCookieParser.parse(data: data)
+            let matches = parsed.filter { item in
+                let d = item.domain.lowercased()
+                return d.contains(hcmDomainToken) || d.contains(hcmDomainSuffix)
+            }
+            let relative = file.path.hasPrefix(containerPath) ? String(file.path.dropFirst(containerPath.count)) : file.lastPathComponent
+            let names = matches.map(\.name).sorted()
+            details.append("文件 \(relative)：\(parsed.count) 个 Cookie，HCM \(matches.count) 个")
+            if !names.isEmpty { details.append("  HCM 名称：\(names.joined(separator: ", "))") }
+            if data.count <= 8 * 1024 * 1024 {
+                for item in matches {
+                    if let old = byName[item.name] {
+                        if let newExp = item.expires, let oldExp = old.expires, newExp < oldExp { continue }
+                        if old.expires == nil && item.expires == nil { continue }
+                        if old.expires != nil && item.expires == nil { continue }
+                    }
+                    byName[item.name] = item
+                }
+            }
+        }
+
+        guard scanned > 0 else {
+            return ScanResult(ok: false, message: "找到了 Cookies 文件但无法读取（\(files.count) 个）", cookies: [], details: details, hasToken: false, hasSSO: false)
+        }
+        let cookies = byName.values.sorted { $0.name < $1.name }
+        let names = Set(cookies.map { $0.name.lowercased() })
+        let hasToken = names.contains(tokenCookieName)
+        let hasSSO = cookies.contains { $0.name.lowercased().hasPrefix(ssoPrefix) && $0.name.lowercased().hasSuffix(ssoSuffix) }
+        details.insert("微信容器：\(containerPath)", at: 0)
+        if cookies.isEmpty {
+            return ScanResult(ok: false, message: "未读到 HCM Cookie（已扫描 \(scanned) 个 Cookies 文件）", cookies: [], details: details, hasToken: false, hasSSO: false)
+        }
+        return ScanResult(ok: true, message: "检测完成", cookies: cookies, details: details, hasToken: hasToken, hasSSO: hasSSO)
+    }
+
+    private static func cookieFiles(in containerURL: URL) -> [URL] {
+        var result: [URL] = []
+        var seen = Set<String>()
+        func add(_ url: URL) {
+            guard !seen.contains(url.path), url.pathExtension == "binarycookies" else { return }
+            seen.insert(url.path)
+            result.append(url)
+        }
+
+        let cookiesDir = containerURL.appendingPathComponent("Library/Cookies", isDirectory: true)
+        if let items = try? FileManager.default.contentsOfDirectory(at: cookiesDir, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]) {
+            for item in items { add(item) }
+        }
+        let webKitDir = containerURL.appendingPathComponent("Library/WebKit/WebsiteDataStore", isDirectory: true)
+        if FileManager.default.fileExists(atPath: webKitDir.path) {
+            let keys: [URLResourceKey] = [.isRegularFileKey]
+            if let enumerator = FileManager.default.enumerator(at: webKitDir, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) {
+                var count = 0
+                for case let url as URL in enumerator {
+                    count += 1
+                    if count > 5000 { break }
+                    if url.pathExtension == "binarycookies" { add(url) }
+                }
+            }
+        }
+        return result
+    }
+}

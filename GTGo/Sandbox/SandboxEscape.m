@@ -240,21 +240,7 @@ static NSString *const kContainerCacheKey = @"GTContainerPath";
     return GTHotdogGrant(path);
 }
 
-- (NSString *)findContainerForBundleID:(NSString *)bundleID {
-    GTLog(@"lookup: %@ on %@", bundleID, NSProcessInfo.processInfo.operatingSystemVersionString);
-
-    // 1. Remembered container from an earlier run.
-    NSString *cached = [NSUserDefaults.standardUserDefaults stringForKey:kContainerCacheKey];
-    if (cached.length) {
-        if ([GTReadContainerIdentifier(cached) isEqualToString:bundleID]) {
-            GTLog(@"lookup: remembered container %@", cached);
-            return cached;
-        }
-        GTLog(@"lookup: remembered container no longer matches; forgetting it");
-        [NSUserDefaults.standardUserDefaults removeObjectForKey:kContainerCacheKey];
-    }
-
-    // 2. List Data/Application through hotd0g and match identifiers.
+- (NSString *)locateContainerForBundleID:(NSString *)bundleID {
     if (!wq_hotdog_has_carrier()) {
         GTLog(@"lookup: no FileProvider carrier; can't list containers");
         return nil;
@@ -269,12 +255,32 @@ static NSString *const kContainerCacheKey = @"GTContainerPath";
     for (NSString *path in containers) {
         if ([GTReadContainerIdentifier(path) isEqualToString:bundleID]) {
             GTLog(@"lookup: found %@", path);
-            [NSUserDefaults.standardUserDefaults setObject:path forKey:kContainerCacheKey];
             return path;
         }
     }
     GTLog(@"lookup: %@ not found among %lu containers", bundleID, (unsigned long)containers.count);
     return nil;
+}
+
+- (NSString *)findContainerForBundleID:(NSString *)bundleID {
+    GTLog(@"lookup: %@ on %@", bundleID, NSProcessInfo.processInfo.operatingSystemVersionString);
+
+    // 1. Remembered container from an earlier run.
+    NSString *cached = [NSUserDefaults.standardUserDefaults stringForKey:kContainerCacheKey];
+    if (cached.length) {
+        if ([GTReadContainerIdentifier(cached) isEqualToString:bundleID]) {
+            GTLog(@"lookup: remembered container %@", cached);
+            return cached;
+        }
+        GTLog(@"lookup: remembered container no longer matches; forgetting it");
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:kContainerCacheKey];
+    }
+
+    NSString *found = [self locateContainerForBundleID:bundleID];
+    if (found.length) {
+        [NSUserDefaults.standardUserDefaults setObject:found forKey:kContainerCacheKey];
+    }
+    return found;
 }
 
 #pragma mark - hotd0g helpers
