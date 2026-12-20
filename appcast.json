@@ -92,6 +92,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "4.11.2-beta.154",
+              "buildVersion": "154",
+              "date": "2026-12-20T11:13:14Z",
+              "size": 2271441,
+              "minOSVersion": "18.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v4.11.2-beta.154/com.ddh.GTGo.ipa",
+              "localizedDescription": "进入移动签到页自动切到「外勤」选项卡，不再停留在打卡页等待；修复关闭自定义位置时的真实定位：WeixinJSBridge 与 navigator.geolocation 走 App 自身定位并强制 GCJ-02，失败兜底桥接坐标，且不再触发 hcmcloud.cn 网页定位记录；定位超时缩短并加快兜底刷新。"
+            },
+            {
               "version": "4.11.1-beta.153",
               "buildVersion": "153",
               "date": "2026-12-20T10:47:38Z",

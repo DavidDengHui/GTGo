@@ -1197,11 +1197,48 @@ enum WeChatJSBridge {
           } catch (e) {}
         };
         var autoGeoState = { startedAt: 0, done: false, sign: null };
+        var autoFieldworkKey = '';
+        var autoOpenFieldwork = function (model, d) {
+          try {
+            var key = location.hash || location.href;
+            var fieldTab = null;
+            var all = document.querySelectorAll('div,span,li,a,button');
+            for (var i = 0; i < all.length && i < 600; i++) {
+              var el = all[i];
+              if (el.children && el.children.length) { continue; }
+              if ((el.textContent || '').replace(/\\s+/g, '') !== '外勤') { continue; }
+              var r = el.getBoundingClientRect();
+              if (r.width < 4 || r.height < 4 || r.top < 0 || r.top > 160) { continue; }
+              var p = el.parentElement;
+              var ptxt = p ? (p.textContent || '').replace(/\\s+/g, '') : '';
+              var ptxt2 = p && p.parentElement ? (p.parentElement.textContent || '').replace(/\\s+/g, '') : '';
+              if (ptxt.indexOf('打卡') < 0 && ptxt2.indexOf('打卡') < 0) { continue; }
+              fieldTab = el;
+              break;
+            }
+            if (!fieldTab) { return; }
+            var active = false;
+            var cur = fieldTab;
+            for (var j = 0; j < 4 && cur; j++) {
+              var cls = String(cur.className || '');
+              if (/(^|\\s|-)active(\\s|$)|is-active|selected|is-checked/.test(cls)) { active = true; break; }
+              cur = cur.parentElement;
+            }
+            if (active || (d && d.sign_type && d.sign_type !== 'punch' && d.sign_type !== 'punchin')) {
+              autoFieldworkKey = key;
+              return;
+            }
+            if (autoFieldworkKey === key) { return; }
+            autoFieldworkKey = key;
+            try { fieldTab.click(); } catch (e) {}
+          } catch (e) {}
+        };
         var sync = function () {
           try {
             fixHcFooter();
             fixOverlap();
             if (!document.querySelector('[data-key="geo_location"]')) {
+              autoFieldworkKey = '';
               autoGeoState.startedAt = 0;
               autoGeoState.done = false;
               autoGeoState.sign = null;
@@ -1210,6 +1247,7 @@ enum WeChatJSBridge {
             var model = findModel();
             if (!model || !model.data) { return; }
             var d = model.data;
+            autoOpenFieldwork(model, d);
             if (autoGeoState.sign !== d.sign_type) {
               autoGeoState.sign = d.sign_type;
               autoGeoState.startedAt = 0;
@@ -1231,7 +1269,7 @@ enum WeChatJSBridge {
               autoGeoState.done = true;
             } else if (!autoGeoState.done) {
               // 正常组件流程已接管时留足重试/解析时间；default 失败被 ensureManual 兜底时 4.5 秒后直接走原生定位。
-              var autoWait = (optsAuto && optsAuto.__gtgoManualRefresh) ? 4500 : 12000;
+              var autoWait = (optsAuto && optsAuto.__gtgoManualRefresh) ? 3500 : 5000;
               if (now - autoGeoState.startedAt >= autoWait) {
                 autoGeoState.done = true;
                 try { manualRefresh(model, optsAuto); } catch (err) {}
@@ -1329,9 +1367,9 @@ enum WeChatJSBridge {
         var done = function (loc) { if (settled) { return; } settled = true; cb(loc); };
         pending[id] = done;
         try {
-          window.webkit.messageHandlers.gtLocation.postMessage({ id: id, type: type || 'wgs84' });
+          window.webkit.messageHandlers.gtLocation.postMessage({ id: id, type: 'gcj02' });
         } catch (e) {}
-        setTimeout(function () { if (!settled) { deliver(id, null); } }, 8000);
+        setTimeout(function () { if (!settled) { deliver(id, null); } }, 5000);
       }
       function err(api, ok) { return api + ':' + (ok ? 'ok' : 'fail'); }
       var Bridge = {
@@ -1470,22 +1508,29 @@ enum WeChatJSBridge {
             timestamp: Date.now()
           };
         };
-        // 直接返回桥接坐标，不再调用 WebKit 定位：避免 hcmcloud.cn 出现在系统位置记录，
-        // 也不再等待真实定位超时（自定义位置与默认位置均立即可用）。
+        // 不调用 WebKit 原生定位，避免 hcmcloud.cn 出现在系统位置记录；
+        // 自定义位置直接返回桥接坐标，否则走 App 自己的 gtLocation 取真实位置并兜底桥接坐标。
         geo.getCurrentPosition = function (success, failure, options) {
-          log('nav:getCurrentPosition:fixed');
-          if (success) {
-            try { success(pos(FIXED)); } catch (e) {}
+          log('nav:getCurrentPosition');
+          if (FORCE_FIXED) {
+            if (success) { try { success(pos(FIXED)); } catch (e) {} }
+            return;
           }
+          requestLocation('gcj02', function (loc) {
+            if (success) { try { success(pos(loc || FIXED)); } catch (e) {} }
+          });
         };
         geo.watchPosition = function (success, failure, options) {
-          log('nav:watchPosition:fixed');
-          var fire = function () {
-            try { if (success) { success(pos(FIXED)); } } catch (e) {}
-          };
-          fire();
-          var id = setInterval(fire, 3000);
-          return id;
+          log('nav:watchPosition');
+          if (FORCE_FIXED) {
+            var fireFixed = function () {
+              try { if (success) { success(pos(FIXED)); } } catch (e) {}
+            };
+            fireFixed();
+            return setInterval(fireFixed, 3000);
+          }
+          geo.getCurrentPosition(success, failure, options);
+          return setInterval(function () { geo.getCurrentPosition(success, failure, options); }, 3000);
         };
         geo.clearWatch = function (id) { clearInterval(id); };
       } catch (e) {}
