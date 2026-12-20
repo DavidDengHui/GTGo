@@ -872,7 +872,6 @@ enum WeChatJSBridge {
               try {
                 d.geo_location = loc;
                 d.timestamp = ts;
-                d.geo_timestamp = ts;
                 if (d.is_match_location === undefined) { d.is_match_location = false; }
               } catch (e) {}
               if (opts && typeof opts.change === 'function') {
@@ -922,7 +921,7 @@ enum WeChatJSBridge {
             }
           } catch (e) {}
         };
-        var kbState = { inset: 0, scroller: null, pad: '', box: '', imgFixed: null, imgDisplay: '', fieldFixed: null, fieldTransform: '', fieldShift: 0 };
+        var kbState = { inset: 0, visible: false, scroller: null, pad: '', box: '', imgFixed: null, imgDisplay: '', fieldFixed: null, fieldTransform: '', fieldShift: 0 };
         var findFixedAncestor = function (el) {
           var cur = el;
           while (cur && cur !== document.body) {
@@ -974,7 +973,7 @@ enum WeChatJSBridge {
             var visibleBottom = window.innerHeight;
             if (inset > 20) { visibleBottom = window.innerHeight - inset; }
             else if (vvH < window.innerHeight - 40) { visibleBottom = vvH; }
-            var kbOpen = editing && (visibleBottom < window.innerHeight - 40 || (rect && (rect.bottom > visibleBottom - 12 || rect.top < 8)));
+            var kbOpen = editing && (kbState.visible || visibleBottom < window.innerHeight - 40 || (rect && (rect.bottom > visibleBottom - 12 || rect.top < 8)));
             var imgField = document.querySelector('[data-key="images"]');
             var fixedImg = imgField ? findFixedAncestor(imgField) : null;
             if (kbOpen) {
@@ -1087,8 +1086,9 @@ enum WeChatJSBridge {
           } catch (e) {}
           kbState.scroller = null; kbState.pad = ''; kbState.box = '';
         };
-        window.__gtgoHandleKeyboard = function (inset) {
+        window.__gtgoHandleKeyboard = function (inset, visible) {
           kbState.inset = Math.max(0, Number(inset) || 0);
+          kbState.visible = (visible === undefined) ? (kbState.inset > 20) : !!visible;
           applyKeyboardLayout();
           setTimeout(applyKeyboardLayout, 80);
           setTimeout(applyKeyboardLayout, 280);
@@ -1099,6 +1099,7 @@ enum WeChatJSBridge {
             var a = document.activeElement;
             if (!a || !/^(INPUT|TEXTAREA)$/.test(a.tagName || '')) {
               kbState.inset = 0;
+              kbState.visible = false;
               applyKeyboardLayout();
             }
           }, 120);
@@ -1122,7 +1123,14 @@ enum WeChatJSBridge {
             if (!fixed) { return; }
             var tr = ta.getBoundingClientRect();
             var fr = fixed.getBoundingClientRect();
-            if (tr.width < 10 || tr.height < 10 || fr.width < 10 || fr.height < 10) { return; }
+            if (fr.width < 10 || fr.height < 10) {
+              if (ta.hasAttribute('data-gtgo-overlap-pad')) {
+                ta.style.removeProperty('padding-left');
+                ta.removeAttribute('data-gtgo-overlap-pad');
+              }
+              return;
+            }
+            if (tr.width < 10 || tr.height < 10) { return; }
             var vOverlap = fr.top < tr.bottom && fr.bottom > tr.top;
             var hOverlap = fr.left < tr.right && fr.right > tr.left;
             if (vOverlap && hOverlap) {
@@ -1187,9 +1195,6 @@ enum WeChatJSBridge {
             }
             if (!validTs(d.timestamp)) {
               try { d.timestamp = ts; } catch (e) {}
-            }
-            if (!validTs(d.geo_timestamp)) {
-              try { d.geo_timestamp = ts; } catch (e) {}
             }
           } catch (e) {}
         };

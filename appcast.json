@@ -92,6 +92,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "4.9.8-beta.147",
+              "buildVersion": "147",
+              "date": "2026-12-20T06:35:12Z",
+              "size": 2227122,
+              "minOSVersion": "18.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v4.9.8-beta.147/com.ddh.GTGo.ipa",
+              "localizedDescription": "修复真机软键盘弹出后外勤原因输入框仍被拍照按钮遮挡：原生键盘通知额外传入键盘可见状态，即使 SwiftUI 已将 WebView 缩小时也会强制隐藏拍照按钮并清除文本域左侧内边距，固定输入字段继续避开键盘并在收起后恢复；微信 UA 的 iPhone OS 版本改为跟随当前系统；外勤提交请求体移除多余 geo_timestamp 字段，与微信成功抓包字段结构一致。公网 HCM 边缘 WAF 对 time.sign.in.create 仍返回 4xx/5xx，真实提交仍受该网关限制。"
+            },
+            {
               "version": "4.9.7-beta.146",
               "buildVersion": "146",
               "date": "2026-12-19T21:41:38Z",

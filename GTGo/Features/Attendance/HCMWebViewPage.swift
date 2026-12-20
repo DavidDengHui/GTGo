@@ -237,9 +237,19 @@ private struct HCMWebViewHost: UIViewRepresentable {
     var onPull: ((_ distance: CGFloat, _ isEnd: Bool, _ peak: CGFloat) -> Void)? = nil
 
     /// 浏览器模式 UA：定位走 navigator.geolocation（带固定坐标兜底）。
-    static let safariUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
-    /// 微信内置 UA（页面为微信环境设计，接口对微信 UA 放行）。
-    static let wechatUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.81(0x1800512c) NetType/WIFI Language/zh_CN"
+    private static var osVersionToken: String {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        if v.patchVersion > 0 { return "\(v.majorVersion)_\(v.minorVersion)_\(v.patchVersion)" }
+        return "\(v.majorVersion)_\(v.minorVersion)"
+    }
+    static var safariUA: String {
+        "Mozilla/5.0 (iPhone; CPU iPhone OS \(osVersionToken) like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(ProcessInfo.processInfo.operatingSystemVersion.majorVersion).0 Mobile/15E148 Safari/604.1"
+    }
+    /// 微信内置 UA（页面为微信环境设计，接口对微信 UA 放行）；OS 版本跟随当前系统，
+    /// 与真实微信 UA 保持一致（真实抓包为 iPhone OS 27_2_1 + MicroMessenger/8.0.81）。
+    static var wechatUA: String {
+        "Mozilla/5.0 (iPhone; CPU iPhone OS \(osVersionToken) like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.81(0x1800512c) NetType/WIFI Language/zh_CN"
+    }
 
     private var userAgent: String {
         uaMode == "wechat" ? Self.wechatUA : Self.safariUA
@@ -409,7 +419,9 @@ private struct HCMWebViewHost: UIViewRepresentable {
         private func applyKeyboardInsetToWebView() {
             guard let webView, let window = webView.window else { return }
             var overlap: CGFloat = 0
+            var kbVisible = false
             if let kb = latestKeyboardFrame {
+                kbVisible = kb.minY < window.bounds.maxY - 40
                 let webRect = webView.convert(webView.bounds, to: window)
                 let kbRect = CGRect(x: window.bounds.minX, y: kb.minY, width: window.bounds.width, height: kb.height)
                 let inter = webRect.intersection(kbRect)
@@ -418,7 +430,7 @@ private struct HCMWebViewHost: UIViewRepresentable {
                 }
             }
             let css = overlap > 1 ? String(format: "%.1f", Double(overlap)) : "0"
-            webView.evaluateJavaScript("window.__gtgoHandleKeyboard && window.__gtgoHandleKeyboard(\(css))")
+            webView.evaluateJavaScript("window.__gtgoHandleKeyboard && window.__gtgoHandleKeyboard(\(css), \(kbVisible ? "true" : "false"))")
         }
 
         func detach() {
