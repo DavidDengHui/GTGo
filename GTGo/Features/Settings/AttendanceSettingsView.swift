@@ -28,6 +28,11 @@ struct AttendanceSettingsView: View {
         EmobileDeepLinks.item(for: punchPath)?.name ?? punchPath
     }
 
+    private var pageFooter: String {
+        if webUA != "wechat" { return "切换后重开人资页生效。" }
+        return reuseWeChatSession ? "复用微信登录需先在人资页确认登录。" : "未复用微信登录时按兼容模式加载。"
+    }
+
     private var punchModeFooter: String {
         if punchMode == "fieldwork" { return "在本 App 打开外勤打卡页。" }
         if let page = HCMPage.fromQuickMode(punchMode) { return "在本 App 打开\(page.title)。" }
@@ -139,7 +144,7 @@ struct AttendanceSettingsView: View {
             } header: {
                 Text("人资网页")
             } footer: {
-                Text(webUA == "wechat" ? "复用微信登录需先在人资页确认登录。" : "切换后重开人资页生效。")
+                Text(pageFooter)
             }
 
             Section {

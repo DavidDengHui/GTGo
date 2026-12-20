@@ -92,6 +92,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "4.13.1-beta.161",
+              "buildVersion": "161",
+              "date": "2026-12-20T14:51:08Z",
+              "size": 2279729,
+              "minOSVersion": "18.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v4.13.1-beta.161/com.ddh.GTGo.ipa",
+              "localizedDescription": "修复微信内置网页标识未开启复用微信登录时卡在加载页并提示「帧框加载已中断」：未复用登录自动按兼容模式加载登录页；拦截微信 OAuth 跳转后自动回退兼容 UA，忽略被策略取消的帧加载中断错误。"
+            },
+            {
               "version": "4.13.0-beta.160",
               "buildVersion": "160",
               "date": "2026-12-20T13:58:32Z",

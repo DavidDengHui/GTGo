@@ -49,7 +49,11 @@ enum HCMPage: String, CaseIterable, Identifiable {
 /// 下拉超过阈值松手刷新，游客态右上角提供登录入口。
 struct HCMWebViewPage: View {
     @AppStorage("hcm.webUA") private var webUA = "wechat"
+    @AppStorage("hcm.reuseWeChatSession") private var reuseWeChatSession = false
     @AppStorage("hcm.tabPage") private var tabPageRaw = HCMPage.home.rawValue
+    /// 微信 UA 但未复用微信登录（或微信 OAuth 失效）时，回退 Safari UA 以保证登录页可用。
+    @State private var browserLoginFallback = (UserDefaults.standard.string(forKey: "hcm.webUA") ?? "wechat") == "wechat"
+        && !UserDefaults.standard.bool(forKey: "hcm.reuseWeChatSession")
     @State private var loadError: String?
     @State private var isLoading = false
     @State private var isGuest = false
@@ -75,6 +79,7 @@ struct HCMWebViewPage: View {
     static let host = "https://wxd209e8d8d56cf2bf.hcmcloud.cn"
 
     private var tabPage: HCMPage { HCMPage(rawValue: tabPageRaw) ?? .home }
+    private var effectiveUA: String { browserLoginFallback ? "browser" : webUA }
 
     /// 本 App 内直达的外勤打卡页。
     static var fieldworkURL: URL {
@@ -85,11 +90,15 @@ struct HCMWebViewPage: View {
         ZStack(alignment: .top) {
             HCMWebViewHost(
                 path: tabPage.path,
-                uaMode: webUA,
+                uaMode: effectiveUA,
                 isGuest: $isGuest,
                 loadError: $loadError,
                 isLoading: $isLoading,
-                onPull: handlePull
+                onPull: handlePull,
+                onOAuthFallback: {
+                    loadError = nil
+                    if !browserLoginFallback { browserLoginFallback = true }
+                }
             )
             .id(webViewKey)
             .ignoresSafeArea(.container, edges: [.top, .bottom])
@@ -163,6 +172,7 @@ struct HCMWebViewPage: View {
         isLoading = false
         isGuest = false
         chooserShownForGuest = false
+        browserLoginFallback = webUA == "wechat" && !reuseWeChatSession
         webViewKey = UUID()
     }
 
@@ -310,6 +320,8 @@ private struct HCMWebViewHost: UIViewRepresentable {
     @Binding var isLoading: Bool
     /// 滚动方向回调：true = 下滚（悬浮按钮避让），false = 上滚或停手恢复。
     var onPull: ((_ distance: CGFloat, _ isEnd: Bool, _ peak: CGFloat) -> Void)? = nil
+    /// 微信 OAuth 跳转被拦下后回退 Safari UA 登录。
+    var onOAuthFallback: (() -> Void)? = nil
 
     /// 浏览器模式 UA：定位走 navigator.geolocation（带固定坐标兜底）。
     private static var osVersionToken: String {
@@ -733,8 +745,12 @@ private struct HCMWebViewHost: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             if let host = navigationAction.request.url?.host?.lowercased(), host == "open.weixin.qq.com" {
+                let isMain = navigationAction.targetFrame?.isMainFrame ?? true
                 decisionHandler(.cancel)
-                DispatchQueue.main.async { self.host.isGuest = true }
+                DispatchQueue.main.async {
+                    self.host.isGuest = true
+                    if isMain { self.host.onOAuthFallback?() }
+                }
                 return
             }
             decisionHandler(.allow)
@@ -827,15 +843,23 @@ private struct HCMWebViewHost: UIViewRepresentable {
             }
         }
 
+        private func shouldIgnoreNavigationError(_ error: Error) -> Bool {
+            let ns = error as NSError
+            if ns.code == NSURLErrorCancelled { return true }
+            if ns.code == 102 { return true } // WebKit frameLoadInterruptedByPolicyChange
+            return false
+        }
+
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             pendingPasswordReset = false
+            if shouldIgnoreNavigationError(error) { return }
             host.loadError = error.localizedDescription
             host.isLoading = false
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             pendingPasswordReset = false
-            if (error as NSError).code == NSURLErrorCancelled { return }
+            if shouldIgnoreNavigationError(error) { return }
             host.loadError = error.localizedDescription
             host.isLoading = false
         }
