@@ -11,6 +11,7 @@ final class WeChatSessionSync: ObservableObject {
     @Published private(set) var details: [String] = []
 
     static let weChatBundleID = "com.tencent.xinWeChat"
+    static let manualPathKey = "hcm.wechatContainerPath"
     private static let hcmDomainToken = "wxd209e8d8d56cf2bf.hcmcloud.cn"
     private static let hcmDomainSuffix = "hcmcloud.cn"
     private static let tokenCookieName = "token"
@@ -33,7 +34,8 @@ final class WeChatSessionSync: ObservableObject {
         status = importing ? "正在读取微信 Cookie 并导入…" : "正在检测微信 Cookie…"
         details = []
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let scan = Self.scan()
+            let manual = UserDefaults.standard.string(forKey: Self.manualPathKey)
+            let scan = Self.scan(manualContainerPath: manual)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.details = scan.details
@@ -110,23 +112,32 @@ final class WeChatSessionSync: ObservableObject {
         let hasSSO: Bool
     }
 
-    private static func scan() -> ScanResult {
+    private static func scan(manualContainerPath: String?) -> ScanResult {
         let sandbox = SandboxEscape.shared()
         guard sandbox.hotdogHasCarrier else {
             return ScanResult(ok: false, message: "hotd0g 载体不可用，请先在设置中选择载体文件夹", cookies: [], details: [], hasToken: false, hasSSO: false)
         }
-        guard let containerPath = sandbox.locateContainer(forBundleID: weChatBundleID) else {
-            return ScanResult(ok: false, message: "未找到微信数据容器（com.tencent.xinWeChat）", cookies: [], details: [], hasToken: false, hasSSO: false)
+        var containerPath: String?
+        var pathSource = "自动查找"
+        if let raw = manualContainerPath?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+            pathSource = "手动路径"
+            containerPath = raw.hasPrefix("/") ? raw : "/private/var/mobile/Containers/Data/Application/" + raw
+        } else {
+            containerPath = sandbox.locateContainer(forBundleID: weChatBundleID)
         }
-        _ = sandbox.grantAccess(containerPath)
+        guard let containerPath else {
+            return ScanResult(ok: false, message: "未找到微信数据容器（com.tencent.xinWeChat），可在上方粘贴 WQ Files 显示的容器路径/UUID", cookies: [], details: [], hasToken: false, hasSSO: false)
+        }
+        let grantOK = sandbox.grantAccess(containerPath)
         let containerURL = URL(fileURLWithPath: containerPath, isDirectory: true)
         let files = cookieFiles(in: containerURL)
+        var details: [String] = ["微信容器（\(pathSource)）：\(containerPath)"]
+        if !grantOK { details.append("hotd0g 授权返回失败，仍尝试读取") }
         guard !files.isEmpty else {
+            details.append("未发现 Library/Cookies 或 Library/WebKit/WebsiteDataStore 下的 binarycookies")
             return ScanResult(ok: false, message: "微信容器中未找到 Cookies 文件", cookies: [],
-                              details: ["容器：\(containerPath)"], hasToken: false, hasSSO: false)
+                              details: details, hasToken: false, hasSSO: false)
         }
-
-        var details: [String] = []
         var byName: [String: BinaryCookie] = [:]
         var scanned = 0
         for file in files {
@@ -161,7 +172,6 @@ final class WeChatSessionSync: ObservableObject {
         let names = Set(cookies.map { $0.name.lowercased() })
         let hasToken = names.contains(tokenCookieName)
         let hasSSO = cookies.contains { $0.name.lowercased().hasPrefix(ssoPrefix) && $0.name.lowercased().hasSuffix(ssoSuffix) }
-        details.insert("微信容器：\(containerPath)", at: 0)
         if cookies.isEmpty {
             return ScanResult(ok: false, message: "未读到 HCM Cookie（已扫描 \(scanned) 个 Cookies 文件）", cookies: [], details: details, hasToken: false, hasSSO: false)
         }

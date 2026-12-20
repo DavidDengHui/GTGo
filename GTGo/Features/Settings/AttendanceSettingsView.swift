@@ -8,6 +8,7 @@ struct AttendanceSettingsView: View {
     @AppStorage("punch.path") private var punchPath = "/mobile/uk/application"
     @AppStorage("punch.shortcutName") private var punchShortcutName = "广铁通快捷指令"
     @AppStorage("hcm.wechatCookieExperiment") private var weChatCookieExperiment = false
+    @AppStorage("hcm.wechatContainerPath") private var weChatContainerPath = ""
     @ObservedObject private var weChatSync = WeChatSessionSync.shared
     @State private var confirmClearWeb = false
     @State private var clearDone = false
@@ -77,6 +78,15 @@ struct AttendanceSettingsView: View {
             Section {
                 Toggle("启用实验面板", isOn: $weChatCookieExperiment)
                 if weChatCookieExperiment {
+                    VStack(alignment: .leading, spacing: 4) {
+                        TextField("微信容器路径或 UUID（可选）", text: $weChatContainerPath)
+                            .font(.footnote.monospaced())
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        Text("自动查找失败时，可粘贴 WQ Files 顶部显示的容器路径或 UUID。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     Button {
                         weChatSync.inspect()
                     } label: {

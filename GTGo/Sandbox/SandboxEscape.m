@@ -257,6 +257,20 @@ static NSString *const kContainerCacheKey = @"GTContainerPath";
             GTLog(@"lookup: found %@", path);
             return path;
         }
+        // iOS 27.3 上部分容器 (例如微信) 的 xattr / metadata 读取需要单独授权
+        // metadata 文件本身；显式 grant 后再读 plist 兜底。
+        NSString *meta = [path stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"];
+        if (GTHotdogGrant(path) && GTHotdogGrant(meta)) {
+            NSData *data = [NSData dataWithContentsOfFile:meta];
+            if (data.length && data.length < 256 * 1024) {
+                id plist = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:nil];
+                id ident = [plist isKindOfClass:NSDictionary.class] ? plist[@"MCMMetadataIdentifier"] : nil;
+                if ([ident isKindOfClass:NSString.class] && [ident isEqualToString:bundleID]) {
+                    GTLog(@"lookup: found %@ via metadata fallback", path);
+                    return path;
+                }
+            }
+        }
     }
     GTLog(@"lookup: %@ not found among %lu containers", bundleID, (unsigned long)containers.count);
     return nil;
