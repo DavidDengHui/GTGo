@@ -9,9 +9,16 @@ struct AttendanceSettingsView: View {
     @AppStorage("punch.shortcutName") private var punchShortcutName = "广铁通快捷指令"
     @AppStorage("hcm.reuseWeChatSession") private var reuseWeChatSession = false
     @AppStorage("hcm.wechatContainerPath") private var weChatContainerPath = ""
+    @AppStorage("hcm.punchCustomLocation") private var customPunchLocation = false
+    @AppStorage("hcm.punchPlaceId") private var punchPlaceId = ""
     @ObservedObject private var weChatSync = WeChatSessionSync.shared
+    @State private var favoritePlaces: [Place] = []
     @State private var confirmClearWeb = false
     @State private var clearDone = false
+
+    private var selectedPunchPlace: Place? {
+        favoritePlaces.first { $0.id.uuidString == punchPlaceId }
+    }
 
     private var punchTargetName: String {
         EmobileDeepLinks.item(for: punchPath)?.name ?? punchPath
@@ -61,6 +68,32 @@ struct AttendanceSettingsView: View {
                 Text("下拉快捷按钮")
             } footer: {
                 Text("下拉人资页胶囊，按所选方式打开广铁通。")
+            }
+
+            Section {
+                Toggle("自定义打卡位置", isOn: $customPunchLocation)
+                if customPunchLocation {
+                    if favoritePlaces.isEmpty {
+                        Text("请先在「位置」页收藏地点。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        NavigationLink {
+                            PunchPlacePicker(places: favoritePlaces, selectedID: $punchPlaceId)
+                        } label: {
+                            HStack {
+                                Text("打卡位置")
+                                Spacer()
+                                Text(selectedPunchPlace?.name ?? "未选择")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text("自定义打卡位置")
+            } footer: {
+                Text("移动打卡时固定使用所选收藏位置。")
             }
 
             Section {
@@ -128,6 +161,21 @@ struct AttendanceSettingsView: View {
             }
         }
         .contentMargins(.bottom, 64, for: .scrollContent)
+        .onAppear {
+            favoritePlaces = WeChatJSBridge.favoritePlaces
+            if customPunchLocation, punchPlaceId.isEmpty, let first = favoritePlaces.first {
+                punchPlaceId = first.id.uuidString
+            }
+        }
+        .onChange(of: customPunchLocation) { _, enabled in
+            if enabled, punchPlaceId.isEmpty, let first = favoritePlaces.first {
+                punchPlaceId = first.id.uuidString
+            }
+            NotificationCenter.default.post(name: .hcmWebReload, object: nil)
+        }
+        .onChange(of: punchPlaceId) { _, _ in
+            NotificationCenter.default.post(name: .hcmWebReload, object: nil)
+        }
         .navigationTitle("人资设置")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("清除网页数据？", isPresented: $confirmClearWeb, titleVisibility: .visible) {
@@ -142,6 +190,37 @@ struct AttendanceSettingsView: View {
         } message: {
             Text("将清除 Cookie 与缓存。")
         }
+    }
+}
+
+/// 人资自定义打卡位置：从「位置」收藏夹选择。
+private struct PunchPlacePicker: View {
+    let places: [Place]
+    @Binding var selectedID: String
+
+    var body: some View {
+        List(places) { place in
+            Button {
+                selectedID = place.id.uuidString
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(place.name)
+                            .foregroundStyle(.primary)
+                        Text(place.coordinate.label)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if selectedID == place.id.uuidString {
+                        Image(systemName: "checkmark")
+                            .foregroundStyle(Theme.accent)
+                    }
+                }
+            }
+        }
+        .navigationTitle("选择打卡位置")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

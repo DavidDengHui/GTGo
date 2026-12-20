@@ -8,7 +8,30 @@ enum WeChatJSBridge {
     static let handlerName = "gtLocation"
     static let pullHandlerName = "gtPull"
 
+    static let customPunchLocationKey = "hcm.punchCustomLocation"
+    static let customPunchPlaceIDKey = "hcm.punchPlaceId"
+    static let locationFavoritesKey = "fakeLocation.favorites"
+
+    static var favoritePlaces: [Place] {
+        guard let data = UserDefaults.standard.data(forKey: locationFavoritesKey),
+              let places = try? JSONDecoder().decode([Place].self, from: data) else { return [] }
+        return places.filter { $0.coordinate.isValid }
+    }
+
+    static var selectedPunchPlace: Place? {
+        guard UserDefaults.standard.bool(forKey: customPunchLocationKey),
+              let id = UserDefaults.standard.string(forKey: customPunchPlaceIDKey), !id.isEmpty else { return nil }
+        return favoritePlaces.first { $0.id.uuidString == id }
+    }
+
+    static var usesCustomPunchLocation: Bool {
+        selectedPunchPlace != nil
+    }
+
     static var fixedCoordinate: Coordinate {
+        if let place = selectedPunchPlace {
+            return CoordinateTransform.gcj02ToWgs84(place.coordinate)
+        }
         if let data = UserDefaults.standard.data(forKey: "fakeLocation.lastCoordinate"),
            let gcj = try? JSONDecoder().decode(Coordinate.self, from: data),
            gcj.isValid {
@@ -1269,8 +1292,10 @@ enum WeChatJSBridge {
     (function () {
       if (window.WeixinJSBridge && window.WeixinJSBridge.invoke) { return; }
       var FIXED = { latitude: $FIXED_LAT, longitude: $FIXED_LNG, accuracy: 60, speed: 0 };
-      window.__gtgoSetFixedLocation = function (lat, lng, acc) {
+      var FORCE_FIXED = false;
+      window.__gtgoSetFixedLocation = function (lat, lng, acc, force) {
         FIXED = { latitude: +lat, longitude: +lng, accuracy: +acc || 60, speed: 0 };
+        FORCE_FIXED = !!force;
       };
       var pending = {};
       var seq = 0;
@@ -1438,6 +1463,10 @@ enum WeChatJSBridge {
         var originalGet = geo.getCurrentPosition.bind(geo);
         geo.getCurrentPosition = function (success, failure, options) {
           log('nav:getCurrentPosition');
+          if (FORCE_FIXED) {
+            if (success) { success(pos(FIXED)); }
+            return;
+          }
           var settled = false;
           var timer = setTimeout(function () {
             if (settled) { return; }

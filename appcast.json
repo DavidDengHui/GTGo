@@ -92,6 +92,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "4.11.0-beta.152",
+              "buildVersion": "152",
+              "date": "2026-12-20T10:08:49Z",
+              "size": 2261631,
+              "minOSVersion": "18.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v4.11.0-beta.152/com.ddh.GTGo.ipa",
+              "localizedDescription": "人资设置新增「自定义打卡位置」开关：可从「位置」收藏夹选择地点，进入移动打卡页时固定把该坐标桥接给网页（经纬度按收藏坐标转 WGS-84，微信桥/浏览器定位均强制使用）；微信容器自动识别兼容 WQ Files 显示的 com.tencent.xin 与 com.tencent.xinWeChat；重新加载人资页前会重新安装注入脚本，确保新位置立即生效。"
+            },
+            {
               "version": "4.10.2-beta.151",
               "buildVersion": "151",
               "date": "2026-12-20T09:42:14Z",

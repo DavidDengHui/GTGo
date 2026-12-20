@@ -259,11 +259,9 @@ private struct HCMWebViewHost: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(host: self) }
 
-    func makeUIView(context: Context) -> WKWebView {
-        let cfg = WKWebViewConfiguration()
-        cfg.websiteDataStore = .default()
-        cfg.defaultWebpagePreferences.preferredContentMode = .mobile
-        let controller = WKUserContentController()
+    /// 重新安装用户脚本，让最新固定坐标/注入逻辑在下一次 reload 前生效。
+    private static func installUserScripts(on controller: WKUserContentController) {
+        controller.removeAllUserScripts()
         controller.addUserScript(WKUserScript(
             source: WeChatJSBridge.shimJS,
             injectionTime: .atDocumentStart,
@@ -299,6 +297,14 @@ private struct HCMWebViewHost: UIViewRepresentable {
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true
         ))
+    }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let cfg = WKWebViewConfiguration()
+        cfg.websiteDataStore = .default()
+        cfg.defaultWebpagePreferences.preferredContentMode = .mobile
+        let controller = WKUserContentController()
+        Self.installUserScripts(on: controller)
         controller.add(context.coordinator, name: WeChatJSBridge.handlerName)
         controller.add(context.coordinator, name: WeChatJSBridge.pullHandlerName)
 #if DEBUG
@@ -330,6 +336,7 @@ private struct HCMWebViewHost: UIViewRepresentable {
         let startURL = initialURL
         NotificationCenter.default.addObserver(forName: .hcmWebReload, object: nil, queue: .main) { [weak webView] _ in
             guard let webView else { return }
+            HCMWebViewHost.installUserScripts(on: webView.configuration.userContentController)
             if webView.url == nil {
                 webView.load(URLRequest(url: startURL))
             } else {
@@ -657,7 +664,8 @@ private struct HCMWebViewHost: UIViewRepresentable {
             let topInset = webView.safeAreaInsets.top > 0 ? webView.safeAreaInsets.top : (webView.window?.safeAreaInsets.top ?? 0)
             webView.evaluateJavaScript("window.__gtgoTopInset = \(Double(topInset)); window.__gtgoApplyTopInset && window.__gtgoApplyTopInset();")
             let fixed = WeChatJSBridge.fixedCoordinate
-            webView.evaluateJavaScript("window.__gtgoSetFixedLocation && window.__gtgoSetFixedLocation(\(fixed.latitude),\(fixed.longitude),60)")
+            let forceFixed = WeChatJSBridge.usesCustomPunchLocation
+            webView.evaluateJavaScript("window.__gtgoSetFixedLocation && window.__gtgoSetFixedLocation(\(fixed.latitude),\(fixed.longitude),60,\(forceFixed ? "true" : "false"))")
             probeGuestState(webView)
 #if DEBUG
             NSLog("[GT_TABINSET] %.1f", tabBarOverlap())

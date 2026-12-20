@@ -10,7 +10,7 @@ final class WeChatSessionSync: ObservableObject {
     @Published private(set) var status = "尚未检测"
     @Published private(set) var details: [String] = []
 
-    static let weChatBundleID = "com.tencent.xinWeChat"
+    static let weChatBundleIDs = ["com.tencent.xin", "com.tencent.xinWeChat"]
     static let manualPathKey = "hcm.wechatContainerPath"
     private static let hcmDomainToken = "wxd209e8d8d56cf2bf.hcmcloud.cn"
     private static let hcmDomainSuffix = "hcmcloud.cn"
@@ -151,14 +151,19 @@ final class WeChatSessionSync: ObservableObject {
             pathSource = "手动路径"
             containerPath = raw.hasPrefix("/") ? raw : "/private/var/mobile/Containers/Data/Application/" + raw
         } else {
-            // 与文件功能一致：优先直连读取，其次 hotd0g，并按 bundle ID 缓存容器路径。
-            containerPath = sandbox.findContainer(forBundleID: weChatBundleID)
+            // WQ Files 显示的微信容器标识可能为 com.tencent.xin 或 com.tencent.xinWeChat。
+            for bundleID in weChatBundleIDs {
+                if let found = sandbox.findContainer(forBundleID: bundleID) {
+                    containerPath = found
+                    break
+                }
+            }
             if containerPath == nil, !sandbox.hotdogHasCarrier {
                 return ScanResult(ok: false, message: "未找到微信数据容器，且 hotd0g 载体不可用，请先在文件功能中配置载体或手动填写容器路径", cookies: [], details: [], hasToken: false, hasSSO: false)
             }
         }
         guard let containerPath else {
-            return ScanResult(ok: false, message: "未找到微信数据容器（com.tencent.xinWeChat），可在高级中填写 WQ Files 显示的容器路径/UUID", cookies: [], details: [], hasToken: false, hasSSO: false)
+            return ScanResult(ok: false, message: "未找到微信数据容器（com.tencent.xin / com.tencent.xinWeChat），可在高级中填写容器路径", cookies: [], details: [], hasToken: false, hasSSO: false)
         }
         let grantOK = sandbox.grantAccess(containerPath)
         let containerURL = URL(fileURLWithPath: containerPath, isDirectory: true)
