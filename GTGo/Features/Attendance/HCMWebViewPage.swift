@@ -19,6 +19,7 @@ struct HCMWebViewPage: View {
     /// 短距离下拉松手后钉住的「快捷人资」胶囊。
     @State private var quickPill = false
     @State private var quickPillTask: Task<Void, Never>?
+    @State private var webViewKey = UUID()
 
     /// 松手执行刷新的下拉距离：至少三分之一屏幕高度。
     static var refreshPullThreshold: CGFloat { max(200, UIScreen.main.bounds.height / 3) }
@@ -30,6 +31,11 @@ struct HCMWebViewPage: View {
     /// HCM 公网入口（镜像域名保留在 EmobileDeepLinks 之外，人资页固定主域名）。
     static let host = "https://wxd209e8d8d56cf2bf.hcmcloud.cn"
 
+    /// 本 App 内直达的外勤打卡页。
+    static var fieldworkURL: URL {
+        URL(string: host + "/hcm/v/#/common_model_nav/info?c_model=TimeSignIn&meta_state=fieldwork_vue&base_object_str=time.sign.in&model=TimeSignIn&key=time_field_in&caption=%E5%A4%96%E5%8B%A4&nav_state=vue")!
+    }
+
     var body: some View {
         ZStack(alignment: .top) {
             HCMWebViewHost(
@@ -40,6 +46,7 @@ struct HCMWebViewPage: View {
                 isLoading: $isLoading,
                 onPull: handlePull
             )
+            .id(webViewKey)
             .ignoresSafeArea(.container, edges: [.top, .bottom])
 
             statusBarTapArea
@@ -91,6 +98,20 @@ struct HCMWebViewPage: View {
                 showLoginChooser = false
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .hcmWebReset)) { _ in
+            resetWebView()
+        }
+    }
+
+    private func resetWebView() {
+        URLCache.shared.removeAllCachedResponses()
+        let types: Set<String> = [WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeFetchCache]
+        WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast) {}
+        loadError = nil
+        isLoading = false
+        isGuest = false
+        chooserShownForGuest = false
+        webViewKey = UUID()
     }
 
     /// HCM 统一登录页（用户实测格式）。
@@ -221,8 +242,10 @@ struct HCMWebViewPage: View {
 
 extension Notification.Name {
     static let hcmWebReload = Notification.Name("hcm.web.reload")
+    static let hcmWebReset = Notification.Name("hcm.web.reset")
     static let hcmWebNavigate = Notification.Name("hcm.web.navigate")
     static let hcmWebScrollTop = Notification.Name("hcm.web.scrollTop")
+    static let hcmOpenFieldwork = Notification.Name("hcm.open.fieldwork")
 }
 
 /// 通用可见 WebView：状态驱动加载（与 Tab 生命周期顺序无关），共享登录
@@ -353,6 +376,13 @@ private struct HCMWebViewHost: UIViewRepresentable {
         }
         NotificationCenter.default.addObserver(forName: .hcmWebScrollTop, object: nil, queue: .main) { [weak webView] _ in
             webView?.evaluateJavaScript("window.__gtgoScrollTop && window.__gtgoScrollTop()")
+        }
+        NotificationCenter.default.addObserver(forName: .hcmOpenFieldwork, object: nil, queue: .main) { [weak webView] _ in
+            guard let webView else { return }
+            if let current = webView.url?.absoluteString, current.contains("meta_state=fieldwork_vue") || current.contains("_HB5_ZmllbGR3b3JrX3Z1ZQ") {
+                return
+            }
+            webView.load(URLRequest(url: HCMWebViewPage.fieldworkURL))
         }
         return webView
     }
@@ -649,6 +679,15 @@ private struct HCMWebViewHost: UIViewRepresentable {
         }
 #endif
 
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            if let host = navigationAction.request.url?.host?.lowercased(), host == "open.weixin.qq.com" {
+                decisionHandler(.cancel)
+                DispatchQueue.main.async { self.host.isGuest = true }
+                return
+            }
+            decisionHandler(.allow)
+        }
+
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
             host.loadError = nil
             host.isLoading = true
@@ -754,6 +793,8 @@ private struct HCMWebViewHost: UIViewRepresentable {
             let js = """
             (function () {
               try {
+                var host = (location.hostname || '').toLowerCase();
+                if (host.indexOf('hcmcloud.cn') < 0 && host.indexOf('hcm.gzrailway.com.cn') < 0) { return 'guest'; }
                 var hasPassword = !!document.querySelector('input[type=password]');
                 var onLogin = location.pathname.indexOf('/login') >= 0;
                 return (hasPassword || onLogin) ? 'guest' : 'in';

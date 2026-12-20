@@ -88,28 +88,13 @@ struct SearchFilesIntent: AppIntent {
 
 struct SelfFieldworkIntent: AppIntent {
     static var title: LocalizedStringResource = "自助外勤"
-    static var description = IntentDescription("用预选地址、经纬度或地点名称开始模拟位置，成功后深链跳转广铁通控制台。经纬度与地点名称一次只能设置一组；地点名称取地图搜索的第一个结果。")
+    static var description = IntentDescription("打开本 App 的外勤打卡页面。")
     static var openAppWhenRun: Bool = true
-
-    @Parameter(title: "纬度", description: "例如 23.1291；与经度成组填写")
-    var latitude: Double?
-
-    @Parameter(title: "经度", description: "例如 113.2644；与纬度成组填写")
-    var longitude: Double?
-
-    @Parameter(title: "地点名称", description: "取地图搜索的第一个结果；与经纬度只能二选一")
-    var placeName: String?
 
     init() {}
 
-    init(latitude: Double? = nil, longitude: Double? = nil, placeName: String? = nil) {
-        self.latitude = latitude
-        self.longitude = longitude
-        self.placeName = placeName
-    }
-
     func perform() async throws -> some IntentResult {
-        await AppRouter.shared.enqueue(.selfFieldwork(latitude: latitude, longitude: longitude, placeName: placeName))
+        await AppRouter.shared.enqueue(.openFieldwork)
         return .result()
     }
 }

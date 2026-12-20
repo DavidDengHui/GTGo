@@ -13,6 +13,10 @@ final class QuickLaunch: ObservableObject {
         let now = Date()
         guard now.timeIntervalSince(lastAttempt) > 0.8 else { return }
         lastAttempt = now
+        if (UserDefaults.standard.string(forKey: "punch.mode") ?? "deeplink") == "fieldwork" {
+            Task { @MainActor in AppRouter.shared.enqueue(.openFieldwork) }
+            return
+        }
         guard EmobileDeepLinks.openSaved() else { return }
         isRedirecting = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in

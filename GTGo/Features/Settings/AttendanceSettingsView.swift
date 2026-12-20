@@ -34,46 +34,73 @@ struct AttendanceSettingsView: View {
                     Text("微信内置").tag("wechat")
                     Text("兼容浏览器").tag("browser")
                 }
-                .onChange(of: webUA) { _, _ in
-                    NotificationCenter.default.post(name: .hcmWebReload, object: nil)
+                .onChange(of: webUA) { _, newValue in
+                    if newValue != "wechat", reuseWeChatSession {
+                        reuseWeChatSession = false
+                        weChatSync.disableReuse()
+                    } else {
+                        NotificationCenter.default.post(name: .hcmWebReset, object: nil)
+                    }
                 }
-            } header: {
-                Text("人资网页")
-            } footer: {
-                Text("默认微信内置，切换后重开生效。")
-            }
-
-            Section {
-                Picker("跳转方式", selection: $punchMode) {
-                    Text("深链直达（推荐）").tag("deeplink")
-                    Text("快捷指令").tag("shortcut")
-                    Text("仅打开广铁通").tag("app")
-                }
-                if punchMode == "deeplink" {
-                    NavigationLink {
-                        DeepLinkTargetPicker(selected: $punchPath)
-                    } label: {
-                        HStack {
-                            Text("跳转目标")
-                            Spacer()
-                            Text(punchTargetName)
+                if webUA == "wechat" {
+                    Toggle("复用微信登录状态", isOn: $reuseWeChatSession)
+                        .onChange(of: reuseWeChatSession) { _, enabled in
+                            if enabled {
+                                weChatSync.importToWebView()
+                            } else {
+                                weChatSync.disableReuse()
+                            }
+                        }
+                    if reuseWeChatSession {
+                        Button {
+                            weChatSync.importToWebView()
+                        } label: {
+                            Label("重新同步微信登录", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .disabled(weChatSync.isBusy)
+                        Button {
+                            weChatSync.inspect()
+                        } label: {
+                            Label("仅检测", systemImage: "magnifyingglass")
+                        }
+                        .disabled(weChatSync.isBusy)
+                        Button {
+                            weChatSync.exportCookies { url in
+                                guard let url else { return }
+                                exportedCookiesURL = url
+                                showCookieShare = true
+                            }
+                        } label: {
+                            Label("导出 Cookie 文件", systemImage: "square.and.arrow.up")
+                        }
+                        .disabled(weChatSync.isBusy)
+                        HStack(alignment: .top, spacing: 8) {
+                            if weChatSync.isBusy { ProgressView().controlSize(.small) }
+                            Text(weChatSync.status)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        if !weChatSync.details.isEmpty {
+                            DisclosureGroup("检测详情（\(weChatSync.details.count)）") {
+                                ForEach(weChatSync.details, id: \.self) { line in
+                                    Text(line)
+                                        .font(.caption.monospaced())
+                                        .foregroundStyle(.secondary)
+                                        .textSelection(.enabled)
+                                }
+                            }
+                        }
+                        DisclosureGroup("高级：手动指定微信容器") {
+                            TextField("容器路径或 UUID", text: $weChatContainerPath)
+                                .font(.footnote.monospaced())
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            Text("自动失败时粘贴 WQ Files 中的路径或 UUID。")
+                                .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
                 }
-                if punchMode == "shortcut" {
-                    TextField("快捷指令名称", text: $punchShortcutName)
-                        .font(.footnote)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
-            } header: {
-                Text("下拉快捷按钮")
-            } footer: {
-                Text("下拉人资页胶囊，按所选方式打开广铁通。")
-            }
-
-            Section {
                 Toggle("自定义打卡位置", isOn: $customPunchLocation)
                 if customPunchLocation {
                     if favoritePlaces.isEmpty {
@@ -98,9 +125,40 @@ struct AttendanceSettingsView: View {
                     }
                 }
             } header: {
-                Text("自定义打卡位置")
+                Text("人资网页")
             } footer: {
-                Text("移动打卡时固定使用所选收藏位置。")
+                Text(webUA == "wechat" ? "复用微信登录需先在人资页确认登录。" : "切换后重开人资页生效。")
+            }
+
+            Section {
+                Picker("跳转方式", selection: $punchMode) {
+                    Text("深链直达（推荐）").tag("deeplink")
+                    Text("快捷指令").tag("shortcut")
+                    Text("仅打开广铁通").tag("app")
+                    Text("自助外勤").tag("fieldwork")
+                }
+                if punchMode == "deeplink" {
+                    NavigationLink {
+                        DeepLinkTargetPicker(selected: $punchPath)
+                    } label: {
+                        HStack {
+                            Text("跳转目标")
+                            Spacer()
+                            Text(punchTargetName)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                if punchMode == "shortcut" {
+                    TextField("快捷指令名称", text: $punchShortcutName)
+                        .font(.footnote)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+            } header: {
+                Text("下拉快捷按钮")
+            } footer: {
+                Text(punchMode == "fieldwork" ? "在本 App 打开外勤打卡页。" : "下拉人资页胶囊，按所选方式跳转。")
             }
 
             Section {
@@ -111,70 +169,6 @@ struct AttendanceSettingsView: View {
                 Text("网站数据")
             } footer: {
                 Text(clearDone ? "已清除，重开人资页需重新登录。" : "清除后需重新登录人资页。")
-            }
-
-            Section {
-                Toggle("复用微信登录状态", isOn: $reuseWeChatSession)
-                    .onChange(of: reuseWeChatSession) { _, enabled in
-                        if enabled {
-                            weChatSync.importToWebView()
-                        } else {
-                            weChatSync.disableReuse()
-                        }
-                    }
-                if reuseWeChatSession {
-                    Button {
-                        weChatSync.importToWebView()
-                    } label: {
-                        Label("重新同步微信登录", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                    .disabled(weChatSync.isBusy)
-                    Button {
-                        weChatSync.inspect()
-                    } label: {
-                        Label("仅检测", systemImage: "magnifyingglass")
-                    }
-                    .disabled(weChatSync.isBusy)
-                    Button {
-                        weChatSync.exportCookies { url in
-                            guard let url else { return }
-                            exportedCookiesURL = url
-                            showCookieShare = true
-                        }
-                    } label: {
-                        Label("导出 Cookie 文件", systemImage: "square.and.arrow.up")
-                    }
-                    .disabled(weChatSync.isBusy)
-                    HStack(alignment: .top, spacing: 8) {
-                        if weChatSync.isBusy { ProgressView().controlSize(.small) }
-                        Text(weChatSync.status)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    if !weChatSync.details.isEmpty {
-                        DisclosureGroup("检测详情（\(weChatSync.details.count)）") {
-                            ForEach(weChatSync.details, id: \.self) { line in
-                                Text(line)
-                                    .font(.caption.monospaced())
-                                    .foregroundStyle(.secondary)
-                                    .textSelection(.enabled)
-                            }
-                        }
-                    }
-                    DisclosureGroup("高级：手动指定微信容器") {
-                        TextField("容器路径或 UUID", text: $weChatContainerPath)
-                            .font(.footnote.monospaced())
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        Text("自动失败时粘贴 WQ Files 中的路径或 UUID。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            } header: {
-                Text("微信登录状态")
-            } footer: {
-                Text("先在微信登录人资页，开启后可直接打卡。")
             }
         }
         .contentMargins(.bottom, 64, for: .scrollContent)
@@ -201,6 +195,7 @@ struct AttendanceSettingsView: View {
                 store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
                                  modifiedSince: .distantPast) {
                     clearDone = true
+                    NotificationCenter.default.post(name: .hcmWebReset, object: nil)
                 }
             }
             Button("取消", role: .cancel) {}

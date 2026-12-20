@@ -263,9 +263,8 @@ struct RootView: View {
         case "location", "cellular":
             switchToTab(.location)
             blinkModel.handleOpenURL(url)
-        case "selffieldwork":
-            switchToTab(.location)
-            router.enqueue(.selfFieldwork(latitude: nil, longitude: nil, placeName: nil))
+        case "selffieldwork", "fieldwork":
+            router.enqueue(.openFieldwork)
         default:
             break
         }
@@ -285,7 +284,7 @@ struct RootView: View {
         // 位置类动作不依赖文件访问：冷启动时即使沙箱访问尚未解析也立即执行
         if !model.isResolved {
             switch pending {
-            case .selfFieldwork, .simulateLocation:
+            case .openFieldwork, .simulateLocation:
                 break
             default:
                 return
@@ -313,12 +312,8 @@ struct RootView: View {
             switchToTab(.files)
             router.pendingSearchQuery = query
             router.path = [.search]
-        case .selfFieldwork(let latitude, let longitude, let placeName):
-            switchToTab(.location)
-            Task {
-                let ok = await blinkModel.performSelfFieldwork(latitude: latitude, longitude: longitude, placeName: placeName)
-                if !ok { switchToTab(.location) }
-            }
+        case .openFieldwork:
+            openInAppFieldwork()
         case .simulateLocation(let latitude, let longitude, let name, let placeName):
             switchToTab(.location)
             Task {
@@ -326,6 +321,14 @@ struct RootView: View {
                 if !ok { switchToTab(.location) }
             }
         }
+    }
+
+    private func openInAppFieldwork() {
+        guard AppTab.attendance.isEnabled() else { return }
+        switchToTab(.attendance)
+        let post = { NotificationCenter.default.post(name: .hcmOpenFieldwork, object: nil) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: post)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1, execute: post)
     }
 
     private func openBrowse() {

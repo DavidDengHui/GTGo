@@ -64,7 +64,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .search: return .search
         case .favorites: return .favorites
         case .browse: return .browse
-        case .selfFieldwork: return .selfFieldwork(latitude: nil, longitude: nil, placeName: nil)
+        case .selfFieldwork: return .openFieldwork
         case .web, .location, .quickAttendance: return nil
         }
     }

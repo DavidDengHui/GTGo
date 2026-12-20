@@ -92,6 +92,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "4.12.0-beta.159",
+              "buildVersion": "159",
+              "date": "2026-12-20T13:37:43Z",
+              "size": 2275122,
+              "minOSVersion": "18.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v4.12.0-beta.159/com.ddh.GTGo.ipa",
+              "localizedDescription": "人资设置重排：复用微信登录（仅微信内置 UA 显示）与自定义打卡位置并入「人资网页」，清除网页数据移至最底；切换 UA/复用状态清空 HCM 历史与缓存并重建页面；同步/导出 Cookie 增加 hcm.gzrailway.com.cn 域以修复复用后图片不显示；移除位置设置自助外勤，下拉快捷按钮新增「自助外勤」模式在本 App 直达外勤打卡页，快捷指令/图标快捷操作/gtgo://selffieldwork 同步更新。"
+            },
+            {
               "version": "4.11.6-beta.158",
               "buildVersion": "158",
               "date": "2026-12-20T12:56:36Z",

@@ -13,7 +13,12 @@ final class WeChatSessionSync: ObservableObject {
     static let weChatBundleIDs = ["com.tencent.xin", "com.tencent.xinWeChat"]
     static let manualPathKey = "hcm.wechatContainerPath"
     private static let hcmDomainToken = "wxd209e8d8d56cf2bf.hcmcloud.cn"
-    private static let hcmDomainSuffix = "hcmcloud.cn"
+    private static let hcmProdHost = "hcm.gzrailway.com.cn"
+
+    private static func isHCMDomain(_ domain: String) -> Bool {
+        let d = domain.lowercased()
+        return d.contains("hcmcloud.cn") || d.contains("wxd209e8d8d56cf2bf") || d.contains(hcmProdHost)
+    }
     private static let tokenCookieName = "token"
     private static let ssoSuffix = "_sso"
     private static let ssoPrefix = "wechat_component_"
@@ -84,7 +89,7 @@ final class WeChatSessionSync: ObservableObject {
             DispatchQueue.main.async {
                 self?.status = "已关闭复用并清除人资登录状态，重开人资页需重新登录"
                 self?.isBusy = false
-                NotificationCenter.default.post(name: .hcmWebReload, object: nil)
+                NotificationCenter.default.post(name: .hcmWebReset, object: nil)
             }
         }
     }
@@ -92,10 +97,7 @@ final class WeChatSessionSync: ObservableObject {
     private static func clearHCMCookies(completion: @escaping () -> Void) {
         let store = WKWebsiteDataStore.default().httpCookieStore
         store.getAllCookies { existing in
-            let oldHCM = existing.filter {
-                let d = $0.domain.lowercased()
-                return d.contains("hcmcloud.cn") || d.contains("wxd209e8d8d56cf2bf")
-            }
+            let oldHCM = existing.filter { Self.isHCMDomain($0.domain) }
             let group = DispatchGroup()
             for cookie in oldHCM {
                 group.enter()
@@ -139,10 +141,7 @@ final class WeChatSessionSync: ObservableObject {
     private func importCookies(_ cookies: [BinaryCookie]) {
         let store = WKWebsiteDataStore.default().httpCookieStore
         store.getAllCookies { [weak self] existing in
-            let oldHCM = existing.filter {
-                let d = $0.domain.lowercased()
-                return d.contains("hcmcloud.cn") || d.contains("wxd209e8d8d56cf2bf")
-            }
+            let oldHCM = existing.filter { Self.isHCMDomain($0.domain) }
             let deleteGroup = DispatchGroup()
             for cookie in oldHCM {
                 deleteGroup.enter()
@@ -161,7 +160,7 @@ final class WeChatSessionSync: ObservableObject {
                 setGroup.notify(queue: .main) {
                     self.status = "已导入 \(imported) 个 HCM Cookie，正在重载人资页"
                     self.isBusy = false
-                    NotificationCenter.default.post(name: .hcmWebReload, object: nil)
+                    NotificationCenter.default.post(name: .hcmWebReset, object: nil)
                 }
             }
         }
@@ -244,7 +243,7 @@ final class WeChatSessionSync: ObservableObject {
             let parsed = BinaryCookieParser.parse(data: data)
             let matches = parsed.filter { item in
                 let d = item.domain.lowercased()
-                return d.contains(hcmDomainToken) || d.contains(hcmDomainSuffix)
+                return d.contains(hcmDomainToken) || isHCMDomain(d)
             }
             let relative = file.path.hasPrefix(containerPath) ? String(file.path.dropFirst(containerPath.count)) : file.lastPathComponent
             let names = matches.map(\.name).sorted()
