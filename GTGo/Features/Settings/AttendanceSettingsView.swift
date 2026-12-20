@@ -15,6 +15,7 @@ struct AttendanceSettingsView: View {
     @State private var favoritePlaces: [Place] = []
     @State private var exportedCookiesURL: URL?
     @State private var showCookieShare = false
+    @State private var showPunchPlaceSheet = false
     @State private var confirmClearWeb = false
     @State private var clearDone = false
 
@@ -80,14 +81,18 @@ struct AttendanceSettingsView: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else {
-                        NavigationLink {
-                            PunchPlacePicker(places: favoritePlaces, selectedID: $punchPlaceId)
+                        Button {
+                            showPunchPlaceSheet = true
                         } label: {
                             HStack {
                                 Text("打卡位置")
+                                    .foregroundStyle(.primary)
                                 Spacer()
                                 Text(selectedPunchPlace?.name ?? "未选择")
                                     .foregroundStyle(.secondary)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
                             }
                         }
                     }
@@ -207,6 +212,13 @@ struct AttendanceSettingsView: View {
                 ShareSheet(items: [exportedCookiesURL])
             }
         }
+        .sheet(isPresented: $showPunchPlaceSheet) {
+            NavigationStack {
+                PunchPlacePicker(places: favoritePlaces, selectedID: $punchPlaceId)
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
     }
 }
 
@@ -214,11 +226,13 @@ struct AttendanceSettingsView: View {
 private struct PunchPlacePicker: View {
     let places: [Place]
     @Binding var selectedID: String
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         List(places) { place in
             Button {
                 selectedID = place.id.uuidString
+                dismiss()
             } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -238,6 +252,11 @@ private struct PunchPlacePicker: View {
         }
         .navigationTitle("选择打卡位置")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("关闭") { dismiss() }
+            }
+        }
     }
 }
 

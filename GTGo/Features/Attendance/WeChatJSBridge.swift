@@ -1189,7 +1189,7 @@ enum WeChatJSBridge {
             }
           } catch (e) {}
         };
-        var autoGeoState = { startedAt: 0, done: false, sign: null };
+        var autoGeoState = { startedAt: 0, done: false, fastTried: false, sign: null };
         var autoFieldworkKey = '';
         var autoOpenFieldwork = function () {
           try {
@@ -1239,6 +1239,7 @@ enum WeChatJSBridge {
             if (!document.querySelector('[data-key="geo_location"]')) {
               autoGeoState.startedAt = 0;
               autoGeoState.done = false;
+              autoGeoState.fastTried = false;
               autoGeoState.sign = null;
               return;
             }
@@ -1249,23 +1250,32 @@ enum WeChatJSBridge {
               autoGeoState.sign = d.sign_type;
               autoGeoState.startedAt = 0;
               autoGeoState.done = false;
+              autoGeoState.fastTried = false;
             }
             var now = Date.now();
             if (!autoGeoState.startedAt) { autoGeoState.startedAt = now; }
             var fmAuto = model.field_metas && model.field_metas.geo_location;
             var optsAuto = fmAuto && fmAuto.options;
-            // 等组件默认流程先落地（成功会自己写入 refreshLocation，失败则 setup 中止）。
-            if (now - autoGeoState.startedAt >= 2800 && optsAuto && typeof optsAuto.refreshLocation !== 'function') {
-              ensureManual(model);
-            }
             var g = d.geo_location;
             var cr = d.check_result;
             var hasGeo = g && typeof g === 'object' && (validTs(g.timestamp) || g.lat != null || g.latitude != null || g.lng != null || g.longitude != null);
             var hasCr = cr && typeof cr === 'object' && Object.keys(cr).length > 0;
+            var forceFixedNow = !!window.__gtgoForceFixed;
             if (hasGeo && hasCr) {
               autoGeoState.done = true;
+            } else if (!autoGeoState.done && forceFixedNow) {
+              // 自定义打卡位置：桥接坐标已经是固定点，不再等 HCM 默认定位流程，
+              // 约 300ms 后直接补挂并触发 refreshLocation（HCM 仅需做地址解析/校验）。
+              if (now - autoGeoState.startedAt >= 300 && !autoGeoState.fastTried && optsAuto) {
+                autoGeoState.fastTried = true;
+                ensureManual(model);
+                try { manualRefresh(model, optsAuto); } catch (err) {}
+              }
             } else if (!autoGeoState.done) {
-              // 正常组件流程已接管时留足重试/解析时间；default 失败被 ensureManual 兜底时 4.5 秒后直接走原生定位。
+              // 等组件默认流程先落地（成功会自己写入 refreshLocation，失败则 setup 中止）。
+              if (now - autoGeoState.startedAt >= 2800 && optsAuto && typeof optsAuto.refreshLocation !== 'function') {
+                ensureManual(model);
+              }
               var autoWait = (optsAuto && optsAuto.__gtgoManualRefresh) ? 3500 : 5000;
               if (now - autoGeoState.startedAt >= autoWait) {
                 autoGeoState.done = true;
@@ -1317,6 +1327,9 @@ enum WeChatJSBridge {
             return true;
           } catch (err) { return false; }
         };
+        sync();
+        setTimeout(sync, 250);
+        setTimeout(sync, 600);
         setInterval(function () { sync(); }, 700);
         document.addEventListener('click', function (e) {
           if (prepareGeoClick(e)) { return; }
@@ -1334,9 +1347,11 @@ enum WeChatJSBridge {
       if (window.WeixinJSBridge && window.WeixinJSBridge.invoke) { return; }
       var FIXED = { latitude: $FIXED_LAT, longitude: $FIXED_LNG, accuracy: 60, speed: 0 };
       var FORCE_FIXED = $FORCE_FIXED;
+      window.__gtgoForceFixed = FORCE_FIXED;
       window.__gtgoSetFixedLocation = function (lat, lng, acc, force) {
         FIXED = { latitude: +lat, longitude: +lng, accuracy: +acc || 60, speed: 0 };
         FORCE_FIXED = !!force;
+        window.__gtgoForceFixed = FORCE_FIXED;
       };
       var pending = {};
       var seq = 0;

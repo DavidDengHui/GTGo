@@ -92,6 +92,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "4.11.4-beta.156",
+              "buildVersion": "156",
+              "date": "2026-12-20T12:26:02Z",
+              "size": 2275338,
+              "minOSVersion": "18.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v4.11.4-beta.156/com.ddh.GTGo.ipa",
+              "localizedDescription": "打卡位置选择改为上浮抽屉（中/大高度，选择后自动收起）；自定义位置桥接加速：约 300ms 即触发 refreshLocation，不再等待 HCM 默认定位流程数秒，自动切外勤与手动刷新更早执行，目标 3 秒内完成信息桥接。"
+            },
+            {
               "version": "4.11.3-beta.155",
               "buildVersion": "155",
               "date": "2026-12-20T12:01:42Z",
