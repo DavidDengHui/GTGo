@@ -9,6 +9,8 @@ final class WeChatSessionSync: ObservableObject {
     @Published private(set) var isBusy = false
     @Published private(set) var status = "尚未检测"
     @Published private(set) var details: [String] = []
+    /// 微信登录 Cookie 缺失/过期或页面长时间停留登录/加载态时，提示去微信重新登录。
+    @Published private(set) var needsWeChatRelogin = false
 
     static let weChatBundleIDs = ["com.tencent.xin", "com.tencent.xinWeChat"]
     static let manualPathKey = "hcm.wechatContainerPath"
@@ -22,15 +24,113 @@ final class WeChatSessionSync: ObservableObject {
     private static let tokenCookieName = "token"
     private static let ssoSuffix = "_sso"
     private static let ssoPrefix = "wechat_component_"
+    /// 主站 WAF 轮换 Cookie：带入微信容器旧值会让 /hcm/img 图片请求返回 412，交给 HCM 页面自行重新下发。
+    private static let blockedMainCookieNames: Set<String> = ["4ie9a2uzzhgqp"]
 
-    private init() {}
+    private static func isMainHCMDomain(_ domain: String) -> Bool {
+        let d = domain.lowercased()
+        return (d.contains("hcmcloud.cn") || d.contains("wxd209e8d8d56cf2bf")) && !d.contains(hcmProdHost)
+    }
+
+    private static func shouldSkipCookie(domain: String, name: String) -> Bool {
+        isMainHCMDomain(domain) && blockedMainCookieNames.contains(name.lowercased())
+    }
+
+    private var awaitingReload = false
+
+    private init() {
+        NotificationCenter.default.addObserver(forName: .hcmWebDidFinish, object: nil, queue: .main) { [weak self] _ in
+            self?.webViewDidFinishReload()
+        }
+    }
+
+    private func webViewDidFinishReload() {
+        guard awaitingReload else { return }
+        awaitingReload = false
+        status = "已重载"
+    }
+
+    func markNeedsWeChatRelogin() {
+        needsWeChatRelogin = true
+        if !isBusy {
+            status = "微信登录已失效，请到微信重新打开人资页登录后重试"
+        }
+    }
+
+    func dismissReloginPrompt() {
+        needsWeChatRelogin = false
+    }
 
     func inspect() {
+        awaitingReload = false
         run(importing: false)
     }
 
     func importToWebView() {
+        awaitingReload = false
         run(importing: true)
+    }
+
+    /// 不重新读取微信容器，直接强制重载当前人资 WebView。
+    func forceReload() {
+        guard !isBusy else { return }
+        awaitingReload = true
+        status = "正在重载人资页"
+        NotificationCenter.default.post(name: .hcmWebReload, object: nil)
+    }
+
+    /// 进入人资页时静默检查微信容器 Cookie：仅当与 WebView 当前 HCM Cookie 不一致且完整时导入并重载当前页，不打断未变化场景。
+    func refreshFromWeChatIfChanged() {
+        guard !isBusy else { return }
+        isBusy = true
+        let manual = UserDefaults.standard.string(forKey: Self.manualPathKey)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let scan = Self.scan(manualContainerPath: manual)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard scan.ok, scan.hasToken, scan.hasSSO, !scan.cookies.isEmpty else {
+                    if scan.ok && (scan.expiredAuth || !scan.hasToken || !scan.hasSSO) {
+                        self.needsWeChatRelogin = true
+                        self.status = "微信登录已失效，请到微信重新打开人资页登录后重试"
+                    }
+                    self.isBusy = false
+                    return
+                }
+                let store = WKWebsiteDataStore.default().httpCookieStore
+                store.getAllCookies { existing in
+                    let current = existing.filter {
+                        Self.isHCMDomain($0.domain) && !Self.shouldSkipCookie(domain: $0.domain, name: $0.name)
+                    }
+                    let unchanged = Self.hasSameHCMCookies(current: current, scanned: scan.cookies)
+                    DispatchQueue.main.async {
+                        if unchanged {
+                            self.isBusy = false
+                        } else {
+                            self.importCookies(scan.cookies, reset: false)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static func canonicalDomain(_ domain: String) -> String {
+        let lower = domain.lowercased()
+        return lower.hasPrefix(".") ? String(lower.dropFirst()) : lower
+    }
+
+    private static func cookieSignature(domain: String, name: String, path: String, value: String) -> String {
+        "\(canonicalDomain(domain))|\(name)|\(path.isEmpty ? "/" : path)|\(value)"
+    }
+
+    private static func hasSameHCMCookies(current: [HTTPCookie], scanned: [BinaryCookie]) -> Bool {
+        let currentSigs = current.map {
+            cookieSignature(domain: $0.domain, name: $0.name, path: $0.path, value: $0.value)
+        }
+        let scannedSigs = scanned.map {
+            cookieSignature(domain: $0.domain, name: $0.name, path: $0.path, value: $0.value)
+        }
+        return currentSigs.count == scannedSigs.count && Set(currentSigs) == Set(scannedSigs)
     }
 
     /// 导出当前微信容器内 HCM Cookie 到 JSON 文件，供调试复用。
@@ -82,6 +182,8 @@ final class WeChatSessionSync: ObservableObject {
     /// 关闭「复用微信登录状态」时清除本 App 已导入的人资 Cookie 并重载。
     func disableReuse() {
         guard !isBusy else { return }
+        awaitingReload = false
+        needsWeChatRelogin = false
         isBusy = true
         status = "正在关闭复用并清除人资登录状态…"
         details = []
@@ -109,6 +211,7 @@ final class WeChatSessionSync: ObservableObject {
 
     private func run(importing: Bool) {
         guard !isBusy else { return }
+        awaitingReload = false
         isBusy = true
         status = importing ? "正在读取微信 Cookie 并导入…" : "正在检测微信 Cookie…"
         details = []
@@ -123,13 +226,15 @@ final class WeChatSessionSync: ObservableObject {
                     self.isBusy = false
                     return
                 }
-                guard importing else {
-                    self.status = "检测完成：找到 \(scan.cookies.count) 个 HCM Cookie（token=\(scan.hasToken ? "有" : "无")，组件 SSO=\(scan.hasSSO ? "有" : "无")）"
+                guard scan.hasToken, scan.hasSSO else {
+                    self.needsWeChatRelogin = true
+                    self.status = "微信登录已失效，请到微信重新打开人资页登录后重试"
                     self.isBusy = false
                     return
                 }
-                guard scan.hasToken, scan.hasSSO else {
-                    self.status = "未导入：缺少 \(!scan.hasToken ? "token" : "wechat_component_sso")，请先在微信内打开一次人资页并保持登录"
+                guard importing else {
+                    self.needsWeChatRelogin = false
+                    self.status = "检测完成：找到 \(scan.cookies.count) 个 HCM Cookie（token=\(scan.hasToken ? "有" : "无")，组件 SSO=\(scan.hasSSO ? "有" : "无")）"
                     self.isBusy = false
                     return
                 }
@@ -138,7 +243,7 @@ final class WeChatSessionSync: ObservableObject {
         }
     }
 
-    private func importCookies(_ cookies: [BinaryCookie]) {
+    private func importCookies(_ cookies: [BinaryCookie], reset: Bool = true) {
         let store = WKWebsiteDataStore.default().httpCookieStore
         store.getAllCookies { [weak self] existing in
             let oldHCM = existing.filter { Self.isHCMDomain($0.domain) }
@@ -158,9 +263,11 @@ final class WeChatSessionSync: ObservableObject {
                     store.setCookie(cookie) { setGroup.leave() }
                 }
                 setGroup.notify(queue: .main) {
-                    self.status = "已导入 \(imported) 个 HCM Cookie，正在重载人资页"
+                    self.awaitingReload = true
+                    self.needsWeChatRelogin = false
+                    self.status = "正在重载人资页"
                     self.isBusy = false
-                    NotificationCenter.default.post(name: .hcmWebReset, object: nil)
+                    NotificationCenter.default.post(name: reset ? .hcmWebReset : .hcmWebReload, object: nil)
                 }
             }
         }
@@ -200,6 +307,7 @@ final class WeChatSessionSync: ObservableObject {
         let details: [String]
         let hasToken: Bool
         let hasSSO: Bool
+        let expiredAuth: Bool
     }
 
     private static func scan(manualContainerPath: String?) -> ScanResult {
@@ -218,11 +326,11 @@ final class WeChatSessionSync: ObservableObject {
                 }
             }
             if containerPath == nil, !sandbox.hotdogHasCarrier {
-                return ScanResult(ok: false, message: "未找到微信数据容器，且 hotd0g 载体不可用，请先在文件功能中配置载体或手动填写容器路径", cookies: [], details: [], hasToken: false, hasSSO: false)
+                return ScanResult(ok: false, message: "未找到微信数据容器，且 hotd0g 载体不可用，请先在文件功能中配置载体或手动填写容器路径", cookies: [], details: [], hasToken: false, hasSSO: false, expiredAuth: false)
             }
         }
         guard let containerPath else {
-            return ScanResult(ok: false, message: "未找到微信数据容器（com.tencent.xin / com.tencent.xinWeChat），可在高级中填写容器路径", cookies: [], details: [], hasToken: false, hasSSO: false)
+            return ScanResult(ok: false, message: "未找到微信数据容器（com.tencent.xin / com.tencent.xinWeChat），可在高级中填写容器路径", cookies: [], details: [], hasToken: false, hasSSO: false, expiredAuth: false)
         }
         let grantOK = sandbox.grantAccess(containerPath)
         let containerURL = URL(fileURLWithPath: containerPath, isDirectory: true)
@@ -232,12 +340,14 @@ final class WeChatSessionSync: ObservableObject {
         guard !files.isEmpty else {
             details.append("未发现 Library/Cookies 或 Library/WebKit/WebsiteDataStore 下的 binarycookies")
             return ScanResult(ok: false, message: "微信容器中未找到 Cookies 文件", cookies: [],
-                              details: details, hasToken: false, hasSSO: false)
+                              details: details, hasToken: false, hasSSO: false, expiredAuth: false)
         }
         // 以 domain + name + path 去重：hcmcloud.cn 与 hcm.gzrailway.com.cn 可能存在同名 Cookie，
         // 不能按 name 全局去重，否则会丢失主站登录 Cookie。
         var byKey: [String: BinaryCookie] = [:]
         var scanned = 0
+        var expiredAuth = false
+        let now = Date()
         for file in files {
             _ = sandbox.grantAccess(file.path)
             guard let data = try? Data(contentsOf: file, options: [.mappedIfSafe]), data.count <= 8 * 1024 * 1024 else { continue }
@@ -245,7 +355,8 @@ final class WeChatSessionSync: ObservableObject {
             let parsed = BinaryCookieParser.parse(data: data)
             let matches = parsed.filter { item in
                 let d = item.domain.lowercased()
-                return d.contains(hcmDomainToken) || isHCMDomain(d)
+                guard d.contains(hcmDomainToken) || isHCMDomain(d) else { return false }
+                return !shouldSkipCookie(domain: d, name: item.name)
             }
             let relative = file.path.hasPrefix(containerPath) ? String(file.path.dropFirst(containerPath.count)) : file.lastPathComponent
             let names = matches.map(\.name).sorted()
@@ -253,6 +364,13 @@ final class WeChatSessionSync: ObservableObject {
             if !names.isEmpty { details.append("  HCM 名称：\(names.joined(separator: ", "))") }
             if data.count <= 8 * 1024 * 1024 {
                 for item in matches {
+                    if let expires = item.expires, expires <= now {
+                        let name = item.name.lowercased()
+                        if name == tokenCookieName || (name.hasPrefix(ssoPrefix) && name.hasSuffix(ssoSuffix)) {
+                            expiredAuth = true
+                        }
+                        continue
+                    }
                     let path = item.path.isEmpty ? "/" : item.path
                     let key = "\(item.domain.lowercased())|\(item.name.lowercased())|\(path)"
                     if let old = byKey[key] {
@@ -266,7 +384,7 @@ final class WeChatSessionSync: ObservableObject {
         }
 
         guard scanned > 0 else {
-            return ScanResult(ok: false, message: "找到了 Cookies 文件但无法读取（\(files.count) 个）", cookies: [], details: details, hasToken: false, hasSSO: false)
+            return ScanResult(ok: false, message: "找到了 Cookies 文件但无法读取（\(files.count) 个）", cookies: [], details: details, hasToken: false, hasSSO: false, expiredAuth: false)
         }
         let cookies = byKey.values.sorted {
             if $0.name != $1.name { return $0.name < $1.name }
@@ -276,9 +394,12 @@ final class WeChatSessionSync: ObservableObject {
         let hasToken = names.contains(tokenCookieName)
         let hasSSO = cookies.contains { $0.name.lowercased().hasPrefix(ssoPrefix) && $0.name.lowercased().hasSuffix(ssoSuffix) }
         if cookies.isEmpty {
-            return ScanResult(ok: false, message: "未读到 HCM Cookie（已扫描 \(scanned) 个 Cookies 文件）", cookies: [], details: details, hasToken: false, hasSSO: false)
+            if expiredAuth {
+                return ScanResult(ok: true, message: "微信登录已失效，请到微信重新打开人资页登录后重试", cookies: [], details: details, hasToken: false, hasSSO: false, expiredAuth: true)
+            }
+            return ScanResult(ok: false, message: "未读到 HCM Cookie（已扫描 \(scanned) 个 Cookies 文件）", cookies: [], details: details, hasToken: false, hasSSO: false, expiredAuth: false)
         }
-        return ScanResult(ok: true, message: "检测完成", cookies: cookies, details: details, hasToken: hasToken, hasSSO: hasSSO)
+        return ScanResult(ok: true, message: "检测完成", cookies: cookies, details: details, hasToken: hasToken, hasSSO: hasSSO, expiredAuth: expiredAuth)
     }
 
     private static func cookieFiles(in containerURL: URL) -> [URL] {

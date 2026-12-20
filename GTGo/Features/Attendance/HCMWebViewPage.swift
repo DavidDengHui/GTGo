@@ -40,6 +40,7 @@ enum HCMPage: String, CaseIterable, Identifiable {
         switch mode {
         case HCMPage.home.quickMode: return .home
         case HCMPage.mobileSignIn.quickMode: return .mobileSignIn
+        case "fieldwork": return .mobileSignIn
         default: return nil
         }
     }
@@ -51,6 +52,7 @@ struct HCMWebViewPage: View {
     @AppStorage("hcm.webUA") private var webUA = "wechat"
     @AppStorage("hcm.reuseWeChatSession") private var reuseWeChatSession = false
     @AppStorage("hcm.tabPage") private var tabPageRaw = HCMPage.home.rawValue
+    @ObservedObject private var weChatSync = WeChatSessionSync.shared
     /// 微信 UA 但未复用微信登录（或微信 OAuth 失效）时，回退 Safari UA 以保证登录页可用。
     @State private var browserLoginFallback = (UserDefaults.standard.string(forKey: "hcm.webUA") ?? "wechat") == "wechat"
         && !UserDefaults.standard.bool(forKey: "hcm.reuseWeChatSession")
@@ -82,16 +84,12 @@ struct HCMWebViewPage: View {
     private var effectiveUA: String { browserLoginFallback ? "browser" : webUA }
     private var activePath: String {
         guard let request = UserDefaults.standard.string(forKey: Self.openRequestKey) else { return tabPage.path }
-        if request == "fieldwork" { return Self.fieldworkPath }
+        if request == "fieldwork" { return HCMPage.mobileSignIn.path }
         if request.hasPrefix("page:"), let page = HCMPage(rawValue: String(request.dropFirst(5))) {
             return page.path
         }
         return tabPage.path
     }
-
-    /// 本 App 内直达的外勤打卡页。
-    static let fieldworkPath = "/hcm/v/#/common_model_nav/info?c_model=TimeSignIn&meta_state=fieldwork_vue&base_object_str=time.sign.in&model=TimeSignIn&key=time_field_in&caption=%E5%A4%96%E5%8B%A4&nav_state=vue"
-    static var fieldworkURL: URL { URL(string: host + fieldworkPath)! }
     /// 冷启动/快捷入口的待打开人资页面，由 WebView 创建时消费，避免通知早于 WebView。
     static let openRequestKey = "hcm.openRequest"
 
@@ -118,7 +116,11 @@ struct HCMWebViewPage: View {
 
             guestLoginButton
 
-            if isLoading {
+            if reuseWeChatSession && weChatSync.needsWeChatRelogin {
+                weChatReloginCard
+            }
+
+            if isLoading && !(reuseWeChatSession && weChatSync.needsWeChatRelogin) {
                 ProgressView()
                     .controlSize(.large)
                     .padding(10)
@@ -152,17 +154,26 @@ struct HCMWebViewPage: View {
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: isGuest) { _, guest in
             if guest {
-                if !chooserShownForGuest {
+                if reuseWeChatSession {
+                    weChatSync.markNeedsWeChatRelogin()
+                } else if !chooserShownForGuest {
                     chooserShownForGuest = true
                     showLoginChooser = true
                 }
             } else {
                 chooserShownForGuest = false
                 showLoginChooser = false
+                if reuseWeChatSession { weChatSync.dismissReloginPrompt() }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .hcmWebReset)) { _ in
             resetWebView()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .hcmWeChatLoginExpired)) { _ in
+            if reuseWeChatSession { weChatSync.markNeedsWeChatRelogin() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .hcmWeChatLoginOK)) { _ in
+            if reuseWeChatSession { weChatSync.dismissReloginPrompt() }
         }
         .onChange(of: tabPageRaw) { _, _ in
             NotificationCenter.default.post(
@@ -270,6 +281,41 @@ struct HCMWebViewPage: View {
         }
     }
 
+    /// 微信 Cookie 失效时的人资页提示，不再让用户干等加载。
+    private var weChatReloginCard: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Text("微信登录已失效")
+                    .font(.subheadline.weight(.semibold))
+            }
+            Text("请到微信重新打开一次人资页登录，再回来点「重新同步」。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            HStack(spacing: 12) {
+                Button("重新同步") {
+                    weChatSync.importToWebView()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(weChatSync.isBusy)
+                Button("关闭") {
+                    weChatSync.dismissReloginPrompt()
+                }
+                .buttonStyle(.bordered)
+            }
+            if weChatSync.isBusy {
+                ProgressView().controlSize(.small)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: 330)
+        .modifier(NativeGlassPanelBackground(cornerRadius: 16))
+        .padding(.horizontal, 16)
+        .padding(.top, 72)
+    }
+
     private func handlePull(_ distance: CGFloat, _ isEnd: Bool, _ peak: CGFloat) {
         let peakValue = max(peak, distance)
         if isEnd {
@@ -316,7 +362,9 @@ extension Notification.Name {
     static let hcmWebReset = Notification.Name("hcm.web.reset")
     static let hcmWebNavigate = Notification.Name("hcm.web.navigate")
     static let hcmWebScrollTop = Notification.Name("hcm.web.scrollTop")
-    static let hcmOpenFieldwork = Notification.Name("hcm.open.fieldwork")
+    static let hcmWebDidFinish = Notification.Name("hcm.web.didFinish")
+    static let hcmWeChatLoginExpired = Notification.Name("hcm.wechat.login.expired")
+    static let hcmWeChatLoginOK = Notification.Name("hcm.wechat.login.ok")
 }
 
 /// 通用可见 WebView：状态驱动加载（与 Tab 生命周期顺序无关），共享登录
@@ -451,14 +499,6 @@ private struct HCMWebViewHost: UIViewRepresentable {
         }
         NotificationCenter.default.addObserver(forName: .hcmWebScrollTop, object: nil, queue: .main) { [weak webView] _ in
             webView?.evaluateJavaScript("window.__gtgoScrollTop && window.__gtgoScrollTop()")
-        }
-        NotificationCenter.default.addObserver(forName: .hcmOpenFieldwork, object: nil, queue: .main) { [weak webView] _ in
-            guard let webView else { return }
-            UserDefaults.standard.removeObject(forKey: HCMWebViewPage.openRequestKey)
-            if let current = webView.url?.absoluteString, current.contains("meta_state=fieldwork_vue") || current.contains("_HB5_ZmllbGR3b3JrX3Z1ZQ") {
-                return
-            }
-            webView.load(URLRequest(url: HCMWebViewPage.fieldworkURL))
         }
         return webView
     }
@@ -779,6 +819,8 @@ private struct HCMWebViewHost: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             host.loadError = nil
             host.isLoading = false
+            NotificationCenter.default.post(name: .hcmWebDidFinish, object: nil)
+            scheduleWeChatLoginProbe(webView)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self, weak webView] in
                 guard let self, let webView else { return }
                 self.scrollTopArmed = true
@@ -854,6 +896,37 @@ private struct HCMWebViewHost: UIViewRepresentable {
                 })();
                 """
                 webView.evaluateJavaScript(js)
+            }
+        }
+
+        private func scheduleWeChatLoginProbe(_ webView: WKWebView) {
+            for delay in [6.0, 12.0, 20.0] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak webView] in
+                    guard let webView else { return }
+                    let js = """
+                    (function(){
+                      try {
+                        var host = (location.hostname || '').toLowerCase();
+                        if (host.indexOf('hcmcloud.cn') < 0 && host.indexOf('hcm.gzrailway.com.cn') < 0) return 'expired';
+                        if ((location.pathname || '').indexOf('/login') >= 0) return 'expired';
+                        if (document.querySelector('input[type=password]')) return 'expired';
+                        var text = (document.body && document.body.innerText || '').slice(0, 3000);
+                        if (text.indexOf('正在为您奋力加载') >= 0 || text.indexOf('帧框加载已中断') >= 0 || text.indexOf('网络开小差了') >= 0 || text.indexOf('Request failed with status code') >= 0) return 'expired';
+                        return 'ok';
+                      } catch (e) { return 'ok'; }
+                    })()
+                    """
+                    webView.evaluateJavaScript(js) { result, _ in
+                        guard let state = result as? String else { return }
+                        DispatchQueue.main.async {
+                            if state == "expired" {
+                                NotificationCenter.default.post(name: .hcmWeChatLoginExpired, object: nil)
+                            } else {
+                                NotificationCenter.default.post(name: .hcmWeChatLoginOK, object: nil)
+                            }
+                        }
+                    }
+                }
             }
         }
 

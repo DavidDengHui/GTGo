@@ -24,7 +24,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .browse: return "浏览目录"
         case .web: return "人资主页"
         case .quickAttendance: return "快捷人资"
-        case .selfFieldwork: return "自助外勤"
+        case .selfFieldwork: return "移动签到"
         case .location: return "位置模拟"
         }
     }
@@ -48,8 +48,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         switch self {
         case .latestChat, .latestProcess, .latestMedia, .browse: return .files
         case .search, .favorites: return .files
-        case .web: return .attendance
-        case .quickAttendance, .selfFieldwork: return nil
+        case .web, .selfFieldwork: return .attendance
+        case .quickAttendance: return nil
         case .location: return .location
         }
     }
@@ -64,7 +64,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .search: return .search
         case .favorites: return .favorites
         case .browse: return .browse
-        case .selfFieldwork: return .openFieldwork
+        case .selfFieldwork: return .openHCMPage(.mobileSignIn)
         case .web, .location, .quickAttendance: return nil
         }
     }

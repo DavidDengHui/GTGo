@@ -87,14 +87,14 @@ struct SearchFilesIntent: AppIntent {
 }
 
 struct SelfFieldworkIntent: AppIntent {
-    static var title: LocalizedStringResource = "自助外勤"
-    static var description = IntentDescription("打开本 App 的外勤打卡页面。")
+    static var title: LocalizedStringResource = "移动签到"
+    static var description = IntentDescription("打开本 App 的移动签到页面。")
     static var openAppWhenRun: Bool = true
 
     init() {}
 
     func perform() async throws -> some IntentResult {
-        await AppRouter.shared.enqueue(.openFieldwork)
+        await AppRouter.shared.enqueue(.openHCMPage(.mobileSignIn))
         return .result()
     }
 }
@@ -199,10 +199,10 @@ struct GTGoShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: SelfFieldworkIntent(),
             phrases: [
-                "用\(.applicationName)自助外勤",
-                "让\(.applicationName)开始自助外勤",
+                "用\(.applicationName)移动签到",
+                "让\(.applicationName)开始移动签到",
             ],
-            shortTitle: "自助外勤",
+            shortTitle: "移动签到",
             systemImageName: "figure.walk"
         )
         AppShortcut(

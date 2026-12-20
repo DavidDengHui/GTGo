@@ -157,7 +157,7 @@ final class BlinkModel: ObservableObject {
     static let fieldworkPendingKey = "fakeLocation.fieldworkPendingJump"
     static let fieldworkArmedKey = "fakeLocation.fieldworkJumpArmed"
 
-    /// 自助外勤成功后的统一收尾：无论模拟耗时多久、由哪条异步链路完成，
+    /// 移动签到成功后的统一收尾：无论模拟耗时多久、由哪条异步链路完成，
     /// 只要标记还在，模拟成功时都会记住跳转广铁通控制台。
     /// 若成功时 App 不在前台（例如刚经 LocalDevVPN 回调仍在切换），
     /// 先落盘 armed 标记，回到前台后再补跳。
@@ -172,7 +172,7 @@ final class BlinkModel: ObservableObject {
         }
     }
 
-    /// 回到前台时补发自助外勤跳转（模拟成功但当时处于后台/切换中）。
+    /// 回到前台时补发移动签到跳转（模拟成功但当时处于后台/切换中）。
     func consumeDeferredFieldworkJumpIfNeeded() {
         let defaults = UserDefaults.standard
         guard defaults.bool(forKey: Self.fieldworkArmedKey) else { return }
@@ -181,14 +181,14 @@ final class BlinkModel: ObservableObject {
         _ = EmobileDeepLinks.openSaved()
     }
 
-    /// 设置中预选的「自助外勤」地址（来自收藏地点）。
+    /// 设置中预选的「移动签到」地址（来自收藏地点）。
     var fieldworkPlace: Place? {
         guard let id = UserDefaults.standard.string(forKey: Self.fieldworkPlaceKey), !id.isEmpty else { return nil }
         return favorites.first { $0.id.uuidString == id }
     }
 
     /// 解析定位输入：经纬度成组填写或地点名称（取地图搜索第一条），
-    /// 两者一次只能设置一组；都为空时使用兜底地址（自助外勤的预选地址）。
+    /// 两者一次只能设置一组；都为空时使用兜底地址（移动签到的预选地址）。
     private func resolveLocationTarget(latitude: Double?, longitude: Double?, name: String?,
                                        placeName: String?, fallback: Place?) async -> (coordinate: Coordinate, name: String)? {
         let coordSet = latitude != nil || longitude != nil
@@ -240,7 +240,7 @@ final class BlinkModel: ObservableObject {
         }
     }
 
-    /// 自助外勤：可用快捷指令传入经纬度或地点名称（二选一），
+    /// 移动签到：可用快捷指令传入经纬度或地点名称（二选一），
     /// 都不传时使用设置中预选的收藏地址；模拟成功后深链跳转广铁通控制台。
     @discardableResult
     func performSelfFieldwork(latitude: Double? = nil, longitude: Double? = nil, placeName: String? = nil) async -> Bool {
@@ -255,7 +255,7 @@ final class BlinkModel: ObservableObject {
         } else if let place = fieldworkPlace {
             target = (place.coordinate, place.name)
         } else {
-            errorMessage = "请先在位置设置选择自助外勤地址。"
+            errorMessage = "请先在位置设置选择移动签到地址。"
             return false
         }
         guard let target else { return false }
@@ -684,7 +684,7 @@ final class BlinkModel: ObservableObject {
             }
             startKeepalive()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            // 蜂窝手动模式：下发时蜂窝数据处于关闭状态；自助外勤需先引导用户开回蜂窝，
+            // 蜂窝手动模式：下发时蜂窝数据处于关闭状态；移动签到需先引导用户开回蜂窝，
             // 检测到数据恢复后再跳转广铁通（否则跳转后无网络）。
             let defaults = UserDefaults.standard
             if defaults.bool(forKey: Self.fieldworkPendingKey), cellularFlow, cellularManual {

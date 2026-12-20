@@ -14,8 +14,7 @@ struct AttendanceSettingsView: View {
     @AppStorage("hcm.punchPlaceId") private var punchPlaceId = ""
     @ObservedObject private var weChatSync = WeChatSessionSync.shared
     @State private var favoritePlaces: [Place] = []
-    @State private var exportedCookiesURL: URL?
-    @State private var showCookieShare = false
+    @State private var showWeChatSyncSheet = false
     @State private var showPunchPlaceSheet = false
     @State private var confirmClearWeb = false
     @State private var clearDone = false
@@ -34,7 +33,6 @@ struct AttendanceSettingsView: View {
     }
 
     private var punchModeFooter: String {
-        if punchMode == "fieldwork" { return "在本 App 打开外勤打卡页。" }
         if let page = HCMPage.fromQuickMode(punchMode) { return "在本 App 打开\(page.title)。" }
         return "下拉人资页胶囊，按所选方式跳转。"
     }
@@ -70,51 +68,15 @@ struct AttendanceSettingsView: View {
                         }
                     if reuseWeChatSession {
                         Button {
-                            weChatSync.importToWebView()
+                            showWeChatSyncSheet = true
                         } label: {
-                            Label("重新同步微信登录", systemImage: "arrow.triangle.2.circlepath")
-                        }
-                        .disabled(weChatSync.isBusy)
-                        Button {
-                            weChatSync.inspect()
-                        } label: {
-                            Label("仅检测", systemImage: "magnifyingglass")
-                        }
-                        .disabled(weChatSync.isBusy)
-                        Button {
-                            weChatSync.exportCookies { url in
-                                guard let url else { return }
-                                exportedCookiesURL = url
-                                showCookieShare = true
+                            HStack {
+                                Label("登录同步与高级选项", systemImage: "slider.horizontal.3")
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
                             }
-                        } label: {
-                            Label("导出 Cookie 文件", systemImage: "square.and.arrow.up")
-                        }
-                        .disabled(weChatSync.isBusy)
-                        HStack(alignment: .top, spacing: 8) {
-                            if weChatSync.isBusy { ProgressView().controlSize(.small) }
-                            Text(weChatSync.status)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                        if !weChatSync.details.isEmpty {
-                            DisclosureGroup("检测详情（\(weChatSync.details.count)）") {
-                                ForEach(weChatSync.details, id: \.self) { line in
-                                    Text(line)
-                                        .font(.caption.monospaced())
-                                        .foregroundStyle(.secondary)
-                                        .textSelection(.enabled)
-                                }
-                            }
-                        }
-                        DisclosureGroup("高级：手动指定微信容器") {
-                            TextField("容器路径或 UUID", text: $weChatContainerPath)
-                                .font(.footnote.monospaced())
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                            Text("自动失败时粘贴 WQ Files 中的路径或 UUID。")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -151,7 +113,6 @@ struct AttendanceSettingsView: View {
                 Picker("跳转方式", selection: $punchMode) {
                     Text("人资首页").tag(HCMPage.home.quickMode)
                     Text("移动签到").tag(HCMPage.mobileSignIn.quickMode)
-                    Text("自助外勤").tag("fieldwork")
                     Text("深链直达（推荐）").tag("deeplink")
                     Text("快捷指令").tag("shortcut")
                     Text("仅打开广铁通").tag("app")
@@ -192,6 +153,7 @@ struct AttendanceSettingsView: View {
         }
         .contentMargins(.bottom, 64, for: .scrollContent)
         .onAppear {
+            if punchMode == "fieldwork" { punchMode = HCMPage.mobileSignIn.quickMode }
             favoritePlaces = WeChatJSBridge.favoritePlaces
             if customPunchLocation, punchPlaceId.isEmpty, let first = favoritePlaces.first {
                 punchPlaceId = first.id.uuidString
@@ -221,10 +183,10 @@ struct AttendanceSettingsView: View {
         } message: {
             Text("将清除 Cookie 与缓存。")
         }
-        .sheet(isPresented: $showCookieShare) {
-            if let exportedCookiesURL {
-                ShareSheet(items: [exportedCookiesURL])
-            }
+        .sheet(isPresented: $showWeChatSyncSheet) {
+            WeChatSyncDrawer(sync: weChatSync, containerPath: $weChatContainerPath)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showPunchPlaceSheet) {
             NavigationStack {
@@ -232,6 +194,103 @@ struct AttendanceSettingsView: View {
             }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
+        }
+    }
+}
+
+/// 微信登录同步与高级选项抽屉。
+private struct WeChatSyncDrawer: View {
+    @ObservedObject var sync: WeChatSessionSync
+    @Binding var containerPath: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var exportedCookiesURL: URL?
+    @State private var showCookieShare = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack(alignment: .top, spacing: 8) {
+                        if sync.isBusy { ProgressView().controlSize(.small) }
+                        Text(sync.status)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("同步状态")
+                }
+
+                Section {
+                    Button {
+                        sync.importToWebView()
+                    } label: {
+                        Label("重新同步微信登录", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .disabled(sync.isBusy)
+                    Button {
+                        sync.inspect()
+                    } label: {
+                        Label("仅检测", systemImage: "magnifyingglass")
+                    }
+                    .disabled(sync.isBusy)
+                    Button {
+                        sync.exportCookies { url in
+                            guard let url else { return }
+                            exportedCookiesURL = url
+                            showCookieShare = true
+                        }
+                    } label: {
+                        Label("导出 Cookie 文件", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(sync.isBusy)
+                    Button {
+                        sync.forceReload()
+                    } label: {
+                        Label("强制重载", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(sync.isBusy)
+                } header: {
+                    Text("操作")
+                }
+
+                if !sync.details.isEmpty {
+                    Section {
+                        DisclosureGroup("检测详情（\(sync.details.count)）") {
+                            ForEach(sync.details, id: \.self) { line in
+                                Text(line)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    DisclosureGroup("高级：手动指定微信容器") {
+                        TextField("容器路径或 UUID", text: $containerPath)
+                            .font(.footnote.monospaced())
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        Text("自动失败时粘贴 WQ Files 中的路径或 UUID。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .contentMargins(.bottom, 24, for: .scrollContent)
+            .navigationTitle("微信登录同步")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+            .sheet(isPresented: $showCookieShare) {
+                if let exportedCookiesURL {
+                    ShareSheet(items: [exportedCookiesURL])
+                }
+            }
         }
     }
 }

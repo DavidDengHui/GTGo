@@ -121,9 +121,6 @@ enum EmobileDeepLinks {
         case "shortcut":
             let name = defaults.string(forKey: "punch.shortcutName") ?? "广铁通快捷指令"
             if openShortcut(name: name) { return true }
-        case "fieldwork":
-            Task { @MainActor in AppRouter.shared.enqueue(.openFieldwork) }
-            return true
         default:
             if let page = HCMPage.fromQuickMode(mode) {
                 Task { @MainActor in AppRouter.shared.enqueue(.openHCMPage(page)) }

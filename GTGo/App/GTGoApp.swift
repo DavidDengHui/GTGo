@@ -77,8 +77,11 @@ struct RootView: View {
             router.path = []
             ShortcutMenuStore.apply()
         }
-        .onChange(of: selectedTab) { _, _ in
+        .onChange(of: selectedTab) { _, newValue in
             ensureValidTab()
+            if newValue == AppTab.attendance.tag {
+                syncWeChatSessionOnEntryIfNeeded()
+            }
         }
         .overlay {
             BusyOverlay(isVisible: model.isBusy, text: model.busyText)
@@ -170,6 +173,9 @@ struct RootView: View {
                 AppUpdateService.shared.handleForegroundAfterInstallIfNeeded()
                 blinkModel.consumeDeferredFieldworkJumpIfNeeded()
                 consumePending()
+                if selectedTab == AppTab.attendance.tag {
+                    syncWeChatSessionOnEntryIfNeeded()
+                }
             }
         }
         .onOpenURL { url in
@@ -188,6 +194,13 @@ struct RootView: View {
         guard AppTab.attendance.isEnabled(),
               UserDefaults.standard.bool(forKey: "hcm.reuseWeChatSession") else { return }
         WeChatSessionSync.shared.importToWebView()
+    }
+
+    /// 每次进入人资页时检查微信容器 Cookie，有变化才导入并重载当前页。
+    private func syncWeChatSessionOnEntryIfNeeded() {
+        guard AppTab.attendance.isEnabled(),
+              UserDefaults.standard.bool(forKey: "hcm.reuseWeChatSession") else { return }
+        WeChatSessionSync.shared.refreshFromWeChatIfChanged()
     }
 
     @ViewBuilder
@@ -265,8 +278,8 @@ struct RootView: View {
         case "location", "cellular":
             switchToTab(.location)
             blinkModel.handleOpenURL(url)
-        case "selffieldwork", "fieldwork":
-            router.enqueue(.openFieldwork)
+        case "selffieldwork", "fieldwork", "mobilesignin":
+            router.enqueue(.openHCMPage(.mobileSignIn))
         default:
             break
         }
@@ -286,7 +299,7 @@ struct RootView: View {
         // 位置类动作不依赖文件访问：冷启动时即使沙箱访问尚未解析也立即执行
         if !model.isResolved {
             switch pending {
-            case .openFieldwork, .openHCMPage, .simulateLocation:
+            case .openHCMPage, .simulateLocation:
                 break
             default:
                 return
@@ -314,8 +327,6 @@ struct RootView: View {
             switchToTab(.files)
             router.pendingSearchQuery = query
             router.path = [.search]
-        case .openFieldwork:
-            openInAppFieldwork()
         case .openHCMPage(let page):
             openInAppPage(page)
         case .simulateLocation(let latitude, let longitude, let name, let placeName):
@@ -325,14 +336,6 @@ struct RootView: View {
                 if !ok { switchToTab(.location) }
             }
         }
-    }
-
-    private func openInAppFieldwork() {
-        guard AppTab.attendance.isEnabled() else { return }
-        UserDefaults.standard.set("fieldwork", forKey: HCMWebViewPage.openRequestKey)
-        // 已存在的 WebView 立即响应；尚未创建时由 WebView 创建读取 openRequestKey。
-        NotificationCenter.default.post(name: .hcmOpenFieldwork, object: nil)
-        switchToTab(.attendance)
     }
 
     private func openInAppPage(_ page: HCMPage) {

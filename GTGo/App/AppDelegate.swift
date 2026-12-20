@@ -14,10 +14,6 @@ final class QuickLaunch: ObservableObject {
         guard now.timeIntervalSince(lastAttempt) > 0.8 else { return }
         lastAttempt = now
         let mode = UserDefaults.standard.string(forKey: "punch.mode") ?? "deeplink"
-        if mode == "fieldwork" {
-            Task { @MainActor in AppRouter.shared.enqueue(.openFieldwork) }
-            return
-        }
         if let page = HCMPage.fromQuickMode(mode) {
             Task { @MainActor in AppRouter.shared.enqueue(.openHCMPage(page)) }
             return

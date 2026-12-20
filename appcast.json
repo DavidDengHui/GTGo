@@ -92,6 +92,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "4.14.0-beta.163",
+              "buildVersion": "163",
+              "date": "2026-12-20T17:59:51Z",
+              "size": 2293363,
+              "minOSVersion": "18.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v4.14.0-beta.163/com.ddh.GTGo.ipa",
+              "localizedDescription": "修复人资主页/头像/常用应用图标不显示：同步时跳过会触发 /hcm/img 412 的主站 WAF 轮换 Cookie，保留图片域 Cookie；进入人资页及回到前台时自动检查微信容器 Cookie，有更新才重载；复用微信登录高级选项收进上浮抽屉，重载状态由「正在重载人资页」变为「已重载」并新增强制重载；下拉快捷按钮移除重复的自助外勤，相关快捷操作/快捷指令/深链统一改为移动签到；Cookie 失效或页面长时间卡加载时页面弹提示引导回微信重新登录。"
+            },
+            {
               "version": "4.13.2-beta.162",
               "buildVersion": "162",
               "date": "2026-12-20T16:18:16Z",
