@@ -80,16 +80,25 @@ struct HCMWebViewPage: View {
 
     private var tabPage: HCMPage { HCMPage(rawValue: tabPageRaw) ?? .home }
     private var effectiveUA: String { browserLoginFallback ? "browser" : webUA }
+    private var activePath: String {
+        guard let request = UserDefaults.standard.string(forKey: Self.openRequestKey) else { return tabPage.path }
+        if request == "fieldwork" { return Self.fieldworkPath }
+        if request.hasPrefix("page:"), let page = HCMPage(rawValue: String(request.dropFirst(5))) {
+            return page.path
+        }
+        return tabPage.path
+    }
 
     /// 本 App 内直达的外勤打卡页。
-    static var fieldworkURL: URL {
-        URL(string: host + "/hcm/v/#/common_model_nav/info?c_model=TimeSignIn&meta_state=fieldwork_vue&base_object_str=time.sign.in&model=TimeSignIn&key=time_field_in&caption=%E5%A4%96%E5%8B%A4&nav_state=vue")!
-    }
+    static let fieldworkPath = "/hcm/v/#/common_model_nav/info?c_model=TimeSignIn&meta_state=fieldwork_vue&base_object_str=time.sign.in&model=TimeSignIn&key=time_field_in&caption=%E5%A4%96%E5%8B%A4&nav_state=vue"
+    static var fieldworkURL: URL { URL(string: host + fieldworkPath)! }
+    /// 冷启动/快捷入口的待打开人资页面，由 WebView 创建时消费，避免通知早于 WebView。
+    static let openRequestKey = "hcm.openRequest"
 
     var body: some View {
         ZStack(alignment: .top) {
             HCMWebViewHost(
-                path: tabPage.path,
+                path: activePath,
                 uaMode: effectiveUA,
                 isGuest: $isGuest,
                 loadError: $loadError,
@@ -421,6 +430,7 @@ private struct HCMWebViewHost: UIViewRepresentable {
         }
         context.coordinator.requestLocationPermissionIfNeeded()
         let startURL = initialURL
+        UserDefaults.standard.removeObject(forKey: HCMWebViewPage.openRequestKey)
         NotificationCenter.default.addObserver(forName: .hcmWebReload, object: nil, queue: .main) { [weak webView] _ in
             guard let webView else { return }
             HCMWebViewHost.installUserScripts(on: webView.configuration.userContentController)
@@ -436,6 +446,7 @@ private struct HCMWebViewHost: UIViewRepresentable {
                   let string = note.userInfo?["url"] as? String,
                   let url = URL(string: string) else { return }
             coordinator?.pendingPasswordReset = note.userInfo?["reset"] as? Bool ?? false
+            UserDefaults.standard.removeObject(forKey: HCMWebViewPage.openRequestKey)
             webView.load(URLRequest(url: url))
         }
         NotificationCenter.default.addObserver(forName: .hcmWebScrollTop, object: nil, queue: .main) { [weak webView] _ in
@@ -443,6 +454,7 @@ private struct HCMWebViewHost: UIViewRepresentable {
         }
         NotificationCenter.default.addObserver(forName: .hcmOpenFieldwork, object: nil, queue: .main) { [weak webView] _ in
             guard let webView else { return }
+            UserDefaults.standard.removeObject(forKey: HCMWebViewPage.openRequestKey)
             if let current = webView.url?.absoluteString, current.contains("meta_state=fieldwork_vue") || current.contains("_HB5_ZmllbGR3b3JrX3Z1ZQ") {
                 return
             }
@@ -468,7 +480,8 @@ private struct HCMWebViewHost: UIViewRepresentable {
             uiView.reload()
             return
         }
-        if uiView.url == nil, !uiView.isLoading {
+        if !context.coordinator.hasRequestedInitialLoad {
+            context.coordinator.hasRequestedInitialLoad = true
             uiView.load(URLRequest(url: initialURL))
         }
     }
@@ -489,6 +502,7 @@ private struct HCMWebViewHost: UIViewRepresentable {
 
         private var lastDark: Bool?
         var lastUA: String = "browser"
+        var hasRequestedInitialLoad = false
         /// 本次登录导航是否指向「重置密码」入口（载入后点击 .password-forgotten）。
         var pendingPasswordReset = false
         var evalFileTimer: Timer?

@@ -234,7 +234,9 @@ final class WeChatSessionSync: ObservableObject {
             return ScanResult(ok: false, message: "微信容器中未找到 Cookies 文件", cookies: [],
                               details: details, hasToken: false, hasSSO: false)
         }
-        var byName: [String: BinaryCookie] = [:]
+        // 以 domain + name + path 去重：hcmcloud.cn 与 hcm.gzrailway.com.cn 可能存在同名 Cookie，
+        // 不能按 name 全局去重，否则会丢失主站登录 Cookie。
+        var byKey: [String: BinaryCookie] = [:]
         var scanned = 0
         for file in files {
             _ = sandbox.grantAccess(file.path)
@@ -251,12 +253,14 @@ final class WeChatSessionSync: ObservableObject {
             if !names.isEmpty { details.append("  HCM 名称：\(names.joined(separator: ", "))") }
             if data.count <= 8 * 1024 * 1024 {
                 for item in matches {
-                    if let old = byName[item.name] {
+                    let path = item.path.isEmpty ? "/" : item.path
+                    let key = "\(item.domain.lowercased())|\(item.name.lowercased())|\(path)"
+                    if let old = byKey[key] {
                         if let newExp = item.expires, let oldExp = old.expires, newExp < oldExp { continue }
                         if old.expires == nil && item.expires == nil { continue }
                         if old.expires != nil && item.expires == nil { continue }
                     }
-                    byName[item.name] = item
+                    byKey[key] = item
                 }
             }
         }
@@ -264,7 +268,10 @@ final class WeChatSessionSync: ObservableObject {
         guard scanned > 0 else {
             return ScanResult(ok: false, message: "找到了 Cookies 文件但无法读取（\(files.count) 个）", cookies: [], details: details, hasToken: false, hasSSO: false)
         }
-        let cookies = byName.values.sorted { $0.name < $1.name }
+        let cookies = byKey.values.sorted {
+            if $0.name != $1.name { return $0.name < $1.name }
+            return $0.domain < $1.domain
+        }
         let names = Set(cookies.map { $0.name.lowercased() })
         let hasToken = names.contains(tokenCookieName)
         let hasSSO = cookies.contains { $0.name.lowercased().hasPrefix(ssoPrefix) && $0.name.lowercased().hasSuffix(ssoSuffix) }

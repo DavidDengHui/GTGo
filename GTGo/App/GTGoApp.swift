@@ -329,25 +329,21 @@ struct RootView: View {
 
     private func openInAppFieldwork() {
         guard AppTab.attendance.isEnabled() else { return }
+        UserDefaults.standard.set("fieldwork", forKey: HCMWebViewPage.openRequestKey)
+        // 已存在的 WebView 立即响应；尚未创建时由 WebView 创建读取 openRequestKey。
+        NotificationCenter.default.post(name: .hcmOpenFieldwork, object: nil)
         switchToTab(.attendance)
-        let post = { NotificationCenter.default.post(name: .hcmOpenFieldwork, object: nil) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: post)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1, execute: post)
     }
 
     private func openInAppPage(_ page: HCMPage) {
         guard AppTab.attendance.isEnabled() else { return }
+        UserDefaults.standard.set("page:\(page.rawValue)", forKey: HCMWebViewPage.openRequestKey)
+        NotificationCenter.default.post(
+            name: .hcmWebNavigate,
+            object: nil,
+            userInfo: ["url": page.url.absoluteString]
+        )
         switchToTab(.attendance)
-        let url = page.url.absoluteString
-        let post = {
-            NotificationCenter.default.post(
-                name: .hcmWebNavigate,
-                object: nil,
-                userInfo: ["url": url]
-            )
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: post)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1, execute: post)
     }
 
     private func openBrowse() {
