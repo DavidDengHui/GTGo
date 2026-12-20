@@ -37,6 +37,7 @@ final class WeChatSessionSync: ObservableObject {
     }
 
     private var awaitingReload = false
+    private var reloadCheckWorkItem: DispatchWorkItem?
 
     private init() {
         NotificationCenter.default.addObserver(forName: .hcmWebDidFinish, object: nil, queue: .main) { [weak self] _ in
@@ -44,9 +45,21 @@ final class WeChatSessionSync: ObservableObject {
         }
     }
 
+    private func markReloadStarted(timeoutMessage: String = "已同步，进入人资页后自动重载") {
+        awaitingReload = true
+        reloadCheckWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.awaitingReload else { return }
+            self.status = timeoutMessage
+        }
+        reloadCheckWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0, execute: item)
+    }
+
     private func webViewDidFinishReload() {
         guard awaitingReload else { return }
         awaitingReload = false
+        reloadCheckWorkItem?.cancel()
         status = "已重载"
     }
 
@@ -74,7 +87,7 @@ final class WeChatSessionSync: ObservableObject {
     /// 不重新读取微信容器，直接强制重载当前人资 WebView。
     func forceReload() {
         guard !isBusy else { return }
-        awaitingReload = true
+        markReloadStarted(timeoutMessage: "已触发重载，返回人资页查看")
         status = "正在重载人资页"
         NotificationCenter.default.post(name: .hcmWebReload, object: nil)
     }
@@ -263,7 +276,7 @@ final class WeChatSessionSync: ObservableObject {
                     store.setCookie(cookie) { setGroup.leave() }
                 }
                 setGroup.notify(queue: .main) {
-                    self.awaitingReload = true
+                    self.markReloadStarted()
                     self.needsWeChatRelogin = false
                     self.status = "正在重载人资页"
                     self.isBusy = false
