@@ -28,6 +28,37 @@ final class WeChatSessionSync: ObservableObject {
         run(importing: true)
     }
 
+    /// 关闭「复用微信登录状态」时清除本 App 已导入的人资 Cookie 并重载。
+    func disableReuse() {
+        guard !isBusy else { return }
+        isBusy = true
+        status = "正在关闭复用并清除人资登录状态…"
+        details = []
+        Self.clearHCMCookies { [weak self] in
+            DispatchQueue.main.async {
+                self?.status = "已关闭复用并清除人资登录状态，重开人资页需重新登录"
+                self?.isBusy = false
+                NotificationCenter.default.post(name: .hcmWebReload, object: nil)
+            }
+        }
+    }
+
+    private static func clearHCMCookies(completion: @escaping () -> Void) {
+        let store = WKWebsiteDataStore.default().httpCookieStore
+        store.getAllCookies { existing in
+            let oldHCM = existing.filter {
+                let d = $0.domain.lowercased()
+                return d.contains("hcmcloud.cn") || d.contains("wxd209e8d8d56cf2bf")
+            }
+            let group = DispatchGroup()
+            for cookie in oldHCM {
+                group.enter()
+                store.delete(cookie) { group.leave() }
+            }
+            group.notify(queue: .main) { completion() }
+        }
+    }
+
     private func run(importing: Bool) {
         guard !isBusy else { return }
         isBusy = true
@@ -114,19 +145,20 @@ final class WeChatSessionSync: ObservableObject {
 
     private static func scan(manualContainerPath: String?) -> ScanResult {
         let sandbox = SandboxEscape.shared()
-        guard sandbox.hotdogHasCarrier else {
-            return ScanResult(ok: false, message: "hotd0g 载体不可用，请先在设置中选择载体文件夹", cookies: [], details: [], hasToken: false, hasSSO: false)
-        }
         var containerPath: String?
         var pathSource = "自动查找"
         if let raw = manualContainerPath?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
             pathSource = "手动路径"
             containerPath = raw.hasPrefix("/") ? raw : "/private/var/mobile/Containers/Data/Application/" + raw
         } else {
-            containerPath = sandbox.locateContainer(forBundleID: weChatBundleID)
+            // 与文件功能一致：优先直连读取，其次 hotd0g，并按 bundle ID 缓存容器路径。
+            containerPath = sandbox.findContainer(forBundleID: weChatBundleID)
+            if containerPath == nil, !sandbox.hotdogHasCarrier {
+                return ScanResult(ok: false, message: "未找到微信数据容器，且 hotd0g 载体不可用，请先在文件功能中配置载体或手动填写容器路径", cookies: [], details: [], hasToken: false, hasSSO: false)
+            }
         }
         guard let containerPath else {
-            return ScanResult(ok: false, message: "未找到微信数据容器（com.tencent.xinWeChat），可在上方粘贴 WQ Files 显示的容器路径/UUID", cookies: [], details: [], hasToken: false, hasSSO: false)
+            return ScanResult(ok: false, message: "未找到微信数据容器（com.tencent.xinWeChat），可在高级中填写 WQ Files 显示的容器路径/UUID", cookies: [], details: [], hasToken: false, hasSSO: false)
         }
         let grantOK = sandbox.grantAccess(containerPath)
         let containerURL = URL(fileURLWithPath: containerPath, isDirectory: true)

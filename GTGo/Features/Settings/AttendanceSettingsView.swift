@@ -7,7 +7,7 @@ struct AttendanceSettingsView: View {
     @AppStorage("punch.mode") private var punchMode = "deeplink"
     @AppStorage("punch.path") private var punchPath = "/mobile/uk/application"
     @AppStorage("punch.shortcutName") private var punchShortcutName = "广铁通快捷指令"
-    @AppStorage("hcm.wechatCookieExperiment") private var weChatCookieExperiment = false
+    @AppStorage("hcm.reuseWeChatSession") private var reuseWeChatSession = false
     @AppStorage("hcm.wechatContainerPath") private var weChatContainerPath = ""
     @ObservedObject private var weChatSync = WeChatSessionSync.shared
     @State private var confirmClearWeb = false
@@ -30,7 +30,7 @@ struct AttendanceSettingsView: View {
             } header: {
                 Text("人资网页")
             } footer: {
-                Text("默认微信内置；切换后重开人资页生效。")
+                Text("默认微信内置，切换后重开生效。")
             }
 
             Section {
@@ -58,9 +58,9 @@ struct AttendanceSettingsView: View {
                         .autocorrectionDisabled()
                 }
             } header: {
-                Text("右上角按钮跳转")
+                Text("下拉快捷按钮")
             } footer: {
-                Text("深链直达小组件页面；快捷指令运行指定指令。")
+                Text("下拉人资页胶囊，按所选方式打开广铁通。")
             }
 
             Section {
@@ -70,33 +70,29 @@ struct AttendanceSettingsView: View {
             } header: {
                 Text("网站数据")
             } footer: {
-                Text(clearDone
-                     ? "已清除，重开人资页需重新登录。"
-                     : "清除 Cookie 与缓存后需重新登录。")
+                Text(clearDone ? "已清除，重开人资页需重新登录。" : "清除后需重新登录人资页。")
             }
 
             Section {
-                Toggle("启用实验面板", isOn: $weChatCookieExperiment)
-                if weChatCookieExperiment {
-                    VStack(alignment: .leading, spacing: 4) {
-                        TextField("微信容器路径或 UUID（可选）", text: $weChatContainerPath)
-                            .font(.footnote.monospaced())
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        Text("自动查找失败时，可粘贴 WQ Files 顶部显示的容器路径或 UUID。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                Toggle("复用微信登录状态", isOn: $reuseWeChatSession)
+                    .onChange(of: reuseWeChatSession) { _, enabled in
+                        if enabled {
+                            weChatSync.importToWebView()
+                        } else {
+                            weChatSync.disableReuse()
+                        }
                     }
-                    Button {
-                        weChatSync.inspect()
-                    } label: {
-                        Label("仅检测微信 Cookie", systemImage: "magnifyingglass")
-                    }
-                    .disabled(weChatSync.isBusy)
+                if reuseWeChatSession {
                     Button {
                         weChatSync.importToWebView()
                     } label: {
-                        Label("同步到人资页并重载", systemImage: "arrow.triangle.2.circlepath")
+                        Label("重新同步微信登录", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .disabled(weChatSync.isBusy)
+                    Button {
+                        weChatSync.inspect()
+                    } label: {
+                        Label("仅检测", systemImage: "magnifyingglass")
                     }
                     .disabled(weChatSync.isBusy)
                     HStack(alignment: .top, spacing: 8) {
@@ -115,11 +111,20 @@ struct AttendanceSettingsView: View {
                             }
                         }
                     }
+                    DisclosureGroup("高级：手动指定微信容器") {
+                        TextField("容器路径或 UUID", text: $weChatContainerPath)
+                            .font(.footnote.monospaced())
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        Text("自动失败时粘贴 WQ Files 中的路径或 UUID。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             } header: {
-                Text("实验：微信组件会话同步")
+                Text("微信登录状态")
             } footer: {
-                Text("通过 hotd0g 读取本机微信的 WKWebView Cookie 并导入人资页，仅用于真机验证；Cookie 只在内存中使用，不打印、不保存。读取/导入可能使微信内人资页掉线，请谨慎开启。")
+                Text("先在微信登录人资页，开启后可直接打卡。")
             }
         }
         .contentMargins(.bottom, 64, for: .scrollContent)
@@ -168,7 +173,7 @@ private struct DeepLinkTargetPicker: View {
             } header: {
                 Text("自定义")
             } footer: {
-                Text("可输入广铁通 Web 路径，下方为预设页面。")
+                Text("输入广铁通路径或选择下方预设页面。")
             }
 
             Section {

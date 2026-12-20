@@ -240,7 +240,30 @@ static NSString *const kContainerCacheKey = @"GTContainerPath";
     return GTHotdogGrant(path);
 }
 
+static NSString *GTCacheKeyForBundle(NSString *bundleID) {
+    return [@"GTContainerPath." stringByAppendingString:bundleID ?: @""];
+}
+
+static NSString *GTReadMetadataIdentifier(NSString *containerPath) {
+    NSString *meta = [containerPath stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"];
+    NSData *data = [NSData dataWithContentsOfFile:meta];
+    if (!data.length || data.length >= 256 * 1024) return nil;
+    id plist = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:nil];
+    id value = [plist isKindOfClass:NSDictionary.class] ? plist[@"MCMMetadataIdentifier"] : nil;
+    return [value isKindOfClass:NSString.class] && [value length] ? value : nil;
+}
+
 - (NSString *)locateContainerForBundleID:(NSString *)bundleID {
+    // 0. Direct access first (same fast path as the Guangtie file feature).
+    NSArray<NSString *> *directNames = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:kContainerParent error:nil];
+    for (NSString *name in directNames) {
+        NSString *path = [kContainerParent stringByAppendingPathComponent:name];
+        if ([GTReadMetadataIdentifier(path) isEqualToString:bundleID]) {
+            GTLog(@"lookup: found %@ via direct metadata", path);
+            return path;
+        }
+    }
+
     if (!wq_hotdog_has_carrier()) {
         GTLog(@"lookup: no FileProvider carrier; can't list containers");
         return nil;
@@ -260,15 +283,12 @@ static NSString *const kContainerCacheKey = @"GTContainerPath";
         // iOS 27.3 上部分容器 (例如微信) 的 xattr / metadata 读取需要单独授权
         // metadata 文件本身；显式 grant 后再读 plist 兜底。
         NSString *meta = [path stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"];
-        if (GTHotdogGrant(path) && GTHotdogGrant(meta)) {
-            NSData *data = [NSData dataWithContentsOfFile:meta];
-            if (data.length && data.length < 256 * 1024) {
-                id plist = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:nil];
-                id ident = [plist isKindOfClass:NSDictionary.class] ? plist[@"MCMMetadataIdentifier"] : nil;
-                if ([ident isKindOfClass:NSString.class] && [ident isEqualToString:bundleID]) {
-                    GTLog(@"lookup: found %@ via metadata fallback", path);
-                    return path;
-                }
+        if (GTHotdogGrant(path) || GTHotdogGrant(meta)) {
+            GTHotdogGrant(meta);
+            NSString *ident = GTReadMetadataIdentifier(path);
+            if ([ident isEqualToString:bundleID]) {
+                GTLog(@"lookup: found %@ via metadata fallback", path);
+                return path;
             }
         }
     }
@@ -279,20 +299,29 @@ static NSString *const kContainerCacheKey = @"GTContainerPath";
 - (NSString *)findContainerForBundleID:(NSString *)bundleID {
     GTLog(@"lookup: %@ on %@", bundleID, NSProcessInfo.processInfo.operatingSystemVersionString);
 
-    // 1. Remembered container from an earlier run.
-    NSString *cached = [NSUserDefaults.standardUserDefaults stringForKey:kContainerCacheKey];
+    NSString *cacheKey = GTCacheKeyForBundle(bundleID);
+    NSString *cached = [NSUserDefaults.standardUserDefaults stringForKey:cacheKey];
+    // 兼容旧版本只有一个 GTContainerPath 缓存键（广铁通）。
+    if (!cached.length) {
+        NSString *legacy = [NSUserDefaults.standardUserDefaults stringForKey:kContainerCacheKey];
+        if (legacy.length && [GTReadContainerIdentifier(legacy) isEqualToString:bundleID]) {
+            cached = legacy;
+            [NSUserDefaults.standardUserDefaults setObject:legacy forKey:cacheKey];
+            [NSUserDefaults.standardUserDefaults removeObjectForKey:kContainerCacheKey];
+        }
+    }
     if (cached.length) {
         if ([GTReadContainerIdentifier(cached) isEqualToString:bundleID]) {
             GTLog(@"lookup: remembered container %@", cached);
             return cached;
         }
         GTLog(@"lookup: remembered container no longer matches; forgetting it");
-        [NSUserDefaults.standardUserDefaults removeObjectForKey:kContainerCacheKey];
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:cacheKey];
     }
 
     NSString *found = [self locateContainerForBundleID:bundleID];
     if (found.length) {
-        [NSUserDefaults.standardUserDefaults setObject:found forKey:kContainerCacheKey];
+        [NSUserDefaults.standardUserDefaults setObject:found forKey:cacheKey];
     }
     return found;
 }
