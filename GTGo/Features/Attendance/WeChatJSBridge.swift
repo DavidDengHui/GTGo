@@ -1231,6 +1231,44 @@ enum WeChatJSBridge {
             }
           } catch (e) {}
         };
+        var syncResolvedAddress = function (model) {
+          try {
+            var d = model && model.data;
+            var loc = d && d.geo_location;
+            if (!loc || typeof loc !== 'object') { return; }
+            var coordOnly = function (v) {
+              return typeof v === 'string' && /^[\\d\\s.,]+$/.test(v);
+            };
+            var raw = loc.address;
+            var current = (raw && typeof raw === 'object') ? raw.address : raw;
+            if (!coordOnly(current)) { return; }
+            var geoEl = document.querySelector('[data-key="geo_location"]');
+            if (!geoEl) { return; }
+            var info = geoEl.querySelector('[class*="address_info"]') || geoEl;
+            var spans = info.querySelectorAll('span');
+            var target = spans.length ? spans[spans.length - 1] : info;
+            var text = String(target.textContent || '').replace(/\\s+/g, '').trim();
+            if (!text || text.length < 4 || coordOnly(text) || /定位|加载|失败/.test(text)) { return; }
+            var oldLoc = null;
+            try { oldLoc = JSON.parse(JSON.stringify(loc)); } catch (e) {}
+            loc.address = {
+              address: text,
+              adcode: null,
+              city: null,
+              country: null,
+              district: null,
+              province: null
+            };
+            if (typeof d.location_address === 'string' && coordOnly(d.location_address)) {
+              d.location_address = text;
+            }
+            var fm = model.field_metas && model.field_metas.geo_location;
+            var opts = fm && fm.options;
+            if (opts && typeof opts.change === 'function') {
+              try { opts.change(loc, oldLoc); } catch (e) {}
+            }
+          } catch (e) {}
+        };
         var sync = function () {
           try {
             fixHcFooter();
@@ -1246,6 +1284,7 @@ enum WeChatJSBridge {
             var model = findModel();
             if (!model || !model.data) { return; }
             var d = model.data;
+            syncResolvedAddress(model);
             if (autoGeoState.sign !== d.sign_type) {
               autoGeoState.sign = d.sign_type;
               autoGeoState.startedAt = 0;

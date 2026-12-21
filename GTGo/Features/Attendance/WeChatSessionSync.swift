@@ -192,6 +192,51 @@ final class WeChatSessionSync: ObservableObject {
         }
     }
 
+    /// 从导出的 Cookie JSON 文件导入 HCM Cookie 到人资 WebView。
+    func importCookies(fromFile url: URL) {
+        guard !isBusy else { return }
+        awaitingReload = false
+        needsWeChatRelogin = false
+        isBusy = true
+        status = "正在读取 Cookie 文件…"
+        details = []
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let data = try? Data(contentsOf: url)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard let data, data.count <= 4 * 1024 * 1024,
+                      let payload = try? JSONDecoder().decode(ExportPayload.self, from: data) else {
+                    self.status = "导入失败：无法读取 Cookie 文件"
+                    self.isBusy = false
+                    return
+                }
+                let now = Date()
+                let imported = payload.cookies.compactMap { item -> BinaryCookie? in
+                    guard Self.isHCMDomain(item.domain),
+                          !Self.shouldSkipCookie(domain: item.domain, name: item.name) else { return nil }
+                    let expires = item.expires.map { Date(timeIntervalSince1970: $0) }
+                    if let expires, expires <= now { return nil }
+                    return BinaryCookie(domain: item.domain, name: item.name, value: item.value,
+                                        path: item.path.isEmpty ? "/" : item.path, expires: expires)
+                }
+                let names = Set(imported.map { $0.name.lowercased() })
+                let hasToken = names.contains(Self.tokenCookieName)
+                let hasSSO = imported.contains {
+                    $0.name.lowercased().hasPrefix(Self.ssoPrefix) && $0.name.lowercased().hasSuffix(Self.ssoSuffix)
+                }
+                guard !imported.isEmpty, hasToken, hasSSO else {
+                    self.status = "导入失败：Cookie 文件缺少有效 token 或微信组件 SSO"
+                    self.isBusy = false
+                    return
+                }
+                self.details = ["已读取 Cookie 文件：\(url.lastPathComponent)", "有效 HCM Cookie：\(imported.count) 个"]
+                self.importCookies(imported, reset: true)
+            }
+        }
+    }
+
     /// 关闭「复用微信登录状态」时清除本 App 已导入的人资 Cookie 并重载。
     func disableReuse() {
         guard !isBusy else { return }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import WebKit
 
 /// 人资（考勤网页）功能的设置入口（设置 Tab → 人资设置）。
@@ -205,6 +206,7 @@ private struct WeChatSyncDrawer: View {
     @Environment(\.dismiss) private var dismiss
     @State private var exportedCookiesURL: URL?
     @State private var showCookieShare = false
+    @State private var showCookieImporter = false
 
     var body: some View {
         NavigationStack {
@@ -241,6 +243,12 @@ private struct WeChatSyncDrawer: View {
                         }
                     } label: {
                         Label("导出 Cookie 文件", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(sync.isBusy)
+                    Button {
+                        showCookieImporter = true
+                    } label: {
+                        Label("导入 Cookie 文件", systemImage: "square.and.arrow.down")
                     }
                     .disabled(sync.isBusy)
                     Button {
@@ -289,6 +297,11 @@ private struct WeChatSyncDrawer: View {
             .sheet(isPresented: $showCookieShare) {
                 if let exportedCookiesURL {
                     ShareSheet(items: [exportedCookiesURL])
+                }
+            }
+            .fileImporter(isPresented: $showCookieImporter, allowedContentTypes: [.json]) { result in
+                if case .success(let url) = result {
+                    sync.importCookies(fromFile: url)
                 }
             }
         }
