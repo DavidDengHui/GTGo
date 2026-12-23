@@ -71,7 +71,7 @@ struct MapCircleButton: View {
                 .contentShape(Circle())
         }
         .nativeGlassButtonStyle()
-        .buttonBorderShape(.circle)
+        .compatCircleButtonBorder()
         .accessibilityLabel(label)
     }
 }

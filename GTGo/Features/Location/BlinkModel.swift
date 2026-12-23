@@ -391,7 +391,7 @@ final class BlinkModel: ObservableObject {
                 tunnelState = .online
                 return true
             }
-            try? await Task.sleep(for: .milliseconds(700))
+            try? await compatSleep(Double(700) / 1000.0)
         }
         tunnelState = .offline
         errorMessage = "连接失败，请检查 LocalDevVPN 与 VPN 配置。"
@@ -543,7 +543,7 @@ final class BlinkModel: ObservableObject {
             var failures = 0
             while !Task.isCancelled {
                 let interval = self?.routeTransmitSeconds ?? 10
-                do { try await Task.sleep(for: .seconds(interval)) } catch { return }
+                do { try await compatSleep(Double(interval)) } catch { return }
                 guard let self, !Task.isCancelled, self.isNavigating,
                       self.cellularFlow, self.cellularManual,
                       !NetworkStatus.cellularDataOn, !self.isBusy,
@@ -587,7 +587,7 @@ final class BlinkModel: ObservableObject {
             // The retained DVT session dies with the tunnel; drop it so the next
             // command reconnects instead of writing into a dead socket.
             await LocationEngine.disconnect()
-            try? await Task.sleep(for: .seconds(1.2))
+            try? await compatSleep(Double(1.2))
             tunnelState = .offline
             lastProbeDetail = "已断开 LocalDevVPN"
         }
@@ -632,7 +632,7 @@ final class BlinkModel: ObservableObject {
         checkFeedbackOK = ok
         checkFeedbackTask?.cancel()
         checkFeedbackTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(4))
+            try? await compatSleep(Double(4))
             guard !Task.isCancelled else { return }
             self?.checkFeedback = nil
         }
@@ -789,15 +789,13 @@ final class BlinkModel: ObservableObject {
             // being constant; an Ornstein-Uhlenbeck walk keeps it plausible.
             var speed = route.mode.baseSpeed * 0.75
             var failures = 0
-            var last = ContinuousClock.now
+            var last = Date()
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(450))
+                try? await compatSleep(0.45)
                 guard let self, !Task.isCancelled, self.isNavigating else { return }
-                let now = ContinuousClock.now
-                let elapsed = last.duration(to: now)
+                let now = Date()
+                let seconds = now.timeIntervalSince(last)
                 last = now
-                let seconds = Double(elapsed.components.seconds)
-                    + Double(elapsed.components.attoseconds) / 1e18
                 let dt = min(max(seconds, 0.05), 2.0)
                 guard !self.isNavigationPaused else {
                     self.navigationSpeed = 0
@@ -855,7 +853,7 @@ final class BlinkModel: ObservableObject {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         startKeepalive()
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(4))
+            try? await compatSleep(Double(4))
             if self?.activityText == "已到达终点" { self?.activityText = nil }
         }
     }
@@ -886,7 +884,7 @@ final class BlinkModel: ObservableObject {
             keepalive = Task { [weak self] in
                 var failures = 0
                 while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(self?.cellularCycleSeconds ?? 30)) } catch { return }
+                    do { try await compatSleep(Double(self?.cellularCycleSeconds ?? 30)) } catch { return }
                     guard let self, !Task.isCancelled, self.isSimulating, !self.isBusy,
                           !self.isNavigating, !NetworkStatus.cellularDataOn,
                           let target = self.appliedCoordinate else { continue }
@@ -914,7 +912,7 @@ final class BlinkModel: ObservableObject {
                 while !Task.isCancelled {
                     guard let self else { return }
                     let interval = self.isNavigating ? self.routeTransmitSeconds : self.cellularCycleSeconds
-                    do { try await Task.sleep(for: .seconds(interval)) } catch { return }
+                    do { try await compatSleep(Double(interval)) } catch { return }
                     guard !Task.isCancelled, self.isSimulating, !self.isBusy,
                           let target = self.appliedCoordinate else { continue }
                     guard await self.switchCellularData(off: true) else {
@@ -960,7 +958,7 @@ final class BlinkModel: ObservableObject {
         keepalive = Task { [weak self] in
             var failures = 0
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                do { try await compatSleep(Double(5)) } catch { return }
                 guard let self, !Task.isCancelled else { return }
                 guard self.isSimulating, !self.isBusy, let target = self.appliedCoordinate else { continue }
                 do {
@@ -1007,7 +1005,7 @@ final class BlinkModel: ObservableObject {
         guard joystickTask == nil else { return }
         joystickTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(400))
+                try? await compatSleep(Double(400) / 1000.0)
                 guard let self else { return }
                 let vector = self.joystickVector
                 let magnitude = hypot(vector.width, vector.height)

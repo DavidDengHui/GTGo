@@ -307,7 +307,7 @@ final class AppModel: ObservableObject {
                 let generator = AVAssetImageGenerator(asset: AVURLAsset(url: entry.url))
                 generator.appliesPreferredTrackTransform = true
                 generator.maximumSize = CGSize(width: maxPixel, height: maxPixel)
-                guard let (frame, _) = try? await generator.image(at: CMTime(seconds: 0.3, preferredTimescale: 600)) else {
+                guard let frame = try? generator.copyCGImage(at: CMTime(seconds: 0.3, preferredTimescale: 600), actualTime: nil) else {
                     return nil
                 }
                 return UIImage(cgImage: frame)

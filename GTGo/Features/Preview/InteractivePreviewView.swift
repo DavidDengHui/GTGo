@@ -64,7 +64,7 @@ struct InteractivePreviewView: View {
                         .contentShape(Circle())
                 }
                 .nativeGlassButtonStyle()
-                .buttonBorderShape(.circle)
+                .compatCircleButtonBorder()
                 .accessibilityLabel("分享")
                 Button {
                     dismiss()
@@ -75,7 +75,7 @@ struct InteractivePreviewView: View {
                         .contentShape(Circle())
                 }
                 .nativeGlassButtonStyle()
-                .buttonBorderShape(.circle)
+                .compatCircleButtonBorder()
                 .accessibilityLabel("关闭")
             }
             .padding()

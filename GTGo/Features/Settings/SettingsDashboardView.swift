@@ -33,9 +33,9 @@ struct SettingsDashboardView: View {
             appearanceSection
 
             Section("关于") {
-                LabeledContent("应用", value: "GT Go")
-                LabeledContent("名称", value: "通广铁")
-                LabeledContent("包名", value: Bundle.main.bundleIdentifier ?? "com.ddh.GTGo")
+                CompatLabeledContent("应用", value: "GT Go")
+                CompatLabeledContent("名称", value: "通广铁")
+                CompatLabeledContent("包名", value: Bundle.main.bundleIdentifier ?? "com.ddh.GTGo")
                 Button {
                     showUpdateSheet = true
                 } label: {
@@ -70,7 +70,7 @@ struct SettingsDashboardView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .contentMargins(.bottom, 64, for: .scrollContent)
+        .compatBottomContentMargin(64)
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
@@ -99,22 +99,22 @@ struct SettingsDashboardView: View {
             #endif
         }
         #if DEBUG
-        .navigationDestination(isPresented: $debugShowAttendanceSettings) {
+        .compatNavigationDestination(isPresented: $debugShowAttendanceSettings) {
             AttendanceSettingsView()
         }
-        .navigationDestination(isPresented: $debugShowFileSettings) {
+        .compatNavigationDestination(isPresented: $debugShowFileSettings) {
             FileSettingsView()
         }
         #endif
-        .onChange(of: router.pendingSettingsTab) { _, pending in
+        .compatOnChange(of: router.pendingSettingsTab) { _, pending in
             guard let pending else { return }
             router.pendingSettingsTab = nil
             settingsTab = pending
         }
-        .navigationDestination(isPresented: $showShortcutMenu) {
+        .compatNavigationDestination(isPresented: $showShortcutMenu) {
             ShortcutMenuSettingsView()
         }
-        .navigationDestination(item: $settingsTab) { tab in
+        .compatNavigationDestination(item: $settingsTab) { tab in
             switch tab {
             case .files:
                 FileSettingsView()

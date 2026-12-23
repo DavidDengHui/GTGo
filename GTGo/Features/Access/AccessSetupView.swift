@@ -29,7 +29,7 @@ struct AccessStatusSections: View {
                 }
 
                 if model.isAuthorized {
-                    LabeledContent("路径") {
+                    CompatLabeledContent("路径") {
                         Text(model.accessDetail)
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)
@@ -185,7 +185,7 @@ struct AccessSetupView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             List {
                 AccessStatusSections()
             }

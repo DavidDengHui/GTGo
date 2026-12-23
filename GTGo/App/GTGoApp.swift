@@ -64,20 +64,20 @@ struct RootView: View {
                     .tag(tab.tag)
             }
 
-            NavigationStack {
+            CompatNavigationStack {
                 SettingsDashboardView(blinkModel: blinkModel)
             }
             .tabItem { Label("设置", systemImage: "gearshape") }
             .tag(TabFeatureFlags.settingsTabTag)
         }
-        .toolbarBackground(.hidden, for: .tabBar)
+        .compatToolbarBackgroundHiddenTabBar()
         .id(router.relaunchToken)
-        .onChange(of: router.relaunchToken) { _, _ in
+        .compatOnChange(of: router.relaunchToken) { _, _ in
             selectedTab = TabFeatureFlags.firstEnabledTag
             router.path = []
             ShortcutMenuStore.apply()
         }
-        .onChange(of: selectedTab) { _, newValue in
+        .compatOnChange(of: selectedTab) { _, newValue in
             ensureValidTab()
             if newValue == AppTab.attendance.tag {
                 syncWeChatSessionOnEntryIfNeeded()
@@ -88,7 +88,7 @@ struct RootView: View {
         }
         .sheet(item: $model.share) { payload in
             ShareSheet(items: payload.urls) { model.finishShare() }
-                .presentationDetents([.medium, .large])
+                .compatSheetDetentsMediumLarge()
         }
         .sheet(item: $model.chatSelection) { payload in
             ChatFilePickerView(payload: payload)
@@ -147,26 +147,26 @@ struct RootView: View {
             applyDebugRouteIfNeeded()
             #endif
         }
-        .onChange(of: appearance.mode) { _, _ in
+        .compatOnChange(of: appearance.mode) { _, _ in
             appearance.apply()
         }
-        .onChange(of: router.pending) { _ in
+        .compatOnChange(of: router.pending) { _ in
             consumePending()
         }
-        .onChange(of: model.isResolved) { _ in
+        .compatOnChange(of: model.isResolved) { _ in
             promptAccessIfNeeded()
             if model.isResolved, router.pending != nil { consumePending() }
         }
-        .onChange(of: router.navigateToSettingsTab) { _, _ in
+        .compatOnChange(of: router.navigateToSettingsTab) { _, _ in
             if router.navigateToSettingsTab {
                 router.navigateToSettingsTab = false
                 selectedTab = TabFeatureFlags.settingsTabTag
             }
         }
-        .onChange(of: model.previewURL) { newValue in
+        .compatOnChange(of: model.previewURL) { newValue in
             if newValue == nil { model.finishPreview() }
         }
-        .onChange(of: scenePhase) { phase in
+        .compatOnChange(of: scenePhase) { phase in
             if phase == .active {
                 appearance.apply()
                 ShortcutMenuStore.apply()
@@ -181,7 +181,7 @@ struct RootView: View {
         .onOpenURL { url in
             router.handleExternalURL(url)
         }
-        .onChange(of: router.externalURL) { _, newValue in
+        .compatOnChange(of: router.externalURL) { _, newValue in
             guard let url = newValue else { return }
             router.externalURL = nil
             handleOpenURL(url)
@@ -207,31 +207,35 @@ struct RootView: View {
     private func tabContent(_ tab: AppTab) -> some View {
         switch tab {
         case .files:
-            NavigationStack(path: $router.path) {
+            CompatRouteNavigationStack(path: $router.path) {
                 HomeView()
-                    .navigationDestination(for: Route.self) { route in
-                        switch route {
-                        case .browser(let url): BrowserView(url: url)
-                        case .browserHighlight(let url, let targetID): BrowserView(url: url, highlightID: targetID)
-                        case .search: SearchView()
-                        case .favorites: FavoritesView()
-                        case .attachments(let kind): AllAttachmentsView(kind: kind)
-                        case .imageGallery: ImageGalleryView()
-                        case .storage: StorageOverviewView()
-                        case .accounts: AccountFilesView()
-                        }
-                    }
+            } destination: { route in
+                routeDestination(route)
             }
         case .attendance:
             HCMWebViewPage()
         case .location:
-            NavigationStack {
+            CompatNavigationStack {
                 MapScreen()
                     .environmentObject(blinkModel)
-                    .onChange(of: scenePhase) { phase in
+                    .compatOnChange(of: scenePhase) { phase in
                         if phase == .active { blinkModel.refresh() }
                     }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func routeDestination(_ route: Route) -> some View {
+        switch route {
+        case .browser(let url): BrowserView(url: url)
+        case .browserHighlight(let url, let targetID): BrowserView(url: url, highlightID: targetID)
+        case .search: SearchView()
+        case .favorites: FavoritesView()
+        case .attachments(let kind): AllAttachmentsView(kind: kind)
+        case .imageGallery: ImageGalleryView()
+        case .storage: StorageOverviewView()
+        case .accounts: AccountFilesView()
         }
     }
 

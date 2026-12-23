@@ -19,7 +19,7 @@ struct PathJumpView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             List {
                 Section {
                     TextField("路径", text: $text)
@@ -71,7 +71,7 @@ struct PathJumpView: View {
                 }
             }
             .onAppear { refreshSuggestions() }
-            .onChange(of: text) { _, _ in refreshSuggestions() }
+            .compatOnChange(of: text) { _, _ in refreshSuggestions() }
             .onDisappear { task?.cancel() }
         }
     }

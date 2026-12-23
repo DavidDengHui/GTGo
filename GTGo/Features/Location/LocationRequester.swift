@@ -22,7 +22,7 @@ final class LocationRequester: NSObject, CLLocationManagerDelegate {
             @unknown default: finish(nil)
             }
             timeout = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(10))
+                try? await compatSleep(Double(10))
                 guard !Task.isCancelled else { return }
                 self?.finish(nil)
             }

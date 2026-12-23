@@ -114,7 +114,7 @@ struct HomeView: View {
         .navigationTitle("文件")
         .toolbar {
             if accounts.count > 1 {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     accountMenu
                 }
             }
@@ -428,7 +428,7 @@ private struct ActionRowLabel: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
-                .background(tint.gradient, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(tint, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
             Text(title)
                 .foregroundStyle(.primary)
@@ -575,7 +575,7 @@ struct ChatFilePickerView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             NativeSelectionListView(
                 rows: rows,
                 caption: "“\(payload.folder.name)” · \(payload.files.count) 个文件",
@@ -591,7 +591,7 @@ struct ChatFilePickerView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
                 }
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .navigationBarLeading) {
                     Button("全选") {
                         if selection.count == payload.files.count {
                             selection = []
@@ -605,7 +605,7 @@ struct ChatFilePickerView: View {
                         let chosen = payload.files.filter { selection.contains($0.id) }
                         model.shareChatFiles(chosen)
                     }
-                    .fontWeight(.semibold)
+                    .font(.body.weight(.semibold))
                     .disabled(selection.isEmpty)
                 }
             }
@@ -618,7 +618,7 @@ struct ChatFilePickerView: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .compatSheetDetentsMediumLarge()
+        .compatSheetDragIndicator()
     }
 }

@@ -68,15 +68,12 @@ struct BrowserView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.large)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: searchScope == "subfolders" ? "搜索此文件夹及子文件夹" : "搜索此文件夹")
-        .searchScopes($searchScope) {
-            Text("当前文件夹").tag("folder")
-            Text("包含子文件夹").tag("subfolders")
-        }
+        .compatFolderSearchScopes($searchScope)
         .toolbar {
             SelectionToolbar(selectionMode: $selectionMode, selection: $selection) {
                 displayedEntries.map(\.id)
             }
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
                 sortMenu
 
                 Menu {
@@ -125,23 +122,23 @@ struct BrowserView: View {
         .task(id: url) {
             await load()
         }
-        .onChange(of: model.dataVersion) { _ in
+        .compatOnChange(of: model.dataVersion) { _ in
             stats.reset()
             Task { await load() }
         }
-        .onChange(of: query) { _, _ in
+        .compatOnChange(of: query) { _, _ in
             scheduleSubfolderSearch()
         }
-        .onChange(of: searchScope) { _, _ in
+        .compatOnChange(of: searchScope) { _, _ in
             scheduleSubfolderSearch()
         }
-        .onChange(of: searchLimitRaw) { _, _ in
+        .compatOnChange(of: searchLimitRaw) { _, _ in
             scheduleSubfolderSearch()
         }
-        .onChange(of: selectionMode) { _, active in
+        .compatOnChange(of: selectionMode) { _, active in
             if !active { selection = [] }
         }
-        .onChange(of: displayedEntries) { _, list in
+        .compatOnChange(of: displayedEntries) { _, list in
             let ids = Set(list.map(\.id))
             selection.formIntersection(ids)
         }
@@ -279,7 +276,7 @@ struct BrowserView: View {
             .listStyle(.plain)
             .refreshable { await load() }
             .onAppear { scrollToHighlight(proxy) }
-            .onChange(of: entries.count) { _, _ in scrollToHighlight(proxy) }
+            .compatOnChange(of: entries.count) { _, _ in scrollToHighlight(proxy) }
         }
     }
 
@@ -303,7 +300,7 @@ struct BrowserView: View {
             }
             .refreshable { await load() }
             .onAppear { scrollToHighlight(proxy) }
-            .onChange(of: entries.count) { _, _ in scrollToHighlight(proxy) }
+            .compatOnChange(of: entries.count) { _, _ in scrollToHighlight(proxy) }
         }
     }
 

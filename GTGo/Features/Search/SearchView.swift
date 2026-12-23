@@ -191,20 +191,20 @@ struct SearchView: View {
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: browseAll ? "在所有文件中过滤" : "搜索文件名")
         .toolbar {
             SelectionToolbar(selectionMode: $selectionMode, selection: $selection) { visibleResults.map(\.entry.id) }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
                 Button(browseAll ? "返回搜索" : "所有文件") {
                     browseAll.toggle()
                     scheduleSearch(query, immediate: true)
                 }
                 .font(.footnote.weight(.semibold))
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
                 typeMenu
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
                 sourceMenu
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
                 searchOptionsMenu
             }
         }
@@ -286,10 +286,10 @@ struct SearchView: View {
         .onSubmit(of: .search) {
             scheduleSearch(query, immediate: true)
         }
-        .onChange(of: query) { newValue in
+        .compatOnChange(of: query) { newValue in
             scheduleSearch(newValue)
         }
-        .onChange(of: selectionMode) { _, active in
+        .compatOnChange(of: selectionMode) { _, active in
             if !active { selection = [] }
         }
         .onAppear {

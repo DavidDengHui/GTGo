@@ -13,7 +13,7 @@ struct UpdateSheetView: View {
     @State private var sourceDraft = ""
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             List {
                 Section {
                     Button {
@@ -33,7 +33,7 @@ struct UpdateSheetView: View {
                     .background(GeometryReader { geo in
                         Color.clear
                             .onAppear { updater.chooserAnchorInWindow = geo.frame(in: .global) }
-                            .onChange(of: geo.frame(in: .global)) { _, frame in
+                            .compatOnChange(of: geo.frame(in: .global)) { _, frame in
                                 updater.chooserAnchorInWindow = frame
                             }
                     })
@@ -61,7 +61,7 @@ struct UpdateSheetView: View {
 
                 Section {
                     Toggle("采用测试版本", isOn: $includeBeta)
-                        .onChange(of: includeBeta) { _, _ in
+                        .compatOnChange(of: includeBeta) { _, _ in
                             // 切换后重新评估当前可用版本（红点与抽屉内容随之更新）
                             if let latest = updater.latestUpdate {
                                 updater.applyChannelFilter(reevaluate: latest)
@@ -83,8 +83,8 @@ struct UpdateSheetView: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .compatSheetDetentsMediumLarge()
+        .compatSheetDragIndicator()
         .alert("更新源", isPresented: $showSourceEditor) {
             TextField("https://raw.githubusercontent.com/…/appcast.json", text: $sourceDraft)
                 .textInputAutocapitalization(.never)

@@ -8,7 +8,7 @@ struct FileInfoView: View {
     @State private var copiedTitle: String?
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             List {
                 Section {
                     infoRow("路径", info.path)
@@ -48,7 +48,7 @@ struct FileInfoView: View {
                 }
             }
         }
-        .presentationDetents([.large])
+        .compatSheetDetentsLarge()
     }
 
     private func infoRow(_ title: String, _ value: String) -> some View {

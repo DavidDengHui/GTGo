@@ -151,8 +151,8 @@ struct HCMWebViewPage: View {
         } message: {
             Text("选择登录方式继续")
         }
-        .toolbar(.hidden, for: .navigationBar)
-        .onChange(of: isGuest) { _, guest in
+        .compatHideNavigationBar()
+        .compatOnChange(of: isGuest) { _, guest in
             if guest {
                 if reuseWeChatSession {
                     weChatSync.markNeedsWeChatRelogin()
@@ -175,7 +175,7 @@ struct HCMWebViewPage: View {
         .onReceive(NotificationCenter.default.publisher(for: .hcmWeChatLoginOK)) { _ in
             if reuseWeChatSession { weChatSync.dismissReloginPrompt() }
         }
-        .onChange(of: tabPageRaw) { _, _ in
+        .compatOnChange(of: tabPageRaw) { _, _ in
             NotificationCenter.default.post(
                 name: .hcmWebNavigate,
                 object: nil,
@@ -273,7 +273,7 @@ struct HCMWebViewPage: View {
                         .frame(width: 44, height: 44)
                 }
                 .nativeGlassButtonStyle()
-                .buttonBorderShape(.circle)
+                .compatCircleButtonBorder()
                 .accessibilityLabel("登录")
             }
             .padding(.horizontal, 12)

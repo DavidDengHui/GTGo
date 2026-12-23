@@ -28,7 +28,7 @@ struct RoutePlanningView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
                     slotsCard
@@ -52,12 +52,12 @@ struct RoutePlanningView: View {
             .navigationTitle("路线模拟")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .navigationBarLeading) {
                     Button("关闭") { dismiss() }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button(planned == nil ? "规划" : "重新规划") { planRoute() }
-                        .fontWeight(.semibold)
+                        .font(.body.weight(.semibold))
                         .disabled(!canPlan || planning)
                 }
             }
@@ -65,7 +65,7 @@ struct RoutePlanningView: View {
                 if start == nil { start = model.appliedCoordinate ?? model.selected }
                 if destination == nil, model.selected != start { destination = model.selected }
             }
-            .onChange(of: mode) { _, _ in
+            .compatOnChange(of: mode) { _, _ in
                 invalidatePlan()
             }
         }
@@ -122,7 +122,7 @@ struct RoutePlanningView: View {
         }
         .padding(8)
         .blinkGlassPanel(cornerRadius: 24)
-        .onChange(of: activeSlot) { _, _ in searchFocused = false }
+        .compatOnChange(of: activeSlot) { _, _ in searchFocused = false }
     }
 
     private func slotRow(_ slot: ActiveSlot, badge: String, tint: Color,
@@ -199,7 +199,7 @@ struct RoutePlanningView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-            .onChange(of: mode) { _, newMode in
+            .compatOnChange(of: mode) { _, newMode in
                 model.navigationBaseSpeed = newMode.baseSpeed
             }
         }
@@ -217,13 +217,13 @@ struct RoutePlanningView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.secondary)
                 TextField("", text: $query,
-                          prompt: Text("搜索地点，填入当前选中的栏位").foregroundStyle(.secondary))
+                          prompt: Text("搜索地点，填入当前选中的栏位").foregroundColor(.secondary))
                     .focused($searchFocused)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
                     .onSubmit { runSearch() }
-                    .onChange(of: query) { _, _ in
+                    .compatOnChange(of: query) { _, _ in
                         searchTask?.cancel()
                         if searchMessage != nil { searchMessage = nil }
                         if !results.isEmpty { results = [] }

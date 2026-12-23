@@ -6,7 +6,8 @@ import UIKit
 struct MapScreen: View {
     @EnvironmentObject private var model: BlinkModel
     @Environment(\.colorScheme) private var colorScheme
-    @State private var camera: MapCameraPosition = .region(Self.region(around: .beijing))
+    @State private var legacyRegion: MKCoordinateRegion = MapScreen.region(around: .beijing)
+    @State private var mapFocus: MapFocusRequest?
     @State private var didAppear = false
     @State private var query = ""
     @State private var results: [MKMapItem] = []
@@ -39,11 +40,11 @@ struct MapScreen: View {
         .sheet(isPresented: $showRoutePlanning) {
             RoutePlanningView()
                 .environmentObject(model)
-                .presentationDragIndicator(.visible)
+                .compatSheetDragIndicator()
         }
         .sheet(isPresented: $model.showCellularSetup) {
             CellularSetupView()
-                .presentationDragIndicator(.visible)
+                .compatSheetDragIndicator()
         }
         .alert("操作未完成", isPresented: Binding(
             get: { model.errorMessage != nil },
@@ -68,7 +69,7 @@ struct MapScreen: View {
         .onAppear {
             guard !didAppear else { return }
             didAppear = true
-            camera = .region(Self.region(around: model.selected))
+            focusMap(on: model.selected, meters: 2_200, animated: false)
             if !model.pairing.hasPairing {
                 var stay = false
                 #if DEBUG
@@ -90,22 +91,18 @@ struct MapScreen: View {
             }
             #endif
         }
-        .onChange(of: model.appliedCoordinate) { _, new in
+        .compatOnChange(of: model.appliedCoordinate) { _, new in
             guard let new else { return }
             if model.isNavigating {
-                withAnimation(.linear(duration: 0.45)) {
-                    camera = .region(Self.region(around: new, meters: navigationFollowMeters))
-                }
+                focusMap(on: new, meters: navigationFollowMeters, animated: true)
                 return
             }
             guard hypot(model.joystickVector.width, model.joystickVector.height) > 0.08 else { return }
-            camera = .region(Self.region(around: new))
+            focusMap(on: new, meters: 2_200, animated: true)
         }
-        .onChange(of: model.isNavigating) { _, navigating in
+        .compatOnChange(of: model.isNavigating) { _, navigating in
             guard navigating, let coordinate = model.appliedCoordinate else { return }
-            withAnimation(.smooth(duration: 0.5)) {
-                camera = .region(Self.region(around: coordinate, meters: navigationFollowMeters))
-            }
+            focusMap(on: coordinate, meters: navigationFollowMeters, animated: true)
         }
     }
 
@@ -118,47 +115,24 @@ struct MapScreen: View {
         }
     }
 
+    @ViewBuilder
     private var map: some View {
-        MapReader { proxy in
-            Map(position: $camera) {
-                if let route = model.activeRoute {
-                    MapPolyline(coordinates: route.points.map(\.mapCoordinate))
-                        .stroke(BlinkTheme.accent.opacity(0.85), lineWidth: 5)
-                    if let origin = route.points.first {
-                        Marker("起点", systemImage: "flag.fill", coordinate: origin.mapCoordinate)
-                            .tint(BlinkTheme.success)
-                    }
-                    if let finish = route.points.last {
-                        Marker("终点", systemImage: "flag.checkered", coordinate: finish.mapCoordinate)
-                            .tint(BlinkTheme.danger)
-                    }
-                }
-                Annotation("", coordinate: model.selected.mapCoordinate) {
-                    Image(systemName: (model.isSimulating && model.appliedCoordinate == model.selected) ? "checkmark.circle.fill" : "location.circle.fill")
-                        .font(.system(size: 32, weight: .semibold))
-                        .foregroundStyle((model.isSimulating && model.appliedCoordinate == model.selected) ? BlinkTheme.success : BlinkTheme.accent)
-                        .allowsHitTesting(false)
-                }
-                if let applied = model.appliedCoordinate, applied != model.selected {
-                    Annotation("", coordinate: applied.mapCoordinate) {
-                        Image(systemName: "location.fill")
-                            .font(.system(size: 22, weight: .semibold))
-                            .foregroundStyle(BlinkTheme.success)
-                            .allowsHitTesting(false)
-                    }
-                }
+        if #available(iOS 17.0, *) {
+            ModernMapPanel(model: model, focusRequest: mapFocus) { coordinate in
+                select(coordinate, name: nil, focus: false)
             }
-            .mapStyle(.standard(elevation: .flat))
             .ignoresSafeArea()
-            .gesture(
-                SpatialTapGesture()
-                    .onEnded { value in
-                        guard let location = proxy.convert(value.location, from: .local) else { return }
-                        let coordinate = Coordinate(latitude: location.latitude, longitude: location.longitude)
-                        guard coordinate.isValid else { return }
-                        select(coordinate, name: nil, focus: false)
-                    }
+        } else {
+            LegacyMapView(
+                region: $legacyRegion,
+                selected: model.selected,
+                applied: model.appliedCoordinate,
+                route: model.activeRoute,
+                onTap: { coordinate in
+                    select(coordinate, name: nil, focus: false)
+                }
             )
+            .ignoresSafeArea()
         }
     }
 
@@ -215,13 +189,13 @@ struct MapScreen: View {
                     .accessibilityHidden(true)
                 TextField("搜索地点或输入坐标", text: $query,
                           prompt: Text("搜索地点或输入坐标")
-                            .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.75) : Color.secondary))
+                            .foregroundColor(colorScheme == .dark ? Color.white.opacity(0.75) : Color.secondary))
                     .focused($searchFocused)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
                     .onSubmit { runSearch() }
-                    .onChange(of: query) { _, _ in
+                    .compatOnChange(of: query) { _, _ in
                         searchTask?.cancel()
                         if searchMessage != nil { searchMessage = nil }
                         if !results.isEmpty { results = [] }
@@ -524,7 +498,7 @@ struct MapScreen: View {
                         .contentShape(Circle())
                 }
                 .nativeGlassButtonStyle()
-                .buttonBorderShape(.circle)
+                .compatCircleButtonBorder()
                 .accessibilityLabel(model.isFavorite ? "取消收藏" : "收藏此地点")
             }
 
@@ -744,9 +718,7 @@ struct MapScreen: View {
         searchMessage = nil
         model.select(coordinate, name: name)
         if focus {
-            withAnimation(.smooth(duration: 0.45)) {
-                camera = .region(Self.region(around: coordinate))
-            }
+            focusMap(on: coordinate, meters: 2_200, animated: true)
         }
         if name == nil { reverseGeocode(coordinate) }
     }
@@ -790,7 +762,12 @@ struct MapScreen: View {
         UIApplication.shared.open(url)
     }
 
-    private static func region(around coordinate: Coordinate,
+    private func focusMap(on coordinate: Coordinate, meters: CLLocationDistance, animated: Bool) {
+        legacyRegion = Self.region(around: coordinate, meters: meters)
+        mapFocus = MapFocusRequest(coordinate: coordinate, meters: meters, animated: animated)
+    }
+
+    fileprivate static func region(around coordinate: Coordinate,
                                meters: CLLocationDistance = 2_200) -> MKCoordinateRegion {
         MKCoordinateRegion(center: coordinate.mapCoordinate,
                            latitudinalMeters: meters,
@@ -807,5 +784,217 @@ struct MapScreen: View {
             return "\(minutes / 60) 小时 \(minutes % 60) 分钟"
         }
         return "\(minutes) 分钟"
+    }
+}
+
+/// MapScreen 向现代/旧版地图传递的聚焦请求。
+struct MapFocusRequest: Equatable {
+    let id = UUID()
+    let coordinate: Coordinate
+    let meters: CLLocationDistance
+    let animated: Bool
+
+    static func == (lhs: MapFocusRequest, rhs: MapFocusRequest) -> Bool {
+        lhs.id == rhs.id
+    }
+}
+
+@available(iOS 17.0, *)
+private struct ModernMapPanel: View {
+    @ObservedObject var model: BlinkModel
+    let focusRequest: MapFocusRequest?
+    let onTap: (Coordinate) -> Void
+    @State private var camera: MapCameraPosition = .region(MapScreen.region(around: .beijing))
+    @State private var appliedFocusID: UUID?
+
+    private func applyFocus(_ request: MapFocusRequest?) {
+        guard let request, appliedFocusID != request.id else { return }
+        appliedFocusID = request.id
+        let target = MKCoordinateRegion(center: request.coordinate.mapCoordinate,
+                                        latitudinalMeters: request.meters,
+                                        longitudinalMeters: request.meters)
+        if request.animated {
+            withAnimation(.easeInOut(duration: 0.45)) {
+                camera = .region(target)
+            }
+        } else {
+            camera = .region(target)
+        }
+    }
+
+    var body: some View {
+        MapReader { proxy in
+            Map(position: $camera) {
+                if let route = model.activeRoute {
+                    MapPolyline(coordinates: route.points.map(\.mapCoordinate))
+                        .stroke(BlinkTheme.accent.opacity(0.85), lineWidth: 5)
+                    if let origin = route.points.first {
+                        Marker("起点", systemImage: "flag.fill", coordinate: origin.mapCoordinate)
+                            .tint(BlinkTheme.success)
+                    }
+                    if let finish = route.points.last {
+                        Marker("终点", systemImage: "flag.checkered", coordinate: finish.mapCoordinate)
+                            .tint(BlinkTheme.danger)
+                    }
+                }
+                Annotation("", coordinate: model.selected.mapCoordinate) {
+                    Image(systemName: (model.isSimulating && model.appliedCoordinate == model.selected) ? "checkmark.circle.fill" : "location.circle.fill")
+                        .font(.system(size: 32, weight: .semibold))
+                        .foregroundStyle((model.isSimulating && model.appliedCoordinate == model.selected) ? BlinkTheme.success : BlinkTheme.accent)
+                        .allowsHitTesting(false)
+                }
+                if let applied = model.appliedCoordinate, applied != model.selected {
+                    Annotation("", coordinate: applied.mapCoordinate) {
+                        Image(systemName: "location.fill")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(BlinkTheme.success)
+                            .allowsHitTesting(false)
+                    }
+                }
+            }
+            .mapStyle(.standard(elevation: .flat))
+            .ignoresSafeArea()
+            .gesture(
+                SpatialTapGesture()
+                    .onEnded { value in
+                        guard let location = proxy.convert(value.location, from: .local) else { return }
+                        let coordinate = Coordinate(latitude: location.latitude, longitude: location.longitude)
+                        guard coordinate.isValid else { return }
+                        onTap(coordinate)
+                    }
+            )
+            .onAppear { applyFocus(focusRequest) }
+            .compatOnChange(of: focusRequest) { _, request in
+                applyFocus(request)
+            }
+        }
+    }
+}
+
+// MARK: - iOS 15 MapKit fallback
+
+private final class LegacyMapPoint: NSObject, MKAnnotation {
+    enum Kind { case selected, applied, start, finish }
+    let coordinate: CLLocationCoordinate2D
+    let title: String?
+    let kind: Kind
+
+    init(coordinate: CLLocationCoordinate2D, title: String?, kind: Kind) {
+        self.coordinate = coordinate
+        self.title = title
+        self.kind = kind
+    }
+}
+
+private struct LegacyMapView: UIViewRepresentable {
+    @Binding var region: MKCoordinateRegion
+    let selected: Coordinate
+    let applied: Coordinate?
+    let route: PlannedRoute?
+    let onTap: (Coordinate) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onTap: onTap)
+    }
+
+    func makeUIView(context: Context) -> MKMapView {
+        let mapView = MKMapView(frame: .zero)
+        mapView.delegate = context.coordinator
+        mapView.showsUserLocation = false
+        mapView.pointOfInterestFilter = .excludingAll
+        mapView.setRegion(region, animated: false)
+        context.coordinator.mapView = mapView
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
+        tap.cancelsTouchesInView = false
+        mapView.addGestureRecognizer(tap)
+        return mapView
+    }
+
+    func updateUIView(_ mapView: MKMapView, context: Context) {
+        context.coordinator.onTap = onTap
+        let target = region
+        if context.coordinator.lastRegion == nil || !Self.sameRegion(target, context.coordinator.lastRegion!) {
+            context.coordinator.lastRegion = target
+            mapView.setRegion(target, animated: true)
+        }
+
+        var points: [LegacyMapPoint] = [
+            LegacyMapPoint(coordinate: selected.mapCoordinate, title: "当前选择", kind: .selected)
+        ]
+        if let applied, applied != selected {
+            points.append(LegacyMapPoint(coordinate: applied.mapCoordinate, title: "当前位置", kind: .applied))
+        }
+        if let route, let first = route.points.first, let last = route.points.last {
+            points.append(LegacyMapPoint(coordinate: first.mapCoordinate, title: "起点", kind: .start))
+            points.append(LegacyMapPoint(coordinate: last.mapCoordinate, title: "终点", kind: .finish))
+        }
+        mapView.removeAnnotations(mapView.annotations)
+        mapView.addAnnotations(points)
+        mapView.removeOverlays(mapView.overlays)
+        if let route, route.points.count > 1 {
+            let coords = route.points.map(\.mapCoordinate)
+            let polyline = MKPolyline(coordinates: coords, count: coords.count)
+            mapView.addOverlay(polyline)
+        }
+    }
+
+    private static func sameRegion(_ a: MKCoordinateRegion, _ b: MKCoordinateRegion) -> Bool {
+        abs(a.center.latitude - b.center.latitude) < 1e-7 &&
+        abs(a.center.longitude - b.center.longitude) < 1e-7 &&
+        abs(a.span.latitudeDelta - b.span.latitudeDelta) < 1e-7 &&
+        abs(a.span.longitudeDelta - b.span.longitudeDelta) < 1e-7
+    }
+
+    final class Coordinator: NSObject, MKMapViewDelegate {
+        weak var mapView: MKMapView?
+        var onTap: (Coordinate) -> Void
+        var lastRegion: MKCoordinateRegion?
+
+        init(onTap: @escaping (Coordinate) -> Void) {
+            self.onTap = onTap
+        }
+
+        @objc func handleTap(_ gesture: UITapGestureRecognizer) {
+            guard let mapView else { return }
+            let point = gesture.location(in: mapView)
+            let coordinate = mapView.convert(point, toCoordinateFrom: mapView)
+            let value = Coordinate(latitude: coordinate.latitude, longitude: coordinate.longitude)
+            guard value.isValid else { return }
+            onTap(value)
+        }
+
+        func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            guard let point = annotation as? LegacyMapPoint else { return nil }
+            let identifier = "gtgo.legacy.point"
+            let view = (mapView.dequeueReusableAnnotationView(withIdentifier: identifier) as? MKMarkerAnnotationView)
+                ?? MKMarkerAnnotationView(annotation: point, reuseIdentifier: identifier)
+            view.annotation = point
+            view.canShowCallout = false
+            switch point.kind {
+            case .selected:
+                view.markerTintColor = UIColor(BlinkTheme.accent)
+                view.glyphImage = UIImage(systemName: "location.circle.fill")
+            case .applied:
+                view.markerTintColor = UIColor(BlinkTheme.success)
+                view.glyphImage = UIImage(systemName: "location.fill")
+            case .start:
+                view.markerTintColor = UIColor(BlinkTheme.success)
+                view.glyphImage = UIImage(systemName: "flag.fill")
+            case .finish:
+                view.markerTintColor = UIColor(BlinkTheme.danger)
+                view.glyphImage = UIImage(systemName: "flag.checkered")
+            }
+            return view
+        }
+
+        func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if let polyline = overlay as? MKPolyline {
+                let renderer = MKPolylineRenderer(polyline: polyline)
+                renderer.strokeColor = UIColor(BlinkTheme.accent).withAlphaComponent(0.85)
+                renderer.lineWidth = 5
+                return renderer
+            }
+            return MKOverlayRenderer(overlay: overlay)
+        }
     }
 }

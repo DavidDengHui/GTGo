@@ -124,8 +124,8 @@ struct BlinkSettingsView: View {
                 }
 
                 Section {
-                    LabeledContent("地图", value: "Apple MapKit")
-                    LabeledContent("定位协议", value: "Aurora Location / idevice (MIT)")
+                    CompatLabeledContent("地图", value: "Apple MapKit")
+                    CompatLabeledContent("定位协议", value: "Aurora Location / idevice (MIT)")
                     Text("不收集数据，无订阅与广告。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -173,7 +173,7 @@ struct BlinkSettingsView: View {
         if embedded {
             content
         } else {
-            NavigationStack { content }
+            CompatNavigationStack { content }
         }
     }
 

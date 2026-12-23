@@ -11,7 +11,7 @@ struct CoordinateEntryView: View {
     let onSelect: (Coordinate, String?) -> Void
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             Form {
                 Section {
                     Picker("坐标系", selection: $useWgs84) {
@@ -19,12 +19,12 @@ struct CoordinateEntryView: View {
                         Text("WGS-84（GPS）").tag(true)
                     }
                     .pickerStyle(.segmented)
-                    .onChange(of: useWgs84) { _, value in
+                    .compatOnChange(of: useWgs84) { _, value in
                         UserDefaults.standard.set(value, forKey: "inputCoordinateSystemWgs84")
                     }
-                    TextField("", text: $latitude, prompt: Text("纬度，例如 39.90919").foregroundStyle(.secondary))
+                    TextField("", text: $latitude, prompt: Text("纬度，例如 39.90919").foregroundColor(.secondary))
                         .keyboardType(.numbersAndPunctuation)
-                    TextField("", text: $longitude, prompt: Text("经度，例如 116.39746").foregroundStyle(.secondary))
+                    TextField("", text: $longitude, prompt: Text("经度，例如 116.39746").foregroundColor(.secondary))
                         .keyboardType(.numbersAndPunctuation)
                 } header: {
                     Text("坐标")
@@ -32,7 +32,7 @@ struct CoordinateEntryView: View {
                     Text("国内地图用 GCJ-02，GPS 坐标用 WGS-84。")
                 }
                 Section("名称（可选）") {
-                    TextField("", text: $name, prompt: Text("例如：公司、家").foregroundStyle(.secondary))
+                    TextField("", text: $name, prompt: Text("例如：公司、家").foregroundColor(.secondary))
                 }
                 if let error {
                     Section {

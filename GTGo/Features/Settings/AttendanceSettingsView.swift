@@ -50,7 +50,7 @@ struct AttendanceSettingsView: View {
                     Text("微信内置").tag("wechat")
                     Text("兼容浏览器").tag("browser")
                 }
-                .onChange(of: webUA) { _, newValue in
+                .compatOnChange(of: webUA) { _, newValue in
                     if newValue != "wechat", reuseWeChatSession {
                         reuseWeChatSession = false
                         weChatSync.disableReuse()
@@ -60,7 +60,7 @@ struct AttendanceSettingsView: View {
                 }
                 if webUA == "wechat" {
                     Toggle("复用微信登录状态", isOn: $reuseWeChatSession)
-                        .onChange(of: reuseWeChatSession) { _, enabled in
+                        .compatOnChange(of: reuseWeChatSession) { _, enabled in
                             if enabled {
                                 weChatSync.importToWebView()
                             } else {
@@ -152,7 +152,7 @@ struct AttendanceSettingsView: View {
                 Text(clearDone ? "已清除，重开人资页需重新登录。" : "清除后需重新登录人资页。")
             }
         }
-        .contentMargins(.bottom, 64, for: .scrollContent)
+        .compatBottomContentMargin(64)
         .onAppear {
             if punchMode == "fieldwork" { punchMode = HCMPage.mobileSignIn.quickMode }
             favoritePlaces = WeChatJSBridge.favoritePlaces
@@ -160,13 +160,13 @@ struct AttendanceSettingsView: View {
                 punchPlaceId = first.id.uuidString
             }
         }
-        .onChange(of: customPunchLocation) { _, enabled in
+        .compatOnChange(of: customPunchLocation) { _, enabled in
             if enabled, punchPlaceId.isEmpty, let first = favoritePlaces.first {
                 punchPlaceId = first.id.uuidString
             }
             NotificationCenter.default.post(name: .hcmWebReload, object: nil)
         }
-        .onChange(of: punchPlaceId) { _, _ in
+        .compatOnChange(of: punchPlaceId) { _, _ in
             NotificationCenter.default.post(name: .hcmWebReload, object: nil)
         }
         .navigationTitle("人资设置")
@@ -186,15 +186,15 @@ struct AttendanceSettingsView: View {
         }
         .sheet(isPresented: $showWeChatSyncSheet) {
             WeChatSyncDrawer(sync: weChatSync, containerPath: $weChatContainerPath)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .compatSheetDetentsMediumLarge()
+                .compatSheetDragIndicator()
         }
         .sheet(isPresented: $showPunchPlaceSheet) {
-            NavigationStack {
+            CompatNavigationStack {
                 PunchPlacePicker(places: favoritePlaces, selectedID: $punchPlaceId)
             }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            .compatSheetDetentsMediumLarge()
+            .compatSheetDragIndicator()
         }
     }
 }
@@ -209,7 +209,7 @@ private struct WeChatSyncDrawer: View {
     @State private var showCookieImporter = false
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             List {
                 Section {
                     HStack(alignment: .top, spacing: 8) {
@@ -286,7 +286,7 @@ private struct WeChatSyncDrawer: View {
                     }
                 }
             }
-            .contentMargins(.bottom, 24, for: .scrollContent)
+            .compatBottomContentMargin(24)
             .navigationTitle("微信登录同步")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -406,7 +406,7 @@ private struct DeepLinkTargetPicker: View {
                 Text("路径来自广铁通内置路由，含 id 需补全。")
             }
         }
-        .contentMargins(.bottom, 64, for: .scrollContent)
+        .compatBottomContentMargin(64)
         .navigationTitle("跳转目标")
         .navigationBarTitleDisplayMode(.inline)
     }

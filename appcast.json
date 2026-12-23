@@ -16,26 +16,26 @@
       "bundleIdentifier": "com.ddh.GTGo",
       "developerName": "DavidDengHui",
       "subtitle": "最新附件一键分享 · 考勤 · 搜索 · 收藏",
-      "localizedDescription": "广铁通 2.0 的文件与考勤助手：最新聊天/流程附件一键分享、递归搜索、浏览与收藏；原生考勤（日历、签到/外勤、补签/确认/活动/出差、我的申请、消息、修改密码、密码登录），并展示允许打卡地点与排班打卡时间段。快捷指令链接 gtgo://。普通设备一次授权文件夹即可长期使用，TrollStore / 越狱可直达完整容器。iOS 18+，未签名 IPA 需侧载签名。",
+      "localizedDescription": "广铁通 2.0 的文件与考勤助手：最新聊天/流程附件一键分享、递归搜索、浏览与收藏；原生考勤（日历、签到/外勤、补签/确认/活动/出差、我的申请、消息、修改密码、密码登录），并展示允许打卡地点与排班打卡时间段。快捷指令链接 gtgo://。普通设备一次授权文件夹即可长期使用，TrollStore / 越狱可直达完整容器。iOS 15+（Siri 快捷指令需 iOS 16+），未签名 IPA 需侧载签名。",
       "iconURL": "https://raw.githubusercontent.com/DavidDengHui/GTGo/main/icon.png",
       "tintColor": "#1296DB",
       "category": "utilities",
       "permissions": [
-        "需要 iOS 18.0 及以上（定位模拟依赖 iOS 18 API），iPhone / iPad 通用",
+        "需要 iOS 15.0 及以上，iPhone / iPad 通用（Siri 快捷指令需 iOS 16+）",
         "通过 SideStore / AltStore 等工具侧载签名安装（保留 App Group group.com.ddh.GTGo）；TrollStore 可直接安装",
         "普通设备首次启动需在系统「文件」中授权广铁通 2.0 文件夹；TrollStore / 越狱环境可直达应用容器",
         "定位仅用于打卡范围校验（使用时授权）"
       ],
       "versions": [
         {
-              "version": "4.14.0",
-              "buildVersion": "164",
-              "date": "2026-12-20T18:36:53Z",
-              "size": 2294014,
-              "minOSVersion": "18.0",
-              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v4.14.0/com.ddh.GTGo.ipa",
-              "localizedDescription": "相较上一个正式版 4.9.1，本正式版新增与完善：\n- 人资移动签到页：注入微信定位桥与固定坐标兜底，自定义打卡位置从位置收藏选择（上浮抽屉），进入移动签到自动切外勤，快速定位并显示地址，修复 wx_js_sign 412、时间戳校验、键盘与拍照按钮遮挡、水印/底栏适配；\n- 微信登录复用：网页标识支持微信内置/兼容浏览器，复用微信登录自动读取微信容器 HCM Cookie（保留主站与 hcm.gzrailway.com.cn 图片域，按 domain+name+path 去重并过滤导致图片 412 的主站 WAF 轮换 Cookie），启动、进入人资页和回前台自动检查刷新；Cookie 失效或页面长时间卡加载时弹出提示引导回微信重新登录；\n- 微信登录同步抽屉：同步状态、重新同步、仅检测、导出 Cookie、强制重载、检测详情、手动指定微信容器；重载状态会由「正在重载人资页」更新为「已重载」；\n- 人资页面与快捷入口：人资 Tab 可选人资首页/移动签到；人资下拉快捷按钮可选人资首页/移动签到/深链直达/快捷指令/仅打开广铁通；移动签到同步到图标快捷操作和 Siri 快捷指令并支持 App 内直达；\n- 人资设置整理：人资网页分区集中设置进入页面、网页标识、复用微信登录与高级选项、自定义打卡位置；切换标识/复用状态或清除网站数据会清空历史缓存并重建；修复复用微信登录后头像、图片和首页图标不显示。"
-            },
+          "version": "4.14.0",
+          "buildVersion": "164",
+          "date": "2026-12-20T18:36:53Z",
+          "size": 2294014,
+          "minOSVersion": "18.0",
+          "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v4.14.0/com.ddh.GTGo.ipa",
+          "localizedDescription": "相较上一个正式版 4.9.1，本正式版新增与完善：\n- 人资移动签到页：注入微信定位桥与固定坐标兜底，自定义打卡位置从位置收藏选择（上浮抽屉），进入移动签到自动切外勤，快速定位并显示地址，修复 wx_js_sign 412、时间戳校验、键盘与拍照按钮遮挡、水印/底栏适配；\n- 微信登录复用：网页标识支持微信内置/兼容浏览器，复用微信登录自动读取微信容器 HCM Cookie（保留主站与 hcm.gzrailway.com.cn 图片域，按 domain+name+path 去重并过滤导致图片 412 的主站 WAF 轮换 Cookie），启动、进入人资页和回前台自动检查刷新；Cookie 失效或页面长时间卡加载时弹出提示引导回微信重新登录；\n- 微信登录同步抽屉：同步状态、重新同步、仅检测、导出 Cookie、强制重载、检测详情、手动指定微信容器；重载状态会由「正在重载人资页」更新为「已重载」；\n- 人资页面与快捷入口：人资 Tab 可选人资首页/移动签到；人资下拉快捷按钮可选人资首页/移动签到/深链直达/快捷指令/仅打开广铁通；移动签到同步到图标快捷操作和 Siri 快捷指令并支持 App 内直达；\n- 人资设置整理：人资网页分区集中设置进入页面、网页标识、复用微信登录与高级选项、自定义打卡位置；切换标识/复用状态或清除网站数据会清空历史缓存并重建；修复复用微信登录后头像、图片和首页图标不显示。"
+        },
         {
           "version": "4.9.1",
           "buildVersion": "140",
@@ -109,6 +109,15 @@
         {
           "track": "nightly",
           "releases": [
+            {
+              "version": "5.0.0-beta.166",
+              "buildVersion": "166",
+              "date": "2026-12-23T01:52:00Z",
+              "size": 2395430,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v5.0.0-beta.166/com.ddh.GTGo.ipa",
+              "localizedDescription": "最低系统降至 iOS 15.0：\n- 适配 iOS 15：NavigationStack → NavigationView 兼容封装（文件/收藏/设置/路径导航均可用），onChange、sheet detents、contentMargins、toolbar/tabBar 背景、LabeledContent、ShareLink、searchScopes、按钮样式等 SwiftUI API 按系统版本回退；\n- 地图页：iOS 17+ 使用原 SwiftUI Map，iOS 15–16 回退 MKMapView（选点、标注、路线、轨迹与区域定位均可用）；\n- 人资与位置模块：Task.sleep/ContinuousClock/AVAssetImageGenerator 异步 API 改为 iOS 15 可用实现；Siri App Intents 标记 iOS 16+，iOS 15 保留图标快捷操作与 gtgo:// 深链；\n- 原有功能（文件浏览/分享、人资 WebView 与微信登录复用/自定义打卡位置、位置模拟）继续保留，部署目标 15.0。"
+            },
             {
               "version": "4.15.0-beta.165",
               "buildVersion": "165",

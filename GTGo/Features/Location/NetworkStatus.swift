@@ -49,7 +49,7 @@ enum NetworkStatus {
             } else {
                 heldSince = nil
             }
-            try? await Task.sleep(for: .milliseconds(250))
+            try? await compatSleep(Double(250) / 1000.0)
         }
         return false
     }

@@ -12,14 +12,14 @@ struct FileSettingsView: View {
                                  footerNote: "文件修改会直接作用于广铁通 2.0。")
 
             Section("收藏") {
-                LabeledContent("已收藏", value: "\(model.favorites.items.count) 项")
+                CompatLabeledContent("已收藏", value: "\(model.favorites.items.count) 项")
                 Button("清除全部收藏", role: .destructive) {
                     confirmClearFavorites = true
                 }
                 .disabled(model.favorites.items.isEmpty)
             }
         }
-        .contentMargins(.bottom, 64, for: .scrollContent)
+        .compatBottomContentMargin(64)
         .navigationTitle("文件设置")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("清除全部收藏？", isPresented: $confirmClearFavorites, titleVisibility: .visible) {

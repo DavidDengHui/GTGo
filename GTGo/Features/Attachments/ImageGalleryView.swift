@@ -103,13 +103,13 @@ struct ImageGalleryView: View {
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             SelectionToolbar(selectionMode: $selectionMode, selection: $selection) { visibleMedia.map(\.id) }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
                 sourceMenu
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
                 filterMenu
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
                 AccountScopeMenu()
             }
         }
@@ -123,7 +123,7 @@ struct ImageGalleryView: View {
                 }
             }
         }
-        .onChange(of: selectionMode) { _, active in
+        .compatOnChange(of: selectionMode) { _, active in
             if !active { selection = [] }
         }
         .task(id: model.accountScope) { await load() }

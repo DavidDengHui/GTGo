@@ -4,7 +4,7 @@ struct CellularSetupView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             List {
                 Section {
                     Text("蜂窝数据会覆盖隧道，App 按需循环开关。")

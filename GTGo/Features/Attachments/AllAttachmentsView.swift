@@ -70,7 +70,7 @@ struct AllAttachmentsView: View {
         .toolbar {
             SelectionToolbar(selectionMode: $selectionMode, selection: $selection) { visibleEntries.map(\.id) }
             if isChat {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     AccountScopeMenu()
                 }
             }
@@ -85,7 +85,7 @@ struct AllAttachmentsView: View {
                 }
             }
         }
-        .onChange(of: selectionMode) { _, active in
+        .compatOnChange(of: selectionMode) { _, active in
             if !active { selection = [] }
         }
         .task(id: reloadKey) { await load() }

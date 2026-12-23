@@ -18,7 +18,7 @@ struct SelectionToolbar: ToolbarContent {
     }
 
     var body: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .navigationBarTrailing) {
             HStack(spacing: 10) {
                 if selectionMode {
                     Button {
@@ -290,6 +290,7 @@ struct SelectionActionBar: View {
     let onCopy: () -> Void
     let onMove: () -> Void
     var onDelete: (() -> Void)? = nil
+    @State private var legacyShareText: String?
 
     var body: some View {
         HStack(spacing: 8) {
@@ -320,13 +321,25 @@ struct SelectionActionBar: View {
 
             Menu {
                 if !namesText.isEmpty {
-                    ShareLink(item: namesText) {
-                        Label("分享名称", systemImage: "textformat")
+                    if #available(iOS 16.0, *) {
+                        ShareLink(item: namesText) {
+                            Label("分享名称", systemImage: "textformat")
+                        }
+                    } else {
+                        Button { legacyShareText = namesText } label: {
+                            Label("分享名称", systemImage: "textformat")
+                        }
                     }
                 }
                 if !pathsText.isEmpty {
-                    ShareLink(item: pathsText) {
-                        Label("分享路径", systemImage: "folder")
+                    if #available(iOS 16.0, *) {
+                        ShareLink(item: pathsText) {
+                            Label("分享路径", systemImage: "folder")
+                        }
+                    } else {
+                        Button { legacyShareText = pathsText } label: {
+                            Label("分享路径", systemImage: "folder")
+                        }
                     }
                 }
                 if let onDelete {
@@ -340,10 +353,21 @@ struct SelectionActionBar: View {
                     .frame(width: 40, height: 40)
             }
             .nativeGlassButtonStyle()
-            .buttonBorderShape(.circle)
+            .compatCircleButtonBorder()
             .accessibilityLabel("更多操作")
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 4)
+        .sheet(item: Binding(
+            get: { legacyShareText.map { LegacySharePayload(text: $0) } },
+            set: { legacyShareText = $0?.text }
+        )) { payload in
+            ShareSheet(items: [payload.text])
+        }
     }
+}
+
+private struct LegacySharePayload: Identifiable {
+    let id = UUID()
+    let text: String
 }

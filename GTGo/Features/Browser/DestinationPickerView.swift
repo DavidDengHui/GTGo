@@ -23,27 +23,33 @@ struct DestinationPickerView: View {
     private var current: URL { path.last ?? start }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        CompatURLNavigationStack(path: $path) {
             folderList(current)
                 .navigationTitle("\(actionTitle)到…")
                 .navigationBarTitleDisplayMode(.inline)
-                .navigationDestination(for: URL.self) { url in
-                    folderList(url)
-                        .navigationTitle(url.lastPathComponent)
-                        .navigationBarTitleDisplayMode(.inline)
-                }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("取消") { dismiss() }
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("选择此处") {
-                            onPick(current)
+                            onPick(path.last ?? start)
                             dismiss()
                         }
-                        .fontWeight(.semibold)
+                        .font(.body.weight(.semibold))
                     }
                 }
+        } destination: { url in
+            folderList(url)
+                .navigationTitle(url.lastPathComponent)
+                .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private func rowLabel(_ entry: FileEntry) -> some View {
+        HStack(spacing: 10) {
+            FileIcon(entry: entry)
+            Text(entry.name).lineLimit(1).truncationMode(.middle)
         }
     }
 
@@ -55,11 +61,11 @@ struct DestinationPickerView: View {
                 ScrollView { EmptyHint(symbol: "folder", title: "没有子文件夹", message: "可直接选择此处") }
             } else {
                 List(entries) { entry in
-                    NavigationLink(value: entry.url) {
-                        HStack(spacing: 10) {
-                            FileIcon(entry: entry)
-                            Text(entry.name).lineLimit(1).truncationMode(.middle)
-                        }
+                    if #available(iOS 16.0, *) {
+                        NavigationLink(value: entry.url) { rowLabel(entry) }
+                    } else {
+                        Button { path.append(entry.url) } label: { rowLabel(entry) }
+                            .buttonStyle(.plain)
                     }
                 }
                 .listStyle(.plain)

@@ -11,7 +11,7 @@ struct PermissionSheetView: View {
     private let locManager = CLLocationManager()
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             List {
                 Section {
                     Button {
@@ -44,7 +44,7 @@ struct PermissionSheetView: View {
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(.white)
                                 .frame(width: 28, height: 28)
-                                .background(Theme.indigo.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .background(Theme.indigo, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("本地网络")
                                     .foregroundStyle(.primary)
@@ -95,8 +95,8 @@ struct PermissionSheetView: View {
                 refreshLocation()
             }
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .compatSheetDetentsMediumLarge()
+        .compatSheetDragIndicator()
     }
 
     private func permissionRow(symbol: String, tint: Color, title: String, status: String, statusColor: Color) -> some View {
@@ -105,7 +105,7 @@ struct PermissionSheetView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 28, height: 28)
-                .background(tint.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .background(tint, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             Text(title)
             Spacer()
             Text(status)

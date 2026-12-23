@@ -45,7 +45,7 @@ struct FavoritesView: View {
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if !model.favorites.items.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
                         Button(role: .destructive) {
                             model.favorites.clear()

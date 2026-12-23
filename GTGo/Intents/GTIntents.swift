@@ -1,5 +1,6 @@
 import AppIntents
 
+@available(iOS 16.0, *)
 struct ShareLatestChatIntent: AppIntent {
     static var title: LocalizedStringResource = "分享最新聊天文件"
     static var description = IntentDescription("定位广铁通 2.0 最新的聊天文件夹，并直接弹出系统分享面板。")
@@ -11,6 +12,7 @@ struct ShareLatestChatIntent: AppIntent {
     }
 }
 
+@available(iOS 16.0, *)
 struct ShareLatestProcessIntent: AppIntent {
     static var title: LocalizedStringResource = "分享最新流程附件"
     static var description = IntentDescription("定位广铁通 2.0 Documents/Resource 根目录中的最新文件，并直接弹出系统分享面板。")
@@ -22,6 +24,7 @@ struct ShareLatestProcessIntent: AppIntent {
     }
 }
 
+@available(iOS 16.0, *)
 struct PreviewLatestMediaIntent: AppIntent {
     static var title: LocalizedStringResource = "查看最新图片媒体"
     static var description = IntentDescription("在整个相册（图片与视频）中定位最新媒体，并在应用内预览。")
@@ -33,6 +36,7 @@ struct PreviewLatestMediaIntent: AppIntent {
     }
 }
 
+@available(iOS 16.0, *)
 struct OpenBrowserIntent: AppIntent {
     static var title: LocalizedStringResource = "浏览广铁通目录"
     static var description = IntentDescription("打开广铁通 2.0 的文件浏览器。")
@@ -44,6 +48,7 @@ struct OpenBrowserIntent: AppIntent {
     }
 }
 
+@available(iOS 16.0, *)
 struct OpenSearchIntent: AppIntent {
     static var title: LocalizedStringResource = "广铁通搜索"
     static var description = IntentDescription("在广铁通 2.0 的资源目录与聊天文件缓存中搜索文件。")
@@ -55,6 +60,7 @@ struct OpenSearchIntent: AppIntent {
     }
 }
 
+@available(iOS 16.0, *)
 struct OpenFavoritesIntent: AppIntent {
     static var title: LocalizedStringResource = "我的收藏"
     static var description = IntentDescription("打开收藏的文件和文件夹。")
@@ -66,6 +72,7 @@ struct OpenFavoritesIntent: AppIntent {
     }
 }
 
+@available(iOS 16.0, *)
 struct SearchFilesIntent: AppIntent {
     static var title: LocalizedStringResource = "广铁通搜索关键词"
     static var description = IntentDescription("传入关键词，打开 App 并直接开始搜索文件。")
@@ -86,6 +93,7 @@ struct SearchFilesIntent: AppIntent {
     }
 }
 
+@available(iOS 16.0, *)
 struct SelfFieldworkIntent: AppIntent {
     static var title: LocalizedStringResource = "移动签到"
     static var description = IntentDescription("打开本 App 的移动签到页面。")
@@ -99,6 +107,7 @@ struct SelfFieldworkIntent: AppIntent {
     }
 }
 
+@available(iOS 16.0, *)
 struct StartLocationSimulationIntent: AppIntent {
     static var title: LocalizedStringResource = "位置模拟"
     static var description = IntentDescription("传入经纬度或地点名称，打开 App 并立即开始位置模拟。经纬度与地点名称一次只能设置一组；地点名称取地图搜索的第一个结果。")
@@ -131,6 +140,7 @@ struct StartLocationSimulationIntent: AppIntent {
     }
 }
 
+@available(iOS 16.0, *)
 struct GTGoShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
