@@ -18,13 +18,15 @@ struct GTGoApp: App {
             tabBarAppearance.backgroundColor = .clear
             tabBarAppearance.backgroundImage = UIImage()
             tabBarAppearance.shadowColor = .clear
+            UITabBar.appearance().isTranslucent = true
         } else {
-            // iOS 15–18：系统材质底栏，避免透明栏叠在人资网页内容上辨识度差。
-            tabBarAppearance.configureWithDefaultBackground()
+            // iOS 15–18：使用完全不透明底栏，避免任何页面内容透出影响图标/文字辨识。
+            tabBarAppearance.configureWithOpaqueBackground()
+            tabBarAppearance.backgroundColor = .systemBackground
+            UITabBar.appearance().isTranslucent = false
         }
         UITabBar.appearance().standardAppearance = tabBarAppearance
         UITabBar.appearance().scrollEdgeAppearance = tabBarAppearance
-        UITabBar.appearance().isTranslucent = true
     }
 
     var body: some Scene {

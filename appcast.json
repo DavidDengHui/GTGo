@@ -128,6 +128,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "5.1.1-beta.170",
+              "buildVersion": "170",
+              "date": "2026-12-23T18:09:19Z",
+              "size": 2625334,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v5.1.1-beta.170/com.ddh.GTGo.ipa",
+              "localizedDescription": "修复 iOS 15–18 部分界面底栏透明导致图标/文字辨识度差：\n- iOS 15–18 底部 TabBar 改为完全不透明系统背景并关闭透明穿透，人资、地图、设置等界面底栏清晰可读；iOS 26+ 保留透明悬浮玻璃。\n- 已补充 iOS 27.2 模拟器界面与 5.1 文件工具增强测试记录，并更新静态测试网站（新增版本号切换与历史报告归档）。\n最低系统 iOS 15.0；Siri 快捷指令需 iOS 16+；本机配对需 iOS 27+（旧系统可导入 RPPairing 文件）。"
+            },
+            {
               "version": "5.0.0-beta.168",
               "buildVersion": "168",
               "date": "2026-12-23T15:22:00Z",

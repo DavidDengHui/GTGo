@@ -18,3 +18,6 @@ GITHUB_TOKEN.txt
 # 4.0 自建隧道（私有，不入库）
 Vendor/sangfor/
 GTGo/Services/Tunnel/TunnelLocalDefaults.swift
+
+# 本地静态测试报告站点（发布与归档由 Sites 管理）
+test-reports-site/
