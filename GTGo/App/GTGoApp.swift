@@ -10,16 +10,20 @@ struct GTGoApp: App {
     @StateObject private var appearance = AppearanceStore.shared
 
     init() {
-        // iOS 26 悬浮 TabBar 会在底部安全区绘制一层背景/材质，覆盖网页内容。
-        // 统一改成透明背景，让页面（尤其是人资 WebView）一直透到屏幕底边。
-        let appearance = UITabBarAppearance()
-        appearance.configureWithTransparentBackground()
-        appearance.backgroundEffect = nil
-        appearance.backgroundColor = .clear
-        appearance.backgroundImage = UIImage()
-        appearance.shadowColor = .clear
-        UITabBar.appearance().standardAppearance = appearance
-        UITabBar.appearance().scrollEdgeAppearance = appearance
+        let tabBarAppearance = UITabBarAppearance()
+        if #available(iOS 26.0, *) {
+            // iOS 26+ 悬浮 TabBar 使用系统玻璃材质；保持透明让页面透到底边。
+            tabBarAppearance.configureWithTransparentBackground()
+            tabBarAppearance.backgroundEffect = nil
+            tabBarAppearance.backgroundColor = .clear
+            tabBarAppearance.backgroundImage = UIImage()
+            tabBarAppearance.shadowColor = .clear
+        } else {
+            // iOS 15–18：系统材质底栏，避免透明栏叠在人资网页内容上辨识度差。
+            tabBarAppearance.configureWithDefaultBackground()
+        }
+        UITabBar.appearance().standardAppearance = tabBarAppearance
+        UITabBar.appearance().scrollEdgeAppearance = tabBarAppearance
         UITabBar.appearance().isTranslucent = true
     }
 

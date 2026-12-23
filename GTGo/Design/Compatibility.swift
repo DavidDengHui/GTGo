@@ -76,9 +76,10 @@ extension View {
 
     @ViewBuilder
     func compatToolbarBackgroundHiddenTabBar() -> some View {
-        if #available(iOS 16.0, *) {
+        if #available(iOS 26.0, *) {
             self.toolbarBackground(.hidden, for: .tabBar)
         } else {
+            // iOS 15–18 保留系统材质底栏，保证人资 WebView 等彩色内容上的辨识度。
             self
         }
     }

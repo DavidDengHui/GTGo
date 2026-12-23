@@ -110,6 +110,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "5.0.0-beta.168",
+              "buildVersion": "168",
+              "date": "2026-12-23T15:22:00Z",
+              "size": 2398772,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v5.0.0-beta.168/com.ddh.GTGo.ipa",
+              "localizedDescription": "修复 iOS 15–18 底部 TabBar 透明导致人资首页文字/图标辨识度差的问题：\n- iOS 15–18 改用系统材质底栏（默认背景），人资 WebView、地图等彩色内容经过底栏时保持清晰可读，页面底部导航不再被透明栏穿透干扰；\n- iOS 26+ 继续保留悬浮玻璃 TabBar 的透明背景与隐藏背景行为；\n- 同步修复 HCM 底部内容与 App TabBar 的层叠观感，保留原有页面底部安全区适配；\n- 最低系统 iOS 15.0；Siri 快捷指令需 iOS 16+；本机配对需 iOS 27+（旧系统可导入 RPPairing 文件）。"
+            },
+            {
               "version": "5.0.0-beta.167",
               "buildVersion": "167",
               "date": "2026-12-23T05:55:00Z",
