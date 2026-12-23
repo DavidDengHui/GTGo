@@ -144,6 +144,9 @@ struct RootView: View {
             updater.autoCheckOnLaunch()
             syncWeChatSessionOnLaunchIfNeeded()
             #if DEBUG
+            if let path = ProcessInfo.processInfo.environment["GT_IMPORT_COOKIE_FILE"], !path.isEmpty {
+                WeChatSessionSync.shared.importCookies(fromFile: URL(fileURLWithPath: path))
+            }
             applyDebugRouteIfNeeded()
             #endif
         }
@@ -371,6 +374,8 @@ struct RootView: View {
             switch screen {
             case "browser":
                 if let root = model.rootURL { router.path = [.browser(root)] }
+            case "browserSearch":
+                if let root = model.rootURL { router.path = [.browser(root), .search] }
             case "search": router.path = [.search]
             case "favorites": router.path = [.favorites]
             case "attachments": router.path = [.attachments(.chat)]
@@ -383,6 +388,11 @@ struct RootView: View {
                 if let resource = model.resourceURL { model.showInfo(forURL: resource) }
             case "latestChat": model.shareLatestChat()
             case "latestMedia": model.previewLatestMedia()
+            case "quicklook":
+                if let resource = model.resourceURL {
+                    let pdf = resource.appendingPathComponent("root.pdf")
+                    if let entry = try? FileEntry(url: pdf) { model.preview(entry) }
+                }
             case "attendance", "hcmWeb": selectedTab = AppTab.attendance.tag
             case "blinkLocation": selectedTab = AppTab.location.tag
             default: break

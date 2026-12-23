@@ -16,12 +16,12 @@
       "bundleIdentifier": "com.ddh.GTGo",
       "developerName": "DavidDengHui",
       "subtitle": "最新附件一键分享 · 考勤 · 搜索 · 收藏",
-      "localizedDescription": "广铁通 2.0 的文件与考勤助手：最新聊天/流程附件一键分享、递归搜索、浏览与收藏；原生考勤（日历、签到/外勤、补签/确认/活动/出差、我的申请、消息、修改密码、密码登录），并展示允许打卡地点与排班打卡时间段。快捷指令链接 gtgo://。普通设备一次授权文件夹即可长期使用，TrollStore / 越狱可直达完整容器。iOS 15+（Siri 快捷指令需 iOS 16+），未签名 IPA 需侧载签名。",
+      "localizedDescription": "广铁通 2.0 的文件与考勤助手：最新聊天/流程附件一键分享、递归搜索、浏览与收藏；原生考勤（日历、签到/外勤、补签/确认/活动/出差、我的申请、消息、修改密码、密码登录），并展示允许打卡地点与排班打卡时间段。快捷指令链接 gtgo://。普通设备一次授权文件夹即可长期使用，TrollStore / 越狱可直达完整容器。iOS 15+（Siri 快捷指令需 iOS 16+，本机配对需 iOS 27+），未签名 IPA 需侧载签名。",
       "iconURL": "https://raw.githubusercontent.com/DavidDengHui/GTGo/main/icon.png",
       "tintColor": "#1296DB",
       "category": "utilities",
       "permissions": [
-        "需要 iOS 15.0 及以上，iPhone / iPad 通用（Siri 快捷指令需 iOS 16+）",
+        "需要 iOS 15.0 及以上，iPhone / iPad 通用（Siri 快捷指令需 iOS 16+，本机配对需 iOS 27+，旧系统可导入配对文件）",
         "通过 SideStore / AltStore 等工具侧载签名安装（保留 App Group group.com.ddh.GTGo）；TrollStore 可直接安装",
         "普通设备首次启动需在系统「文件」中授权广铁通 2.0 文件夹；TrollStore / 越狱环境可直达应用容器",
         "定位仅用于打卡范围校验（使用时授权）"
@@ -110,13 +110,13 @@
           "track": "nightly",
           "releases": [
             {
-              "version": "5.0.0-beta.166",
-              "buildVersion": "166",
-              "date": "2026-12-23T01:52:00Z",
-              "size": 2395430,
+              "version": "5.0.0-beta.167",
+              "buildVersion": "167",
+              "date": "2026-12-23T05:55:00Z",
+              "size": 2398884,
               "minOSVersion": "15.0",
-              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v5.0.0-beta.166/com.ddh.GTGo.ipa",
-              "localizedDescription": "最低系统降至 iOS 15.0：\n- 适配 iOS 15：NavigationStack → NavigationView 兼容封装（文件/收藏/设置/路径导航均可用），onChange、sheet detents、contentMargins、toolbar/tabBar 背景、LabeledContent、ShareLink、searchScopes、按钮样式等 SwiftUI API 按系统版本回退；\n- 地图页：iOS 17+ 使用原 SwiftUI Map，iOS 15–16 回退 MKMapView（选点、标注、路线、轨迹与区域定位均可用）；\n- 人资与位置模块：Task.sleep/ContinuousClock/AVAssetImageGenerator 异步 API 改为 iOS 15 可用实现；Siri App Intents 标记 iOS 16+，iOS 15 保留图标快捷操作与 gtgo:// 深链；\n- 原有功能（文件浏览/分享、人资 WebView 与微信登录复用/自定义打卡位置、位置模拟）继续保留，部署目标 15.0。"
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v5.0.0-beta.167/com.ddh.GTGo.ipa",
+              "localizedDescription": "修复在实际 iOS 15.5 模拟器测试中发现的问题：\n- 修复 iOS 15 启动崩溃：将工具栏中的条件分支移入 ToolbarItem（首页、收藏、聊天文件、位置设置），避免旧版 SwiftUI ToolbarContentBuilder 运行时异常；\n- 修复 iOS 15 NavigationView 路径导航：改用递归隐藏 NavigationLink 驱动路由栈；复制/移动到面板使用独立文件夹列表状态并修复根目录刷新，子文件夹跳转与加载正常；\n- 修复设置页外观模式行在 iOS 15 缺少标题与值、功能说明文字被截断的问题；\n- 修复地图搜索结果显示时被设备配对横幅挤压/遮挡的问题，结果面板按条目自适应高度，搜索时隐藏地图操作按钮与底部卡片；\n- 修复直达访问模式下收藏文件解析被沙盒授权检查误判的问题；补充 iOS 15.5 iPhone/iPad 全界面测试场景与截图记录。\n- 最低系统 iOS 15.0；Siri 快捷指令需 iOS 16+；本机配对需 iOS 27+，旧系统可导入 RPPairing 文件。"
             },
             {
               "version": "4.15.0-beta.165",

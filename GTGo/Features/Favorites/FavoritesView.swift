@@ -44,8 +44,8 @@ struct FavoritesView: View {
         .navigationTitle("收藏")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
-            if !model.favorites.items.isEmpty {
-                ToolbarItem(placement: .navigationBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                if !model.favorites.items.isEmpty {
                     Menu {
                         Button(role: .destructive) {
                             model.favorites.clear()

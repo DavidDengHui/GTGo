@@ -83,10 +83,31 @@ struct MapScreen: View {
                 }
             }
             #if DEBUG
-            if ProcessInfo.processInfo.environment["GT_SEARCH_FOCUS"] != nil {
+            let env = ProcessInfo.processInfo.environment
+            if env["GT_SEARCH_FOCUS"] != nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                    searchFocused = true
+                    searchFocused = env["GT_MAP_SEARCH_SUBMIT"] == nil
                     query = "广州南站"
+                    if env["GT_MAP_SEARCH_SUBMIT"] != nil {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { runSearch() }
+                    }
+                }
+            }
+            if env["GT_MAP_DEMO_ROUTE"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { model.installDebugDemoRoute() }
+            }
+            if env["GT_MAP_FAVORITE"] != nil, model.favorites.isEmpty {
+                model.toggleFavorite()
+            }
+            if let sheet = env["GT_MAP_SHEET"] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    switch sheet {
+                    case "coordinate": showCoordinateEntry = true
+                    case "saved": showSavedPlaces = true
+                    case "route": showRoutePlanning = true
+                    case "cellular": model.showCellularSetup = true
+                    default: break
+                    }
                 }
             }
             #endif
@@ -139,8 +160,9 @@ struct MapScreen: View {
     private var overlay: some View {
         VStack(spacing: 12) {
             topBar
-            if isSearching || !results.isEmpty || searchMessage != nil {
+            if showsSearchPanel {
                 resultsPanel
+                    .layoutPriority(1)
             }
             if !model.pairing.hasPairing || model.tunnelState == .offline {
                 connectionBanner
@@ -168,8 +190,10 @@ struct MapScreen: View {
                 .transition(.opacity)
                 .allowsHitTesting(false)
             }
-            mapControls
-            bottomCard
+            if !showsSearchPanel {
+                mapControls
+                bottomCard
+            }
         }
         .padding(.horizontal, 14)
         .padding(.top, 54)
@@ -178,6 +202,10 @@ struct MapScreen: View {
 
     private var searchActive: Bool {
         searchFocused || !query.isEmpty || isSearching || !results.isEmpty || searchMessage != nil
+    }
+
+    private var showsSearchPanel: Bool {
+        isSearching || !results.isEmpty || searchMessage != nil
     }
 
     private var topBar: some View {
@@ -278,7 +306,7 @@ struct MapScreen: View {
                         }
                     }
                 }
-                .frame(maxHeight: 280)
+                .frame(height: min(CGFloat(results.count) * 62, 280))
             }
         }
         .blinkGlassPanel(cornerRadius: 22)

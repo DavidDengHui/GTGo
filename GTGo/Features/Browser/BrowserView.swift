@@ -39,6 +39,9 @@ struct BrowserView: View {
     @State private var batchMessage: String?
     @State private var showBatchMessage = false
     @State private var showPathJump = false
+    #if DEBUG
+    @State private var didDebugApply = false
+    #endif
 
     var body: some View {
         Group {
@@ -121,6 +124,9 @@ struct BrowserView: View {
         }
         .task(id: url) {
             await load()
+            #if DEBUG
+            applyDebugStateIfNeeded()
+            #endif
         }
         .compatOnChange(of: model.dataVersion) { _ in
             stats.reset()
@@ -672,6 +678,30 @@ struct BrowserView: View {
         displayedEntries.filter { selection.contains($0.id) }
     }
 
+
+    #if DEBUG
+    private func applyDebugStateIfNeeded() {
+        guard !didDebugApply else { return }
+        didDebugApply = true
+        let env = ProcessInfo.processInfo.environment
+        if env["GT_BROWSER_SELECT"] != nil {
+            selectionMode = true
+            selection = Set(entries.prefix(2).map(\.id))
+        }
+        if let sheet = env["GT_BROWSER_SHEET"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                switch sheet {
+                case "pathJump": showPathJump = true
+                case "destination":
+                    if let first = entries.first {
+                        destinationRequest = DestinationRequest(action: .copy, entries: [first])
+                    }
+                default: break
+                }
+            }
+        }
+    }
+    #endif
     private func load() async {
         if entries.isEmpty { isLoading = true }
         let list = await model.listEntries(at: url)

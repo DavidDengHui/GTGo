@@ -168,6 +168,40 @@ extension CompatLabeledContent where Value == Text {
 }
 
 
+/// 隐藏的递归 NavigationLink：每层只维护一个稳定的链接，避免 iOS 15
+/// NavigationView 对动态插入的 active 链接不触发 push。
+struct CompatPathLink<Element, Destination: View>: View {
+    @Binding var path: [Element]
+    let index: Int
+    let destination: (Element) -> Destination
+
+    var body: some View {
+        NavigationLink(
+            isActive: Binding(
+                get: { path.indices.contains(index) },
+                set: { active in
+                    if !active, path.indices.contains(index) {
+                        path = Array(path.prefix(index))
+                    }
+                }
+            ),
+            destination: {
+                if path.indices.contains(index) {
+                    destination(path[index])
+                        .background(
+                            CompatPathLink(path: $path, index: index + 1, destination: destination)
+                                .opacity(0)
+                                .frame(width: 0, height: 0)
+                        )
+                }
+            },
+            label: { EmptyView() }
+        )
+        .opacity(0)
+        .frame(width: 0, height: 0)
+    }
+}
+
 /// 人资/文件 tab 的可编程路由栈，iOS 15 回退 NavigationView + 隐藏 NavigationLink。
 struct CompatRouteNavigationStack<Root: View, Destination: View>: View {
     @Binding var path: [Route]
@@ -192,22 +226,7 @@ struct CompatRouteNavigationStack<Root: View, Destination: View>: View {
             NavigationView {
                 root()
                     .background(
-                        ForEach(Array(path.enumerated()), id: \.offset) { index, route in
-                            NavigationLink(
-                                isActive: Binding(
-                                    get: { path.indices.contains(index) },
-                                    set: { active in
-                                        if !active, path.indices.contains(index) {
-                                            path = Array(path.prefix(index))
-                                        }
-                                    }
-                                ),
-                                destination: { destination(route) },
-                                label: { EmptyView() }
-                            )
-                            .opacity(0)
-                            .frame(width: 0, height: 0)
-                        }
+                        CompatPathLink(path: $path, index: 0, destination: destination)
                     )
             }
             .navigationViewStyle(.stack)
@@ -240,22 +259,7 @@ struct CompatURLNavigationStack<Root: View, Destination: View>: View {
             NavigationView {
                 root()
                     .background(
-                        ForEach(Array(path.enumerated()), id: \.offset) { index, url in
-                            NavigationLink(
-                                isActive: Binding(
-                                    get: { path.indices.contains(index) },
-                                    set: { active in
-                                        if !active, path.indices.contains(index) {
-                                            path = Array(path.prefix(index))
-                                        }
-                                    }
-                                ),
-                                destination: { destination(url) },
-                                label: { EmptyView() }
-                            )
-                            .opacity(0)
-                            .frame(width: 0, height: 0)
-                        }
+                        CompatPathLink(path: $path, index: 0, destination: destination)
                     )
             }
             .navigationViewStyle(.stack)

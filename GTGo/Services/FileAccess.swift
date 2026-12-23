@@ -18,7 +18,10 @@ final class FileAccess: @unchecked Sendable {
     /// Ensure the container is accessible for subsequent FileManager operations.
     @discardableResult
     func ensureAccess() -> Bool {
-        SandboxEscape.shared().grantAccess(containerURL.path)
+        if mode == .direct {
+            return FileManager.default.fileExists(atPath: containerURL.path)
+        }
+        return SandboxEscape.shared().grantAccess(containerURL.path)
     }
 
     @discardableResult

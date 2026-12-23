@@ -136,8 +136,8 @@ struct BlinkSettingsView: View {
             .navigationTitle(embedded ? "位置设置" : "设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !embedded {
-                    ToolbarItem(placement: .confirmationAction) {
+                ToolbarItem(placement: .confirmationAction) {
+                    if !embedded {
                         Button("完成") { dismiss() }
                     }
                 }

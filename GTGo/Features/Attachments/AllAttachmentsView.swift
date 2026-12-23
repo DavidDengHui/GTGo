@@ -69,8 +69,8 @@ struct AllAttachmentsView: View {
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: isChat ? "搜索聊天文件" : "搜索流程/邮件附件")
         .toolbar {
             SelectionToolbar(selectionMode: $selectionMode, selection: $selection) { visibleEntries.map(\.id) }
-            if isChat {
-                ToolbarItem(placement: .navigationBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                if isChat {
                     AccountScopeMenu()
                 }
             }

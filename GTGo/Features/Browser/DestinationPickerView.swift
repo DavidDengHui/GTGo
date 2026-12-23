@@ -17,14 +17,10 @@ struct DestinationPickerView: View {
     let onPick: (URL) -> Void
 
     @State private var path: [URL] = []
-    @State private var entries: [FileEntry] = []
-    @State private var isLoading = true
-
-    private var current: URL { path.last ?? start }
 
     var body: some View {
         CompatURLNavigationStack(path: $path) {
-            folderList(current)
+            DestinationFolderList(url: start) { path.append($0) }
                 .navigationTitle("\(actionTitle)到…")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -40,20 +36,26 @@ struct DestinationPickerView: View {
                     }
                 }
         } destination: { url in
-            folderList(url)
+            DestinationFolderList(url: url) { path.append($0) }
                 .navigationTitle(url.lastPathComponent)
                 .navigationBarTitleDisplayMode(.inline)
         }
     }
 
-    private func rowLabel(_ entry: FileEntry) -> some View {
-        HStack(spacing: 10) {
-            FileIcon(entry: entry)
-            Text(entry.name).lineLimit(1).truncationMode(.middle)
-        }
-    }
+}
 
-    private func folderList(_ url: URL) -> some View {
+private struct DestinationFolderList: View {
+    @EnvironmentObject private var model: AppModel
+    let url: URL
+    let onOpen: (URL) -> Void
+
+    @State private var entries: [FileEntry] = []
+    @State private var isLoading = true
+    #if DEBUG
+    @State private var didDebugPush = false
+    #endif
+
+    var body: some View {
         Group {
             if isLoading {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -64,7 +66,7 @@ struct DestinationPickerView: View {
                     if #available(iOS 16.0, *) {
                         NavigationLink(value: entry.url) { rowLabel(entry) }
                     } else {
-                        Button { path.append(entry.url) } label: { rowLabel(entry) }
+                        Button { onOpen(entry.url) } label: { rowLabel(entry) }
                             .buttonStyle(.plain)
                     }
                 }
@@ -94,6 +96,20 @@ struct DestinationPickerView: View {
                 $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
             isLoading = false
+            #if DEBUG
+            if !didDebugPush, ProcessInfo.processInfo.environment["GT_DEST_DEMO_SUBPATH"] != nil,
+               let first = entries.first {
+                didDebugPush = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { onOpen(first.url) }
+            }
+            #endif
+        }
+    }
+
+    private func rowLabel(_ entry: FileEntry) -> some View {
+        HStack(spacing: 10) {
+            FileIcon(entry: entry)
+            Text(entry.name).lineLimit(1).truncationMode(.middle)
         }
     }
 }

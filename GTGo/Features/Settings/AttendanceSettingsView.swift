@@ -159,6 +159,18 @@ struct AttendanceSettingsView: View {
             if customPunchLocation, punchPlaceId.isEmpty, let first = favoritePlaces.first {
                 punchPlaceId = first.id.uuidString
             }
+            #if DEBUG
+            let env = ProcessInfo.processInfo.environment
+            if env["GT_OPEN_SYNC_DRAWER"] != nil {
+                if !reuseWeChatSession { reuseWeChatSession = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { showWeChatSyncSheet = true }
+            }
+            if env["GT_OPEN_PUNCH_PICKER"] != nil {
+                if !customPunchLocation { customPunchLocation = true }
+                if punchPlaceId.isEmpty, let first = favoritePlaces.first { punchPlaceId = first.id.uuidString }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { showPunchPlaceSheet = true }
+            }
+            #endif
         }
         .compatOnChange(of: customPunchLocation) { _, enabled in
             if enabled, punchPlaceId.isEmpty, let first = favoritePlaces.first {

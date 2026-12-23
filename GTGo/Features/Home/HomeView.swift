@@ -113,8 +113,8 @@ struct HomeView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("文件")
         .toolbar {
-            if accounts.count > 1 {
-                ToolbarItem(placement: .navigationBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                if accounts.count > 1 {
                     accountMenu
                 }
             }

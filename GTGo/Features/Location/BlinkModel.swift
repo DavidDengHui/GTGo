@@ -1078,4 +1078,20 @@ final class BlinkModel: ObservableObject {
               let places = try? JSONDecoder().decode([Place].self, from: data) else { return [] }
         return places.filter { $0.coordinate.isValid }
     }
+    #if DEBUG
+    /// 仅用于 iOS 兼容性截图：在地图上绘制一条固定路线。
+    func installDebugDemoRoute() {
+        let start = selected
+        let end = Coordinate(latitude: start.latitude + 0.012, longitude: start.longitude + 0.014)
+        let middle = Coordinate(latitude: start.latitude + 0.005, longitude: start.longitude + 0.011)
+        let points = [start, middle, end]
+        let a = CLLocation(latitude: start.latitude, longitude: start.longitude)
+        let b = CLLocation(latitude: middle.latitude, longitude: middle.longitude)
+        let c = CLLocation(latitude: end.latitude, longitude: end.longitude)
+        let d1 = a.distance(from: b)
+        let d2 = b.distance(from: c)
+        activeRoute = PlannedRoute(mode: .walking, points: points, cumulative: [0, d1, d1 + d2], expectedTravelTime: (d1 + d2) / TravelMode.walking.baseSpeed)
+    }
+    #endif
+
 }

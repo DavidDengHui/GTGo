@@ -64,6 +64,14 @@ struct RoutePlanningView: View {
             .onAppear {
                 if start == nil { start = model.appliedCoordinate ?? model.selected }
                 if destination == nil, model.selected != start { destination = model.selected }
+                #if DEBUG
+                if ProcessInfo.processInfo.environment["GT_ROUTE_DEMO"] != nil {
+                    start = model.selected
+                    destination = Coordinate(latitude: model.selected.latitude + 0.012,
+                                             longitude: model.selected.longitude + 0.014)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { planRoute() }
+                }
+                #endif
             }
             .compatOnChange(of: mode) { _, _ in
                 invalidatePlan()

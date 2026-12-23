@@ -96,6 +96,12 @@ struct SettingsDashboardView: View {
             if env["GT_OPEN_FILE_SETTINGS"] != nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { debugShowFileSettings = true }
             }
+            if env["GT_OPEN_LOCATION_SETTINGS"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { settingsTab = .location }
+            }
+            if env["GT_OPEN_UPDATE"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showUpdateSheet = true }
+            }
             #endif
         }
         #if DEBUG
@@ -231,20 +237,47 @@ struct SettingsDashboardView: View {
             Text("功能")
         } footer: {
             Text("点箭头置顶，点击已启用行进入设置，修改后需重启。")
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var appearanceSection: some View {
         Section {
-            Picker(selection: $appearance.mode) {
-                ForEach(AppAppearanceMode.allCases) { mode in
-                    Text(mode.title).tag(mode)
+            if #available(iOS 16.0, *) {
+                Picker(selection: $appearance.mode) {
+                    ForEach(AppAppearanceMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                } label: {
+                    Label("色彩模式", systemImage: "circle.lefthalf.filled")
                 }
-            } label: {
-                Label("色彩模式", systemImage: "circle.lefthalf.filled")
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("appearancePicker")
+            } else {
+                HStack {
+                    Label("色彩模式", systemImage: "circle.lefthalf.filled")
+                    Spacer()
+                    Menu {
+                        ForEach(AppAppearanceMode.allCases) { mode in
+                            Button {
+                                appearance.mode = mode
+                            } label: {
+                                Label(mode.title, systemImage: appearance.mode == mode ? "checkmark" : "")
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(appearance.mode.title)
+                                .foregroundStyle(.secondary)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("appearancePicker")
+                }
             }
-            .pickerStyle(.menu)
-            .accessibilityIdentifier("appearancePicker")
         } header: {
             Text("外观")
         } footer: {
