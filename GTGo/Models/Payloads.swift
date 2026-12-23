@@ -80,6 +80,8 @@ struct FileInfo: Sendable {
     var permissions: String
     var inode: String
     var itemCount: String?
+    var sha256: String? = nil
+    var isLocked: Bool = false
 }
 
 struct SearchResult: Sendable {

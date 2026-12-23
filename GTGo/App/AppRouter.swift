@@ -15,6 +15,7 @@ enum Route: Hashable {
     case imageGallery
     case storage
     case accounts
+    case recentlyDeleted
 }
 
 enum PendingAction: Equatable {

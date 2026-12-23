@@ -2,10 +2,16 @@ import SwiftUI
 import UIKit
 
 struct FileInfoView: View {
+    @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
 
-    let info: FileInfo
+    @State private var info: FileInfo
     @State private var copiedTitle: String?
+    @State private var isUpdatingLock = false
+
+    init(info: FileInfo) {
+        _info = State(initialValue: info)
+    }
 
     var body: some View {
         CompatNavigationStack {
@@ -25,8 +31,37 @@ struct FileInfoView: View {
                     if let count = info.itemCount {
                         infoRow("文件", count)
                     }
+                    if let sha = info.sha256 {
+                        infoRow("SHA-256", sha)
+                    }
+                    infoRow("锁定", info.isLocked ? "已锁定" : "未锁定")
                 } footer: {
                     Text("轻点一行即可复制。")
+                }
+
+                if !info.path.isEmpty {
+                    Section {
+                        Button {
+                            guard !isUpdatingLock else { return }
+                            isUpdatingLock = true
+                            Task {
+                                if let updated = await model.setLocked(URL(fileURLWithPath: info.path), locked: !info.isLocked) {
+                                    info = updated
+                                }
+                                isUpdatingLock = false
+                            }
+                        } label: {
+                            HStack {
+                                Label(info.isLocked ? "解锁文件" : "锁定文件",
+                                      systemImage: info.isLocked ? "lock.open" : "lock")
+                                Spacer()
+                                if isUpdatingLock { ProgressView().controlSize(.small) }
+                            }
+                        }
+                        .disabled(isUpdatingLock)
+                    } footer: {
+                        Text("锁定后文件不能修改、重命名或删除；修改前请先解锁。")
+                    }
                 }
             }
             .overlay(alignment: .top) {

@@ -7,7 +7,7 @@ enum ZipError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .tooLarge:
-            return "文件夹过大，无法打包分享（超过 4 GB）。"
+            return "文件夹过大，无法打包分享。"
         case .cannotCreate:
             return "无法创建分享用的压缩包。"
         }
@@ -18,12 +18,13 @@ enum ZipWriter {
     private struct CentralEntry {
         var name: Data
         var crc: UInt32
-        var compressedSize: UInt32
-        var uncompressedSize: UInt32
-        var offset: UInt32
+        var compressedSize: UInt64
+        var uncompressedSize: UInt64
+        var offset: UInt64
         var isDirectory: Bool
         var time: UInt16
         var date: UInt16
+        var forceZIP64: Bool
     }
 
     private enum CRC32 {
@@ -46,7 +47,7 @@ enum ZipWriter {
         }
     }
 
-    static func zip(directory root: URL, to destination: URL) throws {
+    static func zip(directory root: URL, to destination: URL, forceZIP64: Bool = false) throws {
         let fileManager = FileManager.default
         try? fileManager.removeItem(at: destination)
         guard fileManager.createFile(atPath: destination.path, contents: nil) else {
@@ -68,10 +69,11 @@ enum ZipWriter {
             offset: 0,
             isDirectory: true,
             time: now.time,
-            date: now.date
+            date: now.date,
+            forceZIP64: false
         )
         let rootWritten = try writeLocal(entry: rootEntry, handle: handle)
-        rootEntry.offset = UInt32(offset)
+        rootEntry.offset = offset
         offset += rootWritten
         central.append(rootEntry)
 
@@ -101,34 +103,50 @@ enum ZipWriter {
                     crc: 0,
                     compressedSize: 0,
                     uncompressedSize: 0,
-                    offset: UInt32(offset),
+                    offset: offset,
                     isDirectory: true,
                     time: stamp.time,
-                    date: stamp.date
+                    date: stamp.date,
+                    forceZIP64: false
                 )
                 let written = try writeLocal(entry: entry, handle: handle)
-                entry.offset = UInt32(offset)
+                entry.offset = offset
                 offset += written
                 central.append(entry)
             } else {
                 let fileHandle = try FileHandle(forReadingFrom: item)
                 defer { try? fileHandle.close() }
                 let fileSize = try fileSize(of: item)
-                guard fileSize <= UInt64(UInt32.max) else { throw ZipError.tooLarge }
+                let needs64 = forceZIP64 || fileSize >= UInt64(UInt32.max)
 
                 var header = Data()
                 header.append(contentsOf: [0x50, 0x4B, 0x03, 0x04])
-                header.appendUInt16(20)
+                header.appendUInt16(needs64 ? 45 : 20)
                 header.appendUInt16(0x0800)
                 header.appendUInt16(0)
                 header.appendUInt16(stamp.time)
                 header.appendUInt16(stamp.date)
-                header.appendUInt32(0)
-                header.appendUInt32(UInt32(fileSize))
-                header.appendUInt32(UInt32(fileSize))
+                header.appendUInt32(0) // CRC 写入后回填
+                if needs64 {
+                    header.appendUInt32(UInt32.max)
+                    header.appendUInt32(UInt32.max)
+                } else {
+                    header.appendUInt32(UInt32(fileSize))
+                    header.appendUInt32(UInt32(fileSize))
+                }
                 header.appendUInt16(UInt16(nameData.count))
-                header.appendUInt16(0)
+                if needs64 {
+                    header.appendUInt16(20) // ZIP64 extra: id(2)+size(2)+uncompressed(8)+compressed(8)
+                } else {
+                    header.appendUInt16(0)
+                }
                 header.append(nameData)
+                if needs64 {
+                    header.appendUInt16(0x0001)
+                    header.appendUInt16(16)
+                    header.appendUInt64(fileSize)
+                    header.appendUInt64(fileSize)
+                }
 
                 let localOffset = offset
                 try handle.write(contentsOf: header)
@@ -140,6 +158,7 @@ enum ZipWriter {
                     try handle.write(contentsOf: chunk)
                     written += UInt64(chunk.count)
                 }
+                guard written == fileSize else { throw ZipError.cannotCreate }
 
                 try handle.seek(toOffset: localOffset + 14)
                 var crcData = Data()
@@ -150,19 +169,16 @@ enum ZipWriter {
                 let entry = CentralEntry(
                     name: nameData,
                     crc: crc,
-                    compressedSize: UInt32(written),
-                    uncompressedSize: UInt32(written),
-                    offset: UInt32(localOffset),
+                    compressedSize: written,
+                    uncompressedSize: written,
+                    offset: localOffset,
                     isDirectory: false,
                     time: stamp.time,
-                    date: stamp.date
+                    date: stamp.date,
+                    forceZIP64: forceZIP64
                 )
                 central.append(entry)
                 offset = localOffset + UInt64(header.count) + written
-            }
-
-            guard offset <= UInt64(UInt32.max), central.count < Int(UInt16.max) else {
-                throw ZipError.tooLarge
             }
         }
 
@@ -172,14 +188,42 @@ enum ZipWriter {
         }
         let centralSize = offset - centralStart
 
+        let needsZIP64End = forceZIP64 || UInt64(central.count) > UInt64(UInt16.max) ||
+            centralSize > UInt64(UInt32.max) || centralStart > UInt64(UInt32.max)
+        if needsZIP64End {
+            let zip64Offset = offset
+            var record = Data()
+            record.append(contentsOf: [0x50, 0x4B, 0x06, 0x06])
+            record.appendUInt64(44) // size of remaining ZIP64 EOCD record
+            record.appendUInt16(45)
+            record.appendUInt16(45)
+            record.appendUInt32(0)
+            record.appendUInt32(0)
+            record.appendUInt64(UInt64(central.count))
+            record.appendUInt64(UInt64(central.count))
+            record.appendUInt64(centralSize)
+            record.appendUInt64(centralStart)
+            try handle.write(contentsOf: record)
+            offset += UInt64(record.count)
+
+            var locator = Data()
+            locator.append(contentsOf: [0x50, 0x4B, 0x06, 0x07])
+            locator.appendUInt32(0)
+            locator.appendUInt64(zip64Offset)
+            locator.appendUInt32(1)
+            try handle.write(contentsOf: locator)
+            offset += UInt64(locator.count)
+        }
+
         var end = Data()
         end.append(contentsOf: [0x50, 0x4B, 0x05, 0x06])
         end.appendUInt16(0)
         end.appendUInt16(0)
-        end.appendUInt16(UInt16(central.count))
-        end.appendUInt16(UInt16(central.count))
-        end.appendUInt32(UInt32(centralSize))
-        end.appendUInt32(UInt32(centralStart))
+        let count16 = needsZIP64End ? UInt16.max : UInt16(central.count)
+        end.appendUInt16(count16)
+        end.appendUInt16(count16)
+        end.appendUInt32(needsZIP64End ? UInt32.max : UInt32(centralSize))
+        end.appendUInt32(needsZIP64End ? UInt32.max : UInt32(centralStart))
         end.appendUInt16(0)
         try handle.write(contentsOf: end)
     }
@@ -198,8 +242,8 @@ enum ZipWriter {
         data.appendUInt16(entry.time)
         data.appendUInt16(entry.date)
         data.appendUInt32(entry.crc)
-        data.appendUInt32(entry.compressedSize)
-        data.appendUInt32(entry.uncompressedSize)
+        data.appendUInt32(0)
+        data.appendUInt32(0)
         data.appendUInt16(UInt16(entry.name.count))
         data.appendUInt16(0)
         data.append(entry.name)
@@ -208,25 +252,41 @@ enum ZipWriter {
     }
 
     private static func writeCentral(entry: CentralEntry, handle: FileHandle) throws -> UInt64 {
+        let needU = entry.forceZIP64 || entry.uncompressedSize >= UInt64(UInt32.max)
+        let needC = entry.forceZIP64 || entry.compressedSize >= UInt64(UInt32.max)
+        let needO = entry.forceZIP64 || entry.offset >= UInt64(UInt32.max)
+        let needsZIP64 = needU || needC || needO
+        var extra = Data()
+        if needsZIP64 {
+            if needU { extra.appendUInt64(entry.uncompressedSize) }
+            if needC { extra.appendUInt64(entry.compressedSize) }
+            if needO { extra.appendUInt64(entry.offset) }
+        }
         var data = Data()
         data.append(contentsOf: [0x50, 0x4B, 0x01, 0x02])
-        data.appendUInt16(20)
-        data.appendUInt16(20)
+        data.appendUInt16(needsZIP64 ? 45 : 20) // version made by
+        data.appendUInt16(needsZIP64 ? 45 : 20) // version needed
         data.appendUInt16(0x0800)
         data.appendUInt16(0)
         data.appendUInt16(entry.time)
         data.appendUInt16(entry.date)
         data.appendUInt32(entry.crc)
-        data.appendUInt32(entry.compressedSize)
-        data.appendUInt32(entry.uncompressedSize)
+        data.appendUInt32(needC ? UInt32.max : UInt32(entry.compressedSize))
+        data.appendUInt32(needU ? UInt32.max : UInt32(entry.uncompressedSize))
         data.appendUInt16(UInt16(entry.name.count))
-        data.appendUInt16(0)
-        data.appendUInt16(0)
-        data.appendUInt16(0)
-        data.appendUInt16(0)
+        let extraLen = needsZIP64 ? 4 + extra.count : 0
+        data.appendUInt16(UInt16(extraLen))
+        data.appendUInt16(0) // comment length
+        data.appendUInt16(0) // disk number start
+        data.appendUInt16(0) // internal attributes
         data.appendUInt32(entry.isDirectory ? 0x10 : 0)
-        data.appendUInt32(entry.offset)
+        data.appendUInt32(needO ? UInt32.max : UInt32(entry.offset))
         data.append(entry.name)
+        if needsZIP64 {
+            data.appendUInt16(0x0001)
+            data.appendUInt16(UInt16(extra.count))
+            data.append(extra)
+        }
         try handle.write(contentsOf: data)
         return UInt64(data.count)
     }
@@ -258,5 +318,11 @@ private extension Data {
         append(UInt8((value >> 8) & 0xFF))
         append(UInt8((value >> 16) & 0xFF))
         append(UInt8((value >> 24) & 0xFF))
+    }
+
+    mutating func appendUInt64(_ value: UInt64) {
+        for index in 0..<8 {
+            append(UInt8((value >> (UInt64(index) * 8)) & 0xFF))
+        }
     }
 }

@@ -39,6 +39,8 @@ struct BrowserView: View {
     @State private var batchMessage: String?
     @State private var showBatchMessage = false
     @State private var showPathJump = false
+    @State private var mergeRequest: MergeRequest?
+    @State private var browserPanel: BrowserPanel?
     #if DEBUG
     @State private var didDebugApply = false
     #endif
@@ -116,6 +118,22 @@ struct BrowserView: View {
                     } label: {
                         Label("简介", systemImage: "info.circle")
                     }
+                    Divider()
+                    Button {
+                        browserPanel = .diskUsage(url)
+                    } label: {
+                        Label("磁盘占用", systemImage: "chart.pie")
+                    }
+                    Button {
+                        browserPanel = .largestFiles(url)
+                    } label: {
+                        Label("最大文件", systemImage: "arrow.up.arrow.down")
+                    }
+                    Button {
+                        browserPanel = .wifiShare(url)
+                    } label: {
+                        Label("无线共享（Wi-Fi）…", systemImage: "wifi")
+                    }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -170,33 +188,70 @@ struct BrowserView: View {
             isPresented: $showDeleteConfirm,
             titleVisibility: .visible
         ) {
-            Button("删除", role: .destructive) {
+            Button("移到最近删除") {
                 guard let entry = deleteTarget else { return }
+                deleteTarget = nil
                 Task {
                     if await model.delete(entry) {
                         await load()
                     }
                 }
             }
-            Button("取消", role: .cancel) {}
+            Button("永久删除", role: .destructive) {
+                guard let entry = deleteTarget else { return }
+                deleteTarget = nil
+                Task {
+                    if await model.delete(entry, permanently: true) {
+                        await load()
+                    }
+                }
+            }
+            Button("取消", role: .cancel) { deleteTarget = nil }
         } message: {
-            Text("删除后无法恢复。")
+            Text("移到最近删除后可在「最近删除」恢复；永久删除无法恢复。")
         }
         .sheet(item: $destinationRequest) { request in
             DestinationPickerView(start: url, actionTitle: request.action.title) { folder in
                 destinationRequest = nil
-                Task {
-                    let result = request.action == .copy
-                        ? await model.copy(request.entries, to: folder)
-                        : await model.move(request.entries, to: folder)
-                    if let summary = result?.summary {
-                        batchMessage = summary
-                        showBatchMessage = true
-                    }
-                    selection = []
-                    selectionMode = false
-                    await load()
+                handleDestination(request, folder: folder)
+            }
+        }
+        .confirmationDialog(
+            "目标位置已有同名文件夹？",
+            isPresented: Binding(
+                get: { mergeRequest != nil },
+                set: { if !$0 { mergeRequest = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let request = mergeRequest {
+                Button("合并并替换") {
+                    let current = request
+                    mergeRequest = nil
+                    Task { await performTransfer(current.action, entries: current.entries, folder: current.destination, merge: true) }
                 }
+                Button("保留两者") {
+                    let current = request
+                    mergeRequest = nil
+                    Task { await performTransfer(current.action, entries: current.entries, folder: current.destination, merge: false) }
+                }
+            }
+            Button("取消", role: .cancel) { mergeRequest = nil }
+        } message: {
+            if let request = mergeRequest {
+                Text("将合并以下同名文件夹：\(request.conflicts.prefix(3).joined(separator: "、"))\(request.conflicts.count > 3 ? " 等" : "")。替换的文件会先备份。")
+            }
+        }
+        .sheet(item: $browserPanel) { panel in
+            switch panel {
+            case .diskUsage(let target):
+                DiskUsageView(folder: target)
+            case .largestFiles(let target):
+                LargestFilesView(folder: target)
+            case .inspector(let entry, let kind):
+                FileInspectorView(entry: entry, initialKind: kind)
+            case .wifiShare(let target):
+                WiFiShareView(folder: target)
             }
         }
         .sheet(isPresented: $showPathJump) {
@@ -213,8 +268,12 @@ struct BrowserView: View {
                 }
             }
         }
-        .alert("删除选中的 \(batchDeleteEntries.count) 项？", isPresented: $showBatchDeleteConfirm) {
-            Button("删除", role: .destructive) {
+        .confirmationDialog(
+            "删除选中的 \(batchDeleteEntries.count) 项？",
+            isPresented: $showBatchDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("移到最近删除") {
                 let entries = batchDeleteEntries
                 Task {
                     let result = await model.delete(entries)
@@ -227,9 +286,22 @@ struct BrowserView: View {
                     await load()
                 }
             }
+            Button("永久删除", role: .destructive) {
+                let entries = batchDeleteEntries
+                Task {
+                    let result = await model.delete(entries, permanently: true)
+                    if let summary = result?.summary {
+                        batchMessage = summary
+                        showBatchMessage = true
+                    }
+                    selection = []
+                    selectionMode = false
+                    await load()
+                }
+            }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("删除后无法恢复。")
+            Text("移到最近删除后可在「最近删除」恢复；永久删除无法恢复。")
         }
         .alert("操作完成", isPresented: $showBatchMessage) {
             Button("好", role: .cancel) {}
@@ -530,6 +602,14 @@ struct BrowserView: View {
             }
         }
 
+        if !entry.isDirectory {
+            Button {
+                browserPanel = .inspector(entry, InspectorKind.detect(entry))
+            } label: {
+                Label("查看内容", systemImage: "doc.text.magnifyingglass")
+            }
+        }
+
         Divider()
 
         Button(role: .destructive) {
@@ -700,8 +780,91 @@ struct BrowserView: View {
                 }
             }
         }
+        if let panel = env["GT_BROWSER_PANEL"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                switch panel {
+                case "diskUsage": browserPanel = .diskUsage(url)
+                case "largestFiles": browserPanel = .largestFiles(url)
+                case "wifi": browserPanel = .wifiShare(url)
+                default:
+                    if panel.hasPrefix("inspector:") {
+                        let name = String(panel.dropFirst("inspector:".count))
+                        if let entry = entries.first(where: { $0.name == name }) {
+                            browserPanel = .inspector(entry, InspectorKind.detect(entry))
+                        }
+                    }
+                }
+            }
+        }
+        if let action = env["GT_BROWSER_DEBUG"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                switch action {
+                case "deleteFirst":
+                    if let target = entries.first(where: { $0.name == "deleteMe.txt" }) ?? entries.first {
+                        Task { _ = await model.delete(target); await load() }
+                    }
+                case "deleteFirstPermanent":
+                    if let target = entries.first(where: { $0.name == "permanentMe.txt" }) ?? entries.first {
+                        Task { _ = await model.delete(target, permanently: true); await load() }
+                    }
+                case "mergeFirstIntoSecond":
+                    if let source = entries.first(where: { $0.name == "moveSource" }),
+                       let target = entries.first(where: { $0.name == "moveTarget" }) {
+                        Task { _ = await model.move(source, to: target.url, mergeFolders: true); await load() }
+                    }
+                case "zipSelfTest":
+                    Task { await model.debugZipSelfTest(); await load() }
+                case "extractZip":
+                    if let zip = entries.first(where: { $0.pathExtension == "zip" }) {
+                        Task { _ = await model.extractZip(zip); await load() }
+                    }
+                case "lockView":
+                    if let target = entries.first(where: { $0.name == "view.txt" }) {
+                        Task { _ = await model.setLocked(target.url, locked: true) }
+                    }
+                case "unlockView":
+                    if let target = entries.first(where: { $0.name == "view.txt" }) {
+                        Task { _ = await model.setLocked(target.url, locked: false) }
+                    }
+                case "showMergePrompt":
+                    if let source = entries.first(where: { $0.name == "moveSource" }),
+                       let target = entries.first(where: { $0.name == "moveTarget" }) {
+                        let conflicts = model.folderCollisions([source], in: target.url)
+                        mergeRequest = MergeRequest(action: .move, entries: [source], destination: target.url, conflicts: conflicts)
+                    }
+                default: break
+                }
+            }
+        }
     }
     #endif
+
+    private func handleDestination(_ request: DestinationRequest, folder: URL) {
+        let conflicts = model.folderCollisions(request.entries, in: folder)
+        if conflicts.isEmpty {
+            Task { await performTransfer(request.action, entries: request.entries, folder: folder, merge: false) }
+            return
+        }
+        let pending = MergeRequest(action: request.action, entries: request.entries,
+                                   destination: folder, conflicts: conflicts)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            mergeRequest = pending
+        }
+    }
+
+    @MainActor
+    private func performTransfer(_ action: FileTransferAction, entries: [FileEntry], folder: URL, merge: Bool) async {
+        let result = action == .copy
+            ? await model.copy(entries, to: folder, mergeFolders: merge)
+            : await model.move(entries, to: folder, mergeFolders: merge)
+        if let summary = result?.summary {
+            batchMessage = summary
+            showBatchMessage = true
+        }
+        selection = []
+        selectionMode = false
+        await load()
+    }
     private func load() async {
         if entries.isEmpty { isLoading = true }
         let list = await model.listEntries(at: url)
@@ -812,4 +975,28 @@ private struct DestinationRequest: Identifiable {
     let id = UUID()
     let action: FileTransferAction
     let entries: [FileEntry]
+}
+
+private struct MergeRequest: Identifiable {
+    let id = UUID()
+    let action: FileTransferAction
+    let entries: [FileEntry]
+    let destination: URL
+    let conflicts: [String]
+}
+
+private enum BrowserPanel: Identifiable {
+    case diskUsage(URL)
+    case largestFiles(URL)
+    case inspector(FileEntry, InspectorKind)
+    case wifiShare(URL)
+
+    var id: String {
+        switch self {
+        case .diskUsage(let url): return "usage-\(url.path)"
+        case .largestFiles(let url): return "largest-\(url.path)"
+        case .inspector(let entry, _): return "inspect-\(entry.id)"
+        case .wifiShare(let url): return "wifi-\(url.path)"
+        }
+    }
 }

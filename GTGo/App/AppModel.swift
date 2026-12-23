@@ -35,6 +35,7 @@ final class AppModel: ObservableObject {
     @Published var info: InfoPayload?
 
     let favorites: FavoritesStore
+    let backups: BackupStore
 
     private(set) var access: FileAccess?
     private var cancellables: Set<AnyCancellable> = []
@@ -45,8 +46,13 @@ final class AppModel: ObservableObject {
 
     init() {
         favorites = FavoritesStore()
+        backups = BackupStore.shared
         accountScope = UserDefaults.standard.string(forKey: Self.accountScopeKey)
         favorites.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        backups.objectWillChange
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
@@ -646,16 +652,90 @@ final class AppModel: ObservableObject {
         }
     }
 
-    // MARK: - Mutations
+    // MARK: - File Tools
 
-    func delete(_ entry: FileEntry) async -> Bool {
-        guard let access, let documentsURL else { return false }
+    func refreshInfo(forURL url: URL) async -> FileInfo? {
+        guard let access else { return nil }
+        let service = FileService(access: access)
+        return try? await perform("正在读取简介…") { service.info(for: url) }
+    }
+
+    func setLocked(_ url: URL, locked: Bool) async -> FileInfo? {
+        guard let access else { return nil }
         let service = FileService(access: access)
         do {
-            try await perform("正在删除…") {
-                try service.delete(entry.url)
+            return try await perform(locked ? "正在锁定…" : "正在解锁…") {
+                try service.setLocked(url, locked: locked)
+                return service.info(for: url)
             }
-            favorites.remove(relativePath: Format.relativePath(entry.url, from: documentsURL))
+        } catch {
+            presentError(error)
+            return nil
+        }
+    }
+
+    func diskUsage(at url: URL) async -> [DiskUsageSlice]? {
+        guard let access else { return nil }
+        let service = FileService(access: access)
+        do {
+            return try await perform("正在统计磁盘占用…") { try service.diskUsage(in: url) }
+        } catch {
+            presentError(error)
+            return nil
+        }
+    }
+
+    func largestFiles(in url: URL, limit: Int = 100) async -> [FileEntry]? {
+        guard let access else { return nil }
+        let service = FileService(access: access)
+        do {
+            return try await perform("正在查找大文件…") { try service.largestFiles(in: url, limit: limit) }
+        } catch {
+            presentError(error)
+            return nil
+        }
+    }
+
+    func readInspectionData(for entry: FileEntry, maxBytes: Int) async -> (data: Data, truncated: Bool)? {
+        guard let access else { return nil }
+        let service = FileService(access: access)
+        do {
+            return try await perform("正在读取文件…") { try service.readData(entry.url, maxBytes: maxBytes) }
+        } catch {
+            presentError(error)
+            return nil
+        }
+    }
+
+    func stageForInspection(_ entry: FileEntry) async -> URL? {
+        guard let access else { return nil }
+        let service = FileService(access: access)
+        do {
+            return try await perform("正在准备查看…") { try service.stageForInspection(entry.url) }
+        } catch {
+            presentError(error)
+            return nil
+        }
+    }
+
+    // MARK: - Mutations
+
+    func delete(_ entry: FileEntry, permanently: Bool = false) async -> Bool {
+        guard let access, let documentsURL else { return false }
+        let service = FileService(access: access)
+        let relative = Format.relativePath(entry.url, from: documentsURL)
+        let store = backups
+        do {
+            try await perform(permanently ? "正在永久删除…" : "正在移到最近删除…") {
+                if permanently {
+                    try service.delete(entry.url)
+                } else {
+                    access.open()
+                    access.grantAccess(to: entry.url.deletingLastPathComponent())
+                    _ = try store.backup(url: entry.url, originalRelativePath: relative, reason: .deleted, name: entry.name, originalPath: entry.url.path)
+                }
+            }
+            favorites.remove(relativePath: relative)
             dataVersion += 1
             return true
         } catch {
@@ -722,12 +802,38 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func copy(_ entry: FileEntry, to directory: URL) async -> Bool {
-        guard let access else { return false }
+    /// 目标目录中与待操作文件夹同名的文件夹名（用于询问合并或保留两者）。
+    func folderCollisions(_ entries: [FileEntry], in directory: URL) -> [String] {
+        guard let access else { return [] }
         let service = FileService(access: access)
+        return service.folderCollisionNames(for: entries.map(\.url), in: directory)
+    }
+
+    private func backupHandlers(access: FileAccess, documentsURL: URL, store: BackupStore)
+        -> (FileService.BackupHandler, FileService.RestoreHandler, FileService.DiscardHandler) {
+        let backup: FileService.BackupHandler = { target in
+            access.open()
+            access.grantAccess(to: target.deletingLastPathComponent())
+            let relative = Format.relativePath(target, from: documentsURL)
+            return try store.backup(url: target, originalRelativePath: relative, reason: .replaced, name: target.lastPathComponent, originalPath: target.path)
+        }
+        let restore: FileService.RestoreHandler = { record, target in
+            try store.restoreExact(record, to: target)
+        }
+        let discard: FileService.DiscardHandler = { ids in
+            try store.discard(ids)
+        }
+        return (backup, restore, discard)
+    }
+
+    func copy(_ entry: FileEntry, to directory: URL, mergeFolders: Bool = false) async -> Bool {
+        guard let access, let documentsURL else { return false }
+        let service = FileService(access: access)
+        let (backup, restore, discard) = backupHandlers(access: access, documentsURL: documentsURL, store: backups)
         do {
             try await perform("正在复制…") {
-                try service.copy(entry.url, to: directory)
+                try service.copy(entry.url, to: directory, mergeFolders: mergeFolders,
+                                 backup: backup, restore: restore, discard: discard)
             }
             dataVersion += 1
             return true
@@ -737,12 +843,14 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func move(_ entry: FileEntry, to directory: URL) async -> Bool {
+    func move(_ entry: FileEntry, to directory: URL, mergeFolders: Bool = false) async -> Bool {
         guard let access, let documentsURL else { return false }
         let service = FileService(access: access)
+        let (backup, restore, discard) = backupHandlers(access: access, documentsURL: documentsURL, store: backups)
         do {
             let destination = try await perform("正在移动…") {
-                try service.move(entry.url, to: directory)
+                try service.move(entry.url, to: directory, mergeFolders: mergeFolders,
+                                 backup: backup, restore: restore, discard: discard)
             }
             favorites.rename(
                 from: Format.relativePath(entry.url, from: documentsURL),
@@ -757,12 +865,14 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func copy(_ entries: [FileEntry], to directory: URL) async -> BatchTransferResult? {
-        guard let access, !entries.isEmpty else { return nil }
+    func copy(_ entries: [FileEntry], to directory: URL, mergeFolders: Bool = false) async -> BatchTransferResult? {
+        guard let access, let documentsURL, !entries.isEmpty else { return nil }
         let service = FileService(access: access)
+        let (backup, restore, discard) = backupHandlers(access: access, documentsURL: documentsURL, store: backups)
         do {
             let result = try await perform("正在复制…") {
-                service.copyItems(entries.map(\.url), to: directory)
+                service.copyItems(entries.map(\.url), to: directory, mergeFolders: mergeFolders,
+                                  backup: backup, restore: restore, discard: discard)
             }
             dataVersion += 1
             return result
@@ -772,12 +882,14 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func move(_ entries: [FileEntry], to directory: URL) async -> BatchTransferResult? {
+    func move(_ entries: [FileEntry], to directory: URL, mergeFolders: Bool = false) async -> BatchTransferResult? {
         guard let access, let documentsURL, !entries.isEmpty else { return nil }
         let service = FileService(access: access)
+        let (backup, restore, discard) = backupHandlers(access: access, documentsURL: documentsURL, store: backups)
         do {
             let result = try await perform("正在移动…") {
-                service.moveItems(entries.map(\.url), to: directory)
+                service.moveItems(entries.map(\.url), to: directory, mergeFolders: mergeFolders,
+                                  backup: backup, restore: restore, discard: discard)
             }
             for (source, destination) in result.destinations {
                 let oldURL = URL(fileURLWithPath: source)
@@ -796,12 +908,34 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func delete(_ entries: [FileEntry]) async -> BatchTransferResult? {
+    func delete(_ entries: [FileEntry], permanently: Bool = false) async -> BatchTransferResult? {
         guard let access, let documentsURL, !entries.isEmpty else { return nil }
         let service = FileService(access: access)
+        let store = backups
         do {
-            let result = try await perform("正在删除…") {
-                service.deleteItems(entries.map(\.url))
+            let result = try await perform(permanently ? "正在永久删除…" : "正在移到最近删除…") {
+                var result = BatchTransferResult()
+                for entry in entries {
+                    guard FileManager.default.fileExists(atPath: entry.url.path) else {
+                        result.skipped.append(entry.name)
+                        continue
+                    }
+                    do {
+                        if permanently {
+                            try service.delete(entry.url)
+                        } else {
+                            access.open()
+                            access.grantAccess(to: entry.url.deletingLastPathComponent())
+                            let relative = Format.relativePath(entry.url, from: documentsURL)
+                            _ = try store.backup(url: entry.url, originalRelativePath: relative, reason: .deleted, name: entry.name, originalPath: entry.url.path)
+                        }
+                        result.succeeded += 1
+                        result.deletedPaths.append(entry.url.path)
+                    } catch {
+                        result.failed.append(entry.name)
+                    }
+                }
+                return result
             }
             for path in result.deletedPaths {
                 favorites.remove(relativePath: Format.relativePath(URL(fileURLWithPath: path), from: documentsURL))
@@ -811,6 +945,56 @@ final class AppModel: ObservableObject {
         } catch {
             presentError(error)
             return nil
+        }
+    }
+
+    // MARK: - Recently Deleted / Backups
+
+    func restoreBackup(_ record: BackupRecord) async -> Bool {
+        guard let documentsURL else { return false }
+        if let originalPath = record.originalPath, !originalPath.isEmpty, let access {
+            access.open()
+            access.grantAccess(to: URL(fileURLWithPath: originalPath).deletingLastPathComponent())
+        } else if let access {
+            access.open()
+            access.grantAccess(to: documentsURL)
+        }
+        let store = backups
+        do {
+            _ = try await perform("正在恢复…") {
+                try store.restore(record, into: documentsURL)
+            }
+            dataVersion += 1
+            return true
+        } catch {
+            presentError(error)
+            return false
+        }
+    }
+
+    func permanentlyDeleteBackup(_ record: BackupRecord) async -> Bool {
+        let store = backups
+        do {
+            try await perform("正在永久删除…") {
+                try store.permanentlyDelete([record.id])
+            }
+            return true
+        } catch {
+            presentError(error)
+            return false
+        }
+    }
+
+    func clearBackups() async -> Bool {
+        let store = backups
+        do {
+            try await perform("正在清空…") {
+                try store.clearAll()
+            }
+            return true
+        } catch {
+            presentError(error)
+            return false
         }
     }
 
@@ -919,4 +1103,31 @@ final class AppModel: ObservableObject {
         return Bundle.main.url(forResource: "DemoContainer", withExtension: nil)
     }
     #endif
+    #if DEBUG
+    /// 调试自测：强制生成 ZIP64 并立即解压校验。
+    func debugZipSelfTest() async {
+        do {
+            try await perform("ZIP64 自测…") {
+                let fm = FileManager.default
+                let tmp = fm.temporaryDirectory.appendingPathComponent("gtgo-zip64-\(UUID().uuidString)", isDirectory: true)
+                let source = tmp.appendingPathComponent("Zip64Sample", isDirectory: true)
+                try fm.createDirectory(at: source, withIntermediateDirectories: true)
+                defer { try? fm.removeItem(at: tmp) }
+                try Data("hello zip64".utf8).write(to: source.appendingPathComponent("hello.txt"))
+                let archive = tmp.appendingPathComponent("test.zip")
+                try ZipWriter.zip(directory: source, to: archive, forceZIP64: true)
+                let data = try Data(contentsOf: archive)
+                let entries = try ZipReader.entries(in: data)
+                let out = tmp.appendingPathComponent("out", isDirectory: true)
+                try fm.createDirectory(at: out, withIntermediateDirectories: true)
+                try ZipReader.extract(data: data, entries: entries, to: out)
+                let restored = try String(contentsOf: out.appendingPathComponent("Zip64Sample/hello.txt"), encoding: .utf8)
+                NSLog("[GT_ZIP64] entries=%d match=%@", entries.count, restored == "hello zip64" ? "YES" : "NO")
+            }
+        } catch {
+            NSLog("[GT_ZIP64] error %@", error.localizedDescription)
+        }
+    }
+    #endif
+
 }

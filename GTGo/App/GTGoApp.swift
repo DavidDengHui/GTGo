@@ -243,6 +243,7 @@ struct RootView: View {
         case .imageGallery: ImageGalleryView()
         case .storage: StorageOverviewView()
         case .accounts: AccountFilesView()
+        case .recentlyDeleted: RecentlyDeletedView()
         }
     }
 
@@ -386,6 +387,7 @@ struct RootView: View {
             case "gallery": router.path = [.imageGallery]
             case "storage": router.path = [.storage]
             case "accounts": router.path = [.accounts]
+            case "recentlyDeleted": router.path = [.recentlyDeleted]
             case "settings": selectedTab = TabFeatureFlags.settingsTabTag
             case "access": router.showAccessSetup = true
             case "info":

@@ -106,6 +106,18 @@ struct HomeView: View {
                     ActionRowLabel(title: "存储空间", symbol: "internaldrive.fill", tint: Theme.brown, showsChevron: true)
                 }
                 .foregroundStyle(.primary)
+
+                Button {
+                    router.path.append(.recentlyDeleted)
+                } label: {
+                    ActionRowLabel(
+                        title: "最近删除",
+                        symbol: "trash",
+                        tint: Theme.red,
+                        showsChevron: true
+                    )
+                }
+                .foregroundStyle(.primary)
             }
 
             favoritesSection

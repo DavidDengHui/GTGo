@@ -16,7 +16,7 @@
       "bundleIdentifier": "com.ddh.GTGo",
       "developerName": "DavidDengHui",
       "subtitle": "最新附件一键分享 · 考勤 · 搜索 · 收藏",
-      "localizedDescription": "广铁通 2.0 的文件与考勤助手：最新聊天/流程附件一键分享、递归搜索、浏览与收藏；原生考勤（日历、签到/外勤、补签/确认/活动/出差、我的申请、消息、修改密码、密码登录），并展示允许打卡地点与排班打卡时间段。快捷指令链接 gtgo://。普通设备一次授权文件夹即可长期使用，TrollStore / 越狱可直达完整容器。iOS 15+（Siri 快捷指令需 iOS 16+，本机配对需 iOS 27+），未签名 IPA 需侧载签名。",
+      "localizedDescription": "广铁通 2.0 的文件与考勤助手：最新附件一键分享、递归搜索、浏览与收藏；5.1 起支持最近删除/覆盖备份、同名文件夹合并、磁盘占用与最大文件、文本/Plist/SQLite/十六进制查看器、ZIP64 与 Wi-Fi 无线共享；原生考勤、快捷指令值 gtgo://。iOS 15+（Siri 快捷指令需 iOS 16+，本机配对需 iOS 27+），未签名 IPA 需侧载签名。",
       "iconURL": "https://raw.githubusercontent.com/DavidDengHui/GTGo/main/icon.png",
       "tintColor": "#1296DB",
       "category": "utilities",
@@ -27,6 +27,15 @@
         "定位仅用于打卡范围校验（使用时授权）"
       ],
       "versions": [
+        {
+          "version": "5.1.0",
+          "buildVersion": "169",
+          "date": "2026-12-23T16:26:30Z",
+          "size": 2625309,
+          "minOSVersion": "15.0",
+          "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v5.1.0/com.ddh.GTGo.ipa",
+          "localizedDescription": "正式版 5.1.0（Build 169）：新增文件工具增强，均已在 iOS 15.5 模拟器验证。\n- 最近删除与覆盖备份：删除前自动移入最近删除，可恢复或彻底删除；覆盖替换的文件也会先备份。\n- 同名文件夹合并：复制/移动遇同名文件夹可选择「合并并替换」或「保留两者」，替换前备份，失败回滚。\n- 磁盘占用：任意文件夹查看占用饼图与排行；最大文件：递归列出最大的 100 个文件。\n- 文件简介增强：新增 SHA-256 与文件锁定/解锁。\n- 只读查看器：文本、Plist、SQLite、十六进制查看与搜索，支持切换打开方式。\n- ZIP64：支持大于 4GB 文件、大归档及超过 65,535 个条目。\n- 无线共享（Wi-Fi）：二维码/密码访问，浏览器下载与上传文件，仅限可信局域网。\n最低系统 iOS 15.0；Siri 快捷指令需 iOS 16+；本机配对需 iOS 27+（旧系统可导入 RPPairing 文件）。"
+        },
         {
           "version": "4.14.0",
           "buildVersion": "164",
@@ -68,6 +77,15 @@
         {
           "track": "stable",
           "releases": [
+            {
+              "version": "5.1.0",
+              "buildVersion": "169",
+              "date": "2026-12-23T16:26:30Z",
+              "size": 2625309,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v5.1.0/com.ddh.GTGo.ipa",
+              "localizedDescription": "正式版 5.1.0（Build 169）：新增文件工具增强，均已在 iOS 15.5 模拟器验证。\n- 最近删除与覆盖备份：删除前自动移入最近删除，可恢复或彻底删除；覆盖替换的文件也会先备份。\n- 同名文件夹合并：复制/移动遇同名文件夹可选择「合并并替换」或「保留两者」，替换前备份，失败回滚。\n- 磁盘占用：任意文件夹查看占用饼图与排行；最大文件：递归列出最大的 100 个文件。\n- 文件简介增强：新增 SHA-256 与文件锁定/解锁。\n- 只读查看器：文本、Plist、SQLite、十六进制查看与搜索，支持切换打开方式。\n- ZIP64：支持大于 4GB 文件、大归档及超过 65,535 个条目。\n- 无线共享（Wi-Fi）：二维码/密码访问，浏览器下载与上传文件，仅限可信局域网。\n最低系统 iOS 15.0；Siri 快捷指令需 iOS 16+；本机配对需 iOS 27+（旧系统可导入 RPPairing 文件）。"
+            },
             {
               "version": "4.14.0",
               "buildVersion": "164",

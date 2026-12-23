@@ -121,6 +121,7 @@ struct SearchView: View {
     @State private var showDeleteConfirm = false
     @State private var batchMessage: String?
     @State private var showBatchMessage = false
+    @State private var mergeRequest: SearchMergeRequest?
 
     private var searchLimitValue: Int? {
         searchLimitRaw == 0 ? nil : searchLimitRaw
@@ -239,44 +240,57 @@ struct SearchView: View {
             let entries = transferEntries
             DestinationPickerView(start: transferStart, actionTitle: action.title) { folder in
                 transferAction = nil
-                Task {
-                    let result: BatchTransferResult?
-                    if action == .copy {
-                        result = await model.copy(entries, to: folder)
-                    } else {
-                        result = await model.move(entries, to: folder)
-                    }
-                    if let summary = result?.summary {
-                        batchMessage = summary
-                        showBatchMessage = true
-                    }
-                    clearSelection()
-                    allHits = nil
-                    if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || browseAll {
-                        await performSearch(query.trimmingCharacters(in: .whitespacesAndNewlines))
-                    }
+                let conflicts = model.folderCollisions(entries, in: folder)
+                if conflicts.isEmpty {
+                    Task { await performTransfer(action, entries: entries, folder: folder, merge: false) }
+                } else {
+                    let pending = SearchMergeRequest(action: action, entries: entries, destination: folder, conflicts: conflicts)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { mergeRequest = pending }
                 }
             }
         }
-        .alert("删除选中的 \(deleteEntries.count) 项？", isPresented: $showDeleteConfirm) {
-            Button("删除", role: .destructive) {
-                let entries = deleteEntries
-                Task {
-                    let result = await model.delete(entries)
-                    if let summary = result?.summary {
-                        batchMessage = summary
-                        showBatchMessage = true
-                    }
-                    clearSelection()
-                    allHits = nil
-                    if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || browseAll {
-                        await performSearch(query.trimmingCharacters(in: .whitespacesAndNewlines))
-                    }
+        .confirmationDialog(
+            "目标位置已有同名文件夹？",
+            isPresented: Binding(
+                get: { mergeRequest != nil },
+                set: { if !$0 { mergeRequest = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let request = mergeRequest {
+                Button("合并并替换") {
+                    let current = request
+                    mergeRequest = nil
+                    Task { await performTransfer(current.action, entries: current.entries, folder: current.destination, merge: true) }
                 }
+                Button("保留两者") {
+                    let current = request
+                    mergeRequest = nil
+                    Task { await performTransfer(current.action, entries: current.entries, folder: current.destination, merge: false) }
+                }
+            }
+            Button("取消", role: .cancel) { mergeRequest = nil }
+        } message: {
+            if let request = mergeRequest {
+                Text("将合并以下同名文件夹：\(request.conflicts.prefix(3).joined(separator: "、"))\(request.conflicts.count > 3 ? " 等" : "")。替换的文件会先备份。")
+            }
+        }
+        .confirmationDialog(
+            "删除选中的 \(deleteEntries.count) 项？",
+            isPresented: $showDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("移到最近删除") {
+                let entries = deleteEntries
+                Task { await performDelete(entries, permanently: false) }
+            }
+            Button("永久删除", role: .destructive) {
+                let entries = deleteEntries
+                Task { await performDelete(entries, permanently: true) }
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("删除后无法恢复。")
+            Text("移到最近删除后可在「最近删除」恢复；永久删除无法恢复。")
         }
         .alert("操作完成", isPresented: $showBatchMessage) {
             Button("好", role: .cancel) {}
@@ -519,6 +533,39 @@ struct SearchView: View {
         }
     }
 
+
+    @MainActor
+    private func performTransfer(_ action: FileTransferAction, entries: [FileEntry], folder: URL, merge: Bool) async {
+        let result: BatchTransferResult?
+        if action == .copy {
+            result = await model.copy(entries, to: folder, mergeFolders: merge)
+        } else {
+            result = await model.move(entries, to: folder, mergeFolders: merge)
+        }
+        if let summary = result?.summary {
+            batchMessage = summary
+            showBatchMessage = true
+        }
+        clearSelection()
+        allHits = nil
+        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || browseAll {
+            await performSearch(query.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+    }
+
+    @MainActor
+    private func performDelete(_ entries: [FileEntry], permanently: Bool) async {
+        let result = await model.delete(entries, permanently: permanently)
+        if let summary = result?.summary {
+            batchMessage = summary
+            showBatchMessage = true
+        }
+        clearSelection()
+        allHits = nil
+        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || browseAll {
+            await performSearch(query.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+    }
     private func performSearch(_ keyword: String) async {
         isSearching = true
         if browseAll {
@@ -540,4 +587,12 @@ struct SearchView: View {
         isSearching = false
         hasSearched = true
     }
+private struct SearchMergeRequest: Identifiable {
+    let id = UUID()
+    let action: FileTransferAction
+    let entries: [FileEntry]
+    let destination: URL
+    let conflicts: [String]
+}
+
 }

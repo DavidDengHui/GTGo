@@ -1,8 +1,13 @@
 import Foundation
 import Darwin
+import CryptoKit
 import UniformTypeIdentifiers
 
 struct FileService: Sendable {
+    typealias BackupHandler = (URL) throws -> BackupRecord
+    typealias RestoreHandler = (BackupRecord, URL) throws -> Void
+    typealias DiscardHandler = (Set<UUID>) throws -> Void
+
     let access: FileAccess
 
     private var fileManager: FileManager { FileManager.default }
@@ -836,6 +841,8 @@ struct FileService: Sendable {
             inodeText = "—"
         }
 
+        let hash = isDirectory ? nil : sha256(of: url)
+        let locked = isLocked(url)
         return FileInfo(
             name: url.lastPathComponent,
             path: url.path,
@@ -847,7 +854,9 @@ struct FileService: Sendable {
             owner: owner,
             permissions: permissions,
             inode: inodeText,
-            itemCount: itemCount
+            itemCount: itemCount,
+            sha256: hash,
+            isLocked: locked
         )
     }
 
@@ -879,7 +888,9 @@ struct FileService: Sendable {
         }
     }
 
-    func copyItems(_ urls: [URL], to directory: URL) -> BatchTransferResult {
+    func copyItems(_ urls: [URL], to directory: URL, mergeFolders: Bool = false,
+                   backup: BackupHandler? = nil, restore: RestoreHandler? = nil,
+                   discard: DiscardHandler? = nil) -> BatchTransferResult {
         access.open()
         defer { access.close() }
         var result = BatchTransferResult()
@@ -889,7 +900,7 @@ struct FileService: Sendable {
                 continue
             }
             do {
-                _ = try copy(url, to: directory)
+                _ = try copy(url, to: directory, mergeFolders: mergeFolders, backup: backup, restore: restore, discard: discard)
                 result.succeeded += 1
             } catch {
                 result.failed.append(url.lastPathComponent)
@@ -898,7 +909,9 @@ struct FileService: Sendable {
         return result
     }
 
-    func moveItems(_ urls: [URL], to directory: URL) -> BatchTransferResult {
+    func moveItems(_ urls: [URL], to directory: URL, mergeFolders: Bool = false,
+                   backup: BackupHandler? = nil, restore: RestoreHandler? = nil,
+                   discard: DiscardHandler? = nil) -> BatchTransferResult {
         access.open()
         defer { access.close() }
         var result = BatchTransferResult()
@@ -908,7 +921,7 @@ struct FileService: Sendable {
                 continue
             }
             do {
-                let destination = try move(url, to: directory)
+                let destination = try move(url, to: directory, mergeFolders: mergeFolders, backup: backup, restore: restore, discard: discard)
                 result.succeeded += 1
                 result.destinations[url.path] = destination.path
             } catch {
@@ -916,6 +929,19 @@ struct FileService: Sendable {
             }
         }
         return result
+    }
+
+    /// 目标文件夹中与待复制/移动文件夹同名的文件夹名称。
+    func folderCollisionNames(for urls: [URL], in directory: URL) -> [String] {
+        access.open()
+        defer { access.close() }
+        return urls.compactMap { url in
+            let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
+            guard isDirectory else { return nil }
+            let target = directory.appendingPathComponent(url.lastPathComponent)
+            let targetIsDirectory = (try? target.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
+            return targetIsDirectory ? url.lastPathComponent : nil
+        }
     }
 
     func deleteItems(_ urls: [URL]) -> BatchTransferResult {
@@ -982,13 +1008,22 @@ struct FileService: Sendable {
         }
     }
 
-    /// Copy（保留原名，冲突自动改名）到一个文件夹。
+    /// Copy（保留原名，冲突自动改名）到一个文件夹。mergeFolders 为真时同名文件夹合并。
     @discardableResult
-    func copy(_ url: URL, to directory: URL) throws -> URL {
+    func copy(_ url: URL, to directory: URL, mergeFolders: Bool = false,
+              backup: BackupHandler? = nil, restore: RestoreHandler? = nil,
+              discard: DiscardHandler? = nil) throws -> URL {
         access.open()
         defer { access.close() }
         let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
         try ensureDestination(url, inside: directory, isFolder: isDirectory)
+        let sameName = directory.appendingPathComponent(url.lastPathComponent)
+        let sameNameIsDirectory = (try? sameName.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
+        if mergeFolders, isDirectory, sameNameIsDirectory {
+            try mergeDirectory(source: url, destination: sameName, moveSource: false,
+                               backup: backup, restore: restore, discard: discard)
+            return sameName
+        }
         let name = uniqueName(url.lastPathComponent, in: directory)
         let destination = directory.appendingPathComponent(name)
         try withGrantRetry(for: directory) {
@@ -997,14 +1032,22 @@ struct FileService: Sendable {
         return destination
     }
 
-    /// Move 到一个文件夹（把整个文件夹/文件移动过去）。
+    /// Move 到一个文件夹（把整个文件夹/文件移动过去）。mergeFolders 为真时同名文件夹合并。
     @discardableResult
-    func move(_ url: URL, to directory: URL) throws -> URL {
+    func move(_ url: URL, to directory: URL, mergeFolders: Bool = false,
+              backup: BackupHandler? = nil, restore: RestoreHandler? = nil,
+              discard: DiscardHandler? = nil) throws -> URL {
         access.open()
         defer { access.close() }
         let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
         try ensureDestination(url, inside: directory, isFolder: isDirectory)
         var destination = directory.appendingPathComponent(url.lastPathComponent)
+        let destinationIsDirectory = (try? destination.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
+        if mergeFolders, isDirectory, destinationIsDirectory {
+            try mergeDirectory(source: url, destination: destination, moveSource: true,
+                               backup: backup, restore: restore, discard: discard)
+            return destination
+        }
         if fileManager.fileExists(atPath: destination.path) {
             destination = directory.appendingPathComponent(uniqueName(url.lastPathComponent, in: directory))
         }
@@ -1012,6 +1055,71 @@ struct FileService: Sendable {
             try fileManager.moveItem(at: url, to: destination)
         }
         return destination
+    }
+
+    private func mergeDirectory(source: URL, destination: URL, moveSource: Bool,
+                                backup: BackupHandler?, restore: RestoreHandler?,
+                                discard: DiscardHandler?) throws {
+        access.open()
+        access.grantAccess(to: source)
+        access.grantAccess(to: destination)
+        var created: [URL] = []
+        var moved: [(source: URL, destination: URL)] = []
+        var replaced: [(record: BackupRecord, target: URL)] = []
+        do {
+            let children = try fileManager.contentsOfDirectory(
+                at: source,
+                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+                options: []
+            )
+            for child in children {
+                let target = destination.appendingPathComponent(child.lastPathComponent)
+                let childIsDirectory = (try? child.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
+                let targetExists = fileManager.fileExists(atPath: target.path)
+                let targetIsDirectory = (try? target.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
+                if childIsDirectory, targetExists, targetIsDirectory {
+                    try mergeDirectory(source: child, destination: target, moveSource: moveSource,
+                                       backup: backup, restore: restore, discard: discard)
+                    continue
+                }
+                if targetExists {
+                    guard let backup else { throw CocoaError(.fileWriteUnknown) }
+                    let record = try backup(target)
+                    replaced.append((record, target))
+                }
+                if moveSource {
+                    try fileManager.moveItem(at: child, to: target)
+                    moved.append((child, target))
+                } else {
+                    try fileManager.copyItem(at: child, to: target)
+                    created.append(target)
+                }
+            }
+            if moveSource {
+                try fileManager.removeItem(at: source)
+            }
+        } catch {
+            // 回滚：移除新增项、把移动项搬回源目录、把覆盖备份放回目标位置。
+            for target in created.reversed() {
+                try? fileManager.removeItem(at: target)
+            }
+            for pair in moved.reversed() {
+                if fileManager.fileExists(atPath: pair.destination.path) {
+                    try? fileManager.createDirectory(at: pair.source.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try? fileManager.moveItem(at: pair.destination, to: pair.source)
+                }
+            }
+            var restoredIDs = Set<UUID>()
+            for item in replaced.reversed() {
+                if let restore {
+                    try? restore(item.record, item.target)
+                    restoredIDs.insert(item.record.id)
+                }
+            }
+            let remaining = Set(replaced.map(\.record.id)).subtracting(restoredIDs)
+            try? discard?(remaining)
+            throw error
+        }
     }
 
     /// 解压 ZIP 到其所在目录下的同名文件夹（自动去重），返回解压出的文件夹。
@@ -1044,6 +1152,126 @@ struct FileService: Sendable {
         }
         try withGrantRetry(for: url.deletingLastPathComponent()) {
             try fileManager.moveItem(at: url, to: destination)
+        }
+        return destination
+    }
+
+    // MARK: - Disk usage / Largest files / Hash / Lock
+
+    private func recursiveBytes(of url: URL, isDirectory: Bool) -> Int64 {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .fileSizeKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
+        if !isDirectory {
+            return (try? url.resourceValues(forKeys: keys))?.gtAllocatedBytes ?? 0
+        }
+        var total: Int64 = 0
+        guard let enumerator = fileManager.enumerator(at: url, includingPropertiesForKeys: Array(keys), options: [], errorHandler: { _, _ in true }) else { return 0 }
+        for case let item as URL in enumerator {
+            guard let values = try? item.resourceValues(forKeys: keys), values.isDirectory != true else { continue }
+            total += values.gtAllocatedBytes ?? 0
+        }
+        return total
+    }
+
+    func diskUsage(in directory: URL) throws -> [DiskUsageSlice] {
+        access.open()
+        defer { access.close() }
+        access.grantAccess(to: directory)
+        let urls = try fileManager.contentsOfDirectory(at: directory,
+                                                       includingPropertiesForKeys: Array(FileEntry.resourceKeys),
+                                                       options: [])
+        var slices: [DiskUsageSlice] = []
+        slices.reserveCapacity(urls.count)
+        for url in urls {
+            let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
+            let bytes = recursiveBytes(of: url, isDirectory: isDirectory)
+            slices.append(DiskUsageSlice(name: url.lastPathComponent, url: url, bytes: bytes, isDirectory: isDirectory))
+        }
+        return slices.sorted { $0.bytes > $1.bytes }
+    }
+
+    func largestFiles(in root: URL, limit: Int = 100) throws -> [FileEntry] {
+        access.open()
+        defer { access.close() }
+        access.grantAccess(to: root)
+        guard let enumerator = fileManager.enumerator(at: root,
+                                                      includingPropertiesForKeys: Array(FileEntry.resourceKeys),
+                                                      options: [.skipsPackageDescendants],
+                                                      errorHandler: { _, _ in true }) else { return [] }
+        var files: [FileEntry] = []
+        var scanned = 0
+        for case let item as URL in enumerator {
+            scanned += 1
+            if scanned > 50000 { break }
+            guard let values = try? item.resourceValues(forKeys: FileEntry.resourceKeys),
+                  values.isDirectory != true else { continue }
+            if let entry = try? FileEntry(url: item) { files.append(entry) }
+        }
+        files.sort { ($0.size ?? 0) > ($1.size ?? 0) }
+        return Array(files.prefix(max(1, limit)))
+    }
+
+    func sha256(of url: URL) -> String? {
+        access.open()
+        defer { access.close() }
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while true {
+            let chunk = (try? handle.read(upToCount: 1 << 20)) ?? Data()
+            if chunk.isEmpty { break }
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    func isLocked(_ url: URL) -> Bool {
+        access.open()
+        defer { access.close() }
+        var st = stat()
+        guard stat(url.path, &st) == 0 else { return false }
+        return (st.st_flags & UInt32(UF_IMMUTABLE)) != 0
+    }
+
+    func setLocked(_ url: URL, locked: Bool) throws {
+        access.open()
+        defer { access.close() }
+        access.grantAccess(to: url.deletingLastPathComponent())
+        var st = stat()
+        guard stat(url.path, &st) == 0 else { throw CocoaError(.fileNoSuchFile) }
+        var flags = st.st_flags
+        if locked {
+            flags |= UInt32(UF_IMMUTABLE)
+        } else {
+            flags &= ~UInt32(UF_IMMUTABLE)
+        }
+        if chflags(url.path, flags) != 0 {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+    }
+
+    func readData(_ url: URL, maxBytes: Int = 2 * 1024 * 1024) throws -> (data: Data, truncated: Bool) {
+        access.open()
+        defer { access.close() }
+        access.grantAccess(to: url.deletingLastPathComponent())
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let raw = try handle.read(upToCount: maxBytes + 1) ?? Data()
+        let truncated = raw.count > maxBytes
+        return (truncated ? Data(raw.prefix(maxBytes)) : raw, truncated)
+    }
+
+    func stageForInspection(_ url: URL) throws -> URL {
+        access.open()
+        defer { access.close() }
+        access.grantAccess(to: url.deletingLastPathComponent())
+        let dir = try makeStagingDirectory(prefix: "Inspect")
+        let destination = dir.appendingPathComponent(uniqueName(url.lastPathComponent, in: dir))
+        try fileManager.copyItem(at: url, to: destination)
+        for suffix in ["-wal", "-shm"] {
+            let side = URL(fileURLWithPath: url.path + suffix)
+            if fileManager.fileExists(atPath: side.path) {
+                try? fileManager.copyItem(at: side, to: URL(fileURLWithPath: destination.path + suffix))
+            }
         }
         return destination
     }
