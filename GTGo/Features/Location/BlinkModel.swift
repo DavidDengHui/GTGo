@@ -376,14 +376,9 @@ final class BlinkModel: ObservableObject {
     }
 
     private var loopbackUnavailableMessage: String {
-        switch loopbackMode {
-        case .local:
-            return LocalLoopback.hasUsableInterface
-                ? "本地回环不可用，请重试。"
-                : "本地回环需要连接 Wi-Fi 或开启个人热点。"
-        case .thirdParty:
-            return "三方回环未连接，请先连接第三方回环 VPN 后重试。"
-        }
+        LocalLoopback.hasUsableInterface
+            ? "本地回环不可用，请重试。"
+            : "本地回环需要连接 Wi-Fi 或开启个人热点。"
     }
 
     private func prepareLoopbackAndWait() async -> Bool {
@@ -586,7 +581,7 @@ final class BlinkModel: ObservableObject {
 
     private func disconnectLoopbackSession() {
         Task {
-            // 只释放本 App 的 DVT 会话；三方回环 VPN 与本地回环接口由用户/系统管理。
+            // 只释放本 App 的 DVT 会话；本地回环接口由系统管理。
             await LocationEngine.disconnect()
             tunnelState = .unknown
             lastProbeDetail = ""
@@ -657,7 +652,7 @@ final class BlinkModel: ObservableObject {
         }
         do {
             try ensurePairing()
-            cellularFlow = loopbackMode == .thirdParty && !NetworkStatus.onWiFi
+            cellularFlow = false
             if cellularFlow {
                 guard await prepareCellularLink() else { return false }
                 activityText = "正在传送位置…"
@@ -742,7 +737,7 @@ final class BlinkModel: ObservableObject {
         }
         do {
             try ensurePairing()
-            cellularFlow = loopbackMode == .thirdParty && !NetworkStatus.onWiFi
+            cellularFlow = false
             let start = route.points[0]
             if cellularFlow {
                 guard await prepareCellularLink() else { return }
@@ -824,7 +819,7 @@ final class BlinkModel: ObservableObject {
                             self.cancelNavigation()
                             await self.failSession()
                             if cellular { await self.recoverCellularState() }
-                            self.errorMessage = "路线中断，请检查\(loopbackMode.title)后重试。"
+                            self.errorMessage = "路线中断，请检查本地回环后重试。"
                             if cellular {
                                 self.errorMessage = "已恢复数据与回环连接。"
                             }
@@ -921,7 +916,7 @@ final class BlinkModel: ObservableObject {
                             let cellular = self.cellularFlow
                             await self.failSession()
                             if cellular { await self.recoverCellularState() }
-                            self.errorMessage = "定位中断，请检查三方回环后重传。"
+                            self.errorMessage = "定位中断，请检查 Wi-Fi 或热点后重传。"
                             if cellular {
                                 self.errorMessage = "已恢复数据与回环连接。"
                             }
@@ -970,7 +965,7 @@ final class BlinkModel: ObservableObject {
                     if failures >= 3 {
                         self.lastDiagnostic = await LocationEngine.lastFailureDetails()
                         await self.failSession()
-                        self.errorMessage = "定位中断，请检查\(loopbackMode.title)后重传。"
+                        self.errorMessage = "定位中断，请检查本地回环后重传。"
                         return
                     }
                 }

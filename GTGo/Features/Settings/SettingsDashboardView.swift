@@ -129,6 +129,8 @@ struct SettingsDashboardView: View {
             case .location:
                 BlinkSettingsView(model: blinkModel, pairing: blinkModel.pairing, embedded: true)
                     .navigationTitle("位置设置")
+            case .sideload:
+                SideloadSettingsView()
             }
         }
         .sheet(isPresented: $showPermissionSheet) {

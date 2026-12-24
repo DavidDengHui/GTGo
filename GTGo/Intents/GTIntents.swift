@@ -141,6 +141,20 @@ struct StartLocationSimulationIntent: AppIntent {
 }
 
 @available(iOS 16.0, *)
+struct RenewSideloadedAppsIntent: AppIntent {
+    static var title: LocalizedStringResource = "一键续签"
+    static var description = IntentDescription("打开侧载并续签 IPA 书库中的应用。")
+    static var openAppWhenRun: Bool = true
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        await AppRouter.shared.enqueue(.renewSideload(bundleID: nil))
+        return .result()
+    }
+}
+
+@available(iOS 16.0, *)
 struct GTGoShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -223,6 +237,15 @@ struct GTGoShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "位置模拟",
             systemImageName: "location.fill"
+        )
+        AppShortcut(
+            intent: RenewSideloadedAppsIntent(),
+            phrases: [
+                "用\(.applicationName)续签应用",
+                "让\(.applicationName)一键续签",
+            ],
+            shortTitle: "一键续签",
+            systemImageName: "arrow.triangle.2.circlepath"
         )
     }
 }

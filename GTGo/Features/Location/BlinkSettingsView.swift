@@ -8,7 +8,6 @@ struct BlinkSettingsView: View {
     @State private var importing = false
     @State private var confirmForget = false
     @State private var importError: String?
-    @AppStorage(CellularDataSwitch.modeKey) private var cellularMode = "manual"
 
     /// When embedded in a parent NavigationStack, suppress the local NavigationStack and toolbar.
     var embedded = false
@@ -16,14 +15,8 @@ struct BlinkSettingsView: View {
     var body: some View {
         let content = List {
                 Section {
-                    Picker("回环方式", selection: $model.loopbackMode) {
-                        ForEach(LoopbackMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .disabled(model.isSimulating || model.isBusy || model.isPreparingLoopback || model.pairing.isBusy)
-                    if model.loopbackMode == .local && !LocalLoopback.hasUsableInterface {
+                    CompatLabeledContent("回环方式", value: "本地回环")
+                    if !LocalLoopback.hasUsableInterface {
                         Label("未检测到 Wi-Fi 或个人热点", systemImage: "wifi.slash")
                             .font(.caption)
                             .foregroundStyle(BlinkTheme.danger)
@@ -31,7 +24,7 @@ struct BlinkSettingsView: View {
                 } header: {
                     Text("回环方式")
                 } footer: {
-                    Text(model.loopbackMode.footer)
+                    Text("Wi-Fi 或热点本地回环，不占用系统 VPN。")
                 }
 
                 Section {
@@ -45,65 +38,11 @@ struct BlinkSettingsView: View {
                         }
                     }
                     tunnelRow
-                    if model.loopbackMode == .thirdParty && NetworkStatus.isCellularOnlyWithData && model.tunnelState != .online {
-                        Label("请先关闭蜂窝数据（保持 VPN）后重试。",
-                              systemImage: "antenna.radiowaves.left.and.right.slash")
-                            .font(.caption)
-                            .foregroundStyle(BlinkTheme.danger)
-                    }
                     backgroundRow
                 } header: {
                     Text("连接状态")
                 } footer: {
-                    Text(model.loopbackMode == .local
-                         ? "本地回环不占用系统 VPN。"
-                         : "三方回环由外部 VPN 提供，本 App 不自动开关。")
-                }
-
-                Section {
-                    Picker("开关方式", selection: $cellularMode) {
-                        Text("自动运行").tag("auto")
-                        Text("手动操作").tag("manual")
-                    }
-                    .pickerStyle(.menu)
-                    if cellularMode == "auto" {
-                        Button {
-                            Task { _ = await CellularDataSwitch.install(turnOn: false) }
-                        } label: {
-                            Label("添加关数据快捷指令", systemImage: "antenna.radiowaves.left.and.right.slash")
-                        }
-                        Button {
-                            Task { _ = await CellularDataSwitch.install(turnOn: true) }
-                        } label: {
-                            Label("添加开数据快捷指令", systemImage: "antenna.radiowaves.left.and.right")
-                        }
-                    }
-                    if cellularMode == "auto" {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text("定位轮询间隔")
-                                Spacer()
-                                Text("\(Int(model.cellularCycleSeconds)) 秒")
-                                    .foregroundStyle(.secondary)
-                                    .monospacedDigit()
-                            }
-                            Slider(value: $model.cellularCycleSeconds, in: 10...120, step: 5)
-                        }
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text("线路发送间隔")
-                                Spacer()
-                                Text("\(Int(model.routeTransmitSeconds)) 秒")
-                                    .foregroundStyle(.secondary)
-                                    .monospacedDigit()
-                            }
-                            Slider(value: $model.routeTransmitSeconds, in: 5...60, step: 5)
-                        }
-                    }
-                } header: {
-                    Text("蜂窝数据模拟")
-                } footer: {
-                    Text("自动模式用快捷指令开关数据。")
+                    Text("本地回环不占用系统 VPN。")
                 }
 
                 Section {
@@ -118,13 +57,11 @@ struct BlinkSettingsView: View {
 
                 Section {
                     VStack(alignment: .leading, spacing: 9) {
-                        step(1, model.loopbackMode == .local
-                             ? "连接 Wi-Fi 或开启个人热点。"
-                             : "先连接第三方回环 VPN。")
+                        step(1, "连接 Wi-Fi 或开启个人热点。")
                         step(2, "完成配对或导入文件。")
                         step(3, "地图选点后传送到此处。")
                         step(4, "DDI 提示用 StikDebug/Xcode。")
-                        step(5, "恢复后断开回环连接。")
+                        step(5, "恢复后无需关闭 Wi-Fi。")
                     }
                     .padding(.vertical, 2)
                 } header: {

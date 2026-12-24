@@ -6,14 +6,9 @@ enum NetworkStatus {
     static let localHost = "127.0.0.1"
     static let tunnelPort: UInt16 = 49152
 
-    /// 三方回环使用外部 VPN 提供的 10.7.0.1；本地回环直连 127.0.0.1，
-    /// 由 idevice 的本机回环传输层在 iOS 侧完成 Interface 绑定与来源伪装。
-    static var candidateHosts: [String] {
-        switch LoopbackMode.current {
-        case .local: return [localHost]
-        case .thirdParty: return [tunnelIP]
-        }
-    }
+    /// 6.x 固定本地回环：直连 127.0.0.1，由 idevice 的本机回环传输层在
+    /// iOS 侧完成 Interface 绑定与来源伪装，不依赖第三方 VPN。
+    static var candidateHosts: [String] { [localHost] }
 
     // The default path (NWPathMonitor()) is NOT the right source: once a
     // third-party loopback VPN is up it may become the default or go stale, so
@@ -95,16 +90,7 @@ enum NetworkStatus {
     }
 
     static func probe(timeout: TimeInterval = 3) async -> ProbeResult {
-        switch LoopbackMode.current {
-        case .local:
-            return await probeLocal(timeout: timeout)
-        case .thirdParty:
-            let host = tunnelIP
-            let result = await probe(host: host, timeout: max(0.8, timeout))
-            return ProbeResult(reachable: result.reachable,
-                               detail: "\(result.detail) via \(host)",
-                               host: result.reachable ? host : nil)
-        }
+        await probeLocal(timeout: timeout)
     }
 
     private static func probeLocal(timeout: TimeInterval) async -> ProbeResult {

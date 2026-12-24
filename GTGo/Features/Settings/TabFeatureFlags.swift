@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum AppTab: String, CaseIterable, Identifiable {
-    case files, attendance, location
+    case files, attendance, location, sideload
 
     var id: String { rawValue }
 
@@ -11,6 +11,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .files: return "文件"
         case .attendance: return "人资"
         case .location: return "位置"
+        case .sideload: return "侧载"
         }
     }
     var symbol: String {
@@ -18,6 +19,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .files: return "folder"
         case .attendance: return "calendar"
         case .location: return "location"
+        case .sideload: return "shippingbox"
         }
     }
     var tag: Int {
@@ -25,6 +27,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .files: return 0
         case .attendance: return 1
         case .location: return 2
+        case .sideload: return 3
         }
     }
 
@@ -32,7 +35,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         UserDefaults.standard.object(forKey: storageKey) as? Bool ?? defaultEnabled
     }
 
-    /// 新装默认值：文件/位置启用，人资默认不启用。
+    /// 新装默认值：文件/位置/侧载启用，人资默认不启用。
     var defaultEnabled: Bool { self != .attendance }
 
     func setEnabled(_ value: Bool) {
@@ -44,8 +47,8 @@ enum TabFeatureFlags {
     static let settingsTabTag = 4
     private static let orderKey = "gt.tabOrder"
 
-    /// 新装默认顺序：文件、位置、人资（设置固定末尾）。
-    static let defaultOrder: [AppTab] = [.files, .location, .attendance]
+    /// 新装默认顺序：文件、位置、侧载、人资（设置固定末尾）。
+    static let defaultOrder: [AppTab] = [.files, .location, .sideload, .attendance]
 
     /// User-defined tab order (drag in settings). Unknown values dropped, new tabs appended.
     static var orderedTabs: [AppTab] {

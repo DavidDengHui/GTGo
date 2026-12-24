@@ -102,11 +102,12 @@ its invocation and lifetime rules are documented in the generated declaration.
 
 Rebuilt on 2026-12-24 with the same pinned source, Cargo.lock, Rust 1.93.1,
 Xcode 27.3 and iPhoneOS 27.3 SDK to add the VPN-free local-loopback transport
-for loopback targets. Recorded artifacts:
+for loopback targets and the AFC/installation_proxy/misagent services needed
+by the 6.0 sideload feature. Recorded artifacts:
 
 ```text
 e6339b592bc76d5c5f26f771839fba70d29668387483ba9ca719bc585ba18849  aurora-ios.patch
-3201490dc8dae42a637cc41d1c81c92fb0ad3f79239ce3dfec4faec29fc683ca  libidevice_ffi.a
+962ffc28def57716b9b0072384c0ca36c4331ba725f9d5395b25c1c31a2e7768  libidevice_ffi.a
 6c42d428dd8a820d5ab073d472c41d1d10aa4cb62fcd609848bdff6b72e5506d  idevice.h
 ```
 

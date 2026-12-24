@@ -415,26 +415,18 @@ struct MapScreen: View {
         .blinkGlassPanel(cornerRadius: 18, tint: (cellularRouteBlocked ? BlinkTheme.danger : BlinkTheme.warning).opacity(0.16))
     }
 
-    private var cellularRouteBlocked: Bool {
-        model.pairing.hasPairing
-            && model.loopbackMode == .thirdParty
-            && NetworkStatus.isCellularOnlyWithData
-    }
+    private var cellularRouteBlocked: Bool { false }
 
     private var bannerTitle: String {
         if let activity = model.activityText { return activity }
         if model.isPreparingLoopback { return "正在检测回环…" }
         guard model.pairing.hasPairing else { return "尚未完成设备配对" }
-        if cellularRouteBlocked { return "蜂窝数据挡住三方回环路" }
-        return model.loopbackMode == .local ? "本地回环不可用" : "三方回环未连接"
+        return "本地回环不可用"
     }
 
     private var bannerSubtitle: String {
         guard model.pairing.hasPairing else { return "点按配对或导入文件" }
-        if cellularRouteBlocked {
-            return "关闭蜂窝数据后重试"
-        }
-        if model.loopbackMode == .local && !LocalLoopback.hasUsableInterface {
+        if !LocalLoopback.hasUsableInterface {
             return "需连接 Wi-Fi 或开启个人热点"
         }
         return "点按检测回环"

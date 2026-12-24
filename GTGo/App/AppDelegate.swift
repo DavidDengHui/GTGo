@@ -33,6 +33,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             QuickLaunch.shared.begin()
         }
         CrashReporter.install()
+        SideloadNotificationCenter.shared.configure()
+        SideloadRenewScheduler.register()
         ShortcutMenuStore.apply()
         if let item = launchOptions?[.shortcutItem] as? UIApplicationShortcutItem {
             Self.handle(item)

@@ -28,6 +28,11 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.ddh.GTGo.sideload.renew</string>
 	</array>
 	<key>CFBundleDisplayName</key>
 	<string>通广铁</string>

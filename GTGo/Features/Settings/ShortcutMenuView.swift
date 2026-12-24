@@ -11,6 +11,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
     case quickAttendance
     case selfFieldwork
     case location
+    case renew
 
     var id: String { rawValue }
 
@@ -26,6 +27,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .quickAttendance: return "快捷人资"
         case .selfFieldwork: return "移动签到"
         case .location: return "位置模拟"
+        case .renew: return "一键续签"
         }
     }
 
@@ -41,6 +43,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .quickAttendance: return "checkmark.seal"
         case .selfFieldwork: return "figure.walk"
         case .location: return "location"
+        case .renew: return "arrow.triangle.2.circlepath"
         }
     }
 
@@ -51,6 +54,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .web, .selfFieldwork: return .attendance
         case .quickAttendance: return nil
         case .location: return .location
+        case .renew: return .sideload
         }
     }
 
@@ -65,6 +69,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .favorites: return .favorites
         case .browse: return .browse
         case .selfFieldwork: return .openHCMPage(.mobileSignIn)
+        case .renew: return .renewSideload(bundleID: nil)
         case .web, .location, .quickAttendance: return nil
         }
     }
@@ -83,6 +88,8 @@ enum ShortcutMenuStore {
     static var enabledActions: [ShortcutAction] {
         get {
             guard let raw = UserDefaults.standard.stringArray(forKey: key) else { return defaultActions }
+            let legacyDefault = [ShortcutAction.latestChat, .latestProcess, .latestMedia, .location].map(\.rawValue)
+            if raw == legacyDefault { return defaultActions }
             return raw.compactMap(ShortcutAction.init(rawValue:))
         }
         set {
@@ -92,7 +99,7 @@ enum ShortcutMenuStore {
     }
 
     static var defaultActions: [ShortcutAction] {
-        [.latestChat, .latestProcess, .latestMedia, .location]
+        [.latestChat, .latestProcess, .renew, .location]
     }
 
     /// Apply the current selection as UIApplicationShortcutItems.

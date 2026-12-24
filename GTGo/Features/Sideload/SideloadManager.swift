@@ -1,0 +1,767 @@
+import Foundation
+import UIKit
+import BackgroundTasks
+import UserNotifications
+import SideSign
+
+enum SideloadSchedule: String, CaseIterable, Identifiable, Sendable {
+    case off
+    case daily
+    case every3Days
+    case weekly
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .off: return "关闭"
+        case .daily: return "每天"
+        case .every3Days: return "每 3 天"
+        case .weekly: return "每周"
+        }
+    }
+
+    var interval: TimeInterval {
+        switch self {
+        case .off: return 0
+        case .daily: return 24 * 3600
+        case .every3Days: return 3 * 24 * 3600
+        case .weekly: return 7 * 24 * 3600
+        }
+    }
+
+    static var current: SideloadSchedule {
+        let raw = UserDefaults.standard.string(forKey: SideloadSettingsKeys.schedule) ?? ""
+        return SideloadSchedule(rawValue: raw) ?? .daily
+    }
+}
+
+enum SideloadSettingsKeys {
+    static let notificationsEnabled = "sideload.notificationsEnabled"
+    static let autoRenewEnabled = "sideload.autoRenewEnabled"
+    static let renewLeadDays = "sideload.renewLeadDays"
+    static let schedule = "sideload.schedule"
+    static let lastScheduledRun = "sideload.lastScheduledRun"
+}
+
+struct SideloadTwoFactorChallenge: Identifiable {
+    let id = UUID()
+    let request: TwoFactorRequest
+}
+
+@MainActor
+final class SideloadManager: ObservableObject {
+    static let shared = SideloadManager()
+
+    @Published private(set) var accounts: [SideloadAccount] = []
+    @Published private(set) var library: [SideloadedIPA] = []
+    @Published private(set) var installedApps: [InstalledDeviceApp] = []
+    @Published private(set) var isBusy = false
+    @Published var busyText: String?
+    @Published var errorMessage: String?
+    @Published var statusMessage: String?
+    @Published var deviceMessage: String = ""
+    @Published var twoFactorChallenge: SideloadTwoFactorChallenge?
+
+    @Published var notificationsEnabled: Bool = UserDefaults.standard.object(forKey: SideloadSettingsKeys.notificationsEnabled) as? Bool ?? true {
+        didSet {
+            guard oldValue != notificationsEnabled else { return }
+            defaults.set(notificationsEnabled, forKey: SideloadSettingsKeys.notificationsEnabled)
+            if notificationsEnabled {
+                requestNotificationPermissionIfNeeded()
+                rescheduleNotifications()
+            } else {
+                cancelExpiryNotifications()
+            }
+        }
+    }
+
+    @Published var autoRenewEnabled: Bool = UserDefaults.standard.object(forKey: SideloadSettingsKeys.autoRenewEnabled) as? Bool ?? true {
+        didSet {
+            guard oldValue != autoRenewEnabled else { return }
+            defaults.set(autoRenewEnabled, forKey: SideloadSettingsKeys.autoRenewEnabled)
+            SideloadRenewScheduler.scheduleIfNeeded()
+        }
+    }
+
+    @Published var renewLeadDays: Int = UserDefaults.standard.object(forKey: SideloadSettingsKeys.renewLeadDays) as? Int ?? 1 {
+        didSet {
+            guard oldValue != renewLeadDays else { return }
+            defaults.set(renewLeadDays, forKey: SideloadSettingsKeys.renewLeadDays)
+        }
+    }
+
+    @Published var scheduledRenewal: SideloadSchedule = SideloadSchedule.current {
+        didSet {
+            guard oldValue != scheduledRenewal else { return }
+            defaults.set(scheduledRenewal.rawValue, forKey: SideloadSettingsKeys.schedule)
+            SideloadRenewScheduler.scheduleIfNeeded()
+        }
+    }
+
+    private let defaults = UserDefaults.standard
+    private var twoFactorContinuation: CheckedContinuation<TwoFactorResponse, Error>?
+    private var isDemoMode: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["GT_SIDELOAD_DEMO"] != nil
+        #else
+        false
+        #endif
+    }
+
+    private init() {
+        reloadFromDisk()
+        #if DEBUG
+        if isDemoMode { installDemoData() }
+        #endif
+    }
+
+    var activeAccount: SideloadAccount? { accounts.first }
+
+    func account(for item: SideloadedIPA) -> SideloadAccount? {
+        if let id = item.accountID, let match = accounts.first(where: { $0.id == id }) { return match }
+        return activeAccount
+    }
+
+    func reloadFromDisk() {
+        accounts = SideloadStore.loadAccounts()
+        library = SideloadStore.loadLibrary()
+        rescheduleNotifications()
+    }
+
+    func handleForeground() async {
+        SideloadRenewScheduler.scheduleIfNeeded()
+        if notificationsEnabled && !library.isEmpty {
+            requestNotificationPermissionIfNeeded()
+        }
+        rescheduleNotifications()
+        guard autoRenewEnabled, !isBusy else { return }
+        var due = dueItemIDs()
+        if scheduledRenewal != .off {
+            let last = defaults.object(forKey: SideloadSettingsKeys.lastScheduledRun) as? Date
+            if last == nil || Date().timeIntervalSince(last!) >= scheduledRenewal.interval {
+                defaults.set(Date(), forKey: SideloadSettingsKeys.lastScheduledRun)
+                due.append(contentsOf: scheduledItemIDs())
+            }
+        }
+        let unique = Array(Set(due))
+        if !unique.isEmpty {
+            _ = await renewItems(ids: unique, silent: true, title: "正在自动续签…")
+        }
+    }
+
+    func handleBackground() {
+        SideloadRenewScheduler.scheduleIfNeeded()
+    }
+
+    // MARK: - Apple ID 登录
+
+    func login(appleID: String, password: String) async -> Bool {
+        guard !isBusy else { return false }
+        let trimmed = appleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !password.isEmpty else {
+            errorMessage = "请填写 Apple ID 和密码。"
+            return false
+        }
+        isBusy = true
+        busyText = "正在登录 Apple ID…"
+        errorMessage = nil
+        defer {
+            isBusy = false
+            busyText = nil
+        }
+
+        do {
+            let (auth, teams) = try await SideloadSigningService.authenticate(
+                appleID: trimmed,
+                password: password,
+                verificationHandler: { [weak self] request in
+                    guard let self else { throw DeveloperPortalError.userCancelled }
+                    return try await self.handleTwoFactor(request)
+                }
+            )
+            guard let selectedTeam = teams.first else { throw DeveloperPortalError.noTeams }
+            var account = SideloadAccount(
+                id: UUID(),
+                appleID: trimmed,
+                displayName: auth.account.name.isEmpty ? trimmed : auth.account.name,
+                teamIdentifier: selectedTeam.identifier,
+                teamName: selectedTeam.name,
+                teamTypeRaw: selectedTeam.type.rawValue,
+                sessionData: try JSONEncoder().encode(auth),
+                certificateFileName: nil,
+                certificateSerial: nil,
+                certificateName: nil,
+                certificateExpiry: nil,
+                createdAt: Date(),
+                lastRenewedAt: nil,
+                lastError: nil
+            )
+
+            var team = selectedTeam
+            team.account = auth.account
+            let portal = DeveloperPortal()
+            let result = try await SideloadSigningService.ensureKeyStore(
+                existing: nil,
+                team: team,
+                session: auth.session,
+                portal: portal
+            )
+            let p12Name = try SideloadStore.saveCertificate(result.p12Data, accountID: account.id)
+            account.certificateFileName = p12Name
+            account.certificateSerial = result.keyStore.certificate.serialNumberHex
+            account.certificateName = result.keyStore.certificate.commonName
+            account.certificateExpiry = result.keyStore.certificate.notAfter
+            accounts = accounts.filter { $0.appleID.caseInsensitiveCompare(trimmed) != .orderedSame }
+            accounts.insert(account, at: 0)
+            try SideloadStore.saveAccounts(accounts)
+            statusMessage = "已登录 \(account.displayName)（\(account.teamName)）"
+            if notificationsEnabled { requestNotificationPermissionIfNeeded() }
+            rescheduleNotifications()
+            return true
+        } catch {
+            errorMessage = friendly(error)
+            return false
+        }
+    }
+
+    func logout() {
+        cancelTwoFactor()
+        for account in accounts {
+            if let file = account.certificateFileName {
+                SideloadStore.deleteCertificate(file)
+            }
+        }
+        accounts = []
+        try? SideloadStore.saveAccounts([])
+        statusMessage = "已退出登录"
+    }
+
+    private func handleTwoFactor(_ request: TwoFactorRequest) async throws -> TwoFactorResponse {
+        try await withCheckedThrowingContinuation { continuation in
+            Task { @MainActor in
+                self.twoFactorContinuation?.resume(throwing: DeveloperPortalError.userCancelled)
+                self.twoFactorContinuation = continuation
+                self.twoFactorChallenge = SideloadTwoFactorChallenge(request: request)
+            }
+        }
+    }
+
+    func respondTwoFactor(_ response: TwoFactorResponse) {
+        let continuation = twoFactorContinuation
+        twoFactorContinuation = nil
+        twoFactorChallenge = nil
+        continuation?.resume(returning: response)
+    }
+
+    func cancelTwoFactor() {
+        let continuation = twoFactorContinuation
+        twoFactorContinuation = nil
+        twoFactorChallenge = nil
+        continuation?.resume(throwing: DeveloperPortalError.userCancelled)
+    }
+
+    // MARK: - IPA 书库
+
+    func importIPA(from source: URL) async -> Bool {
+        guard !isBusy else { return false }
+        isBusy = true
+        busyText = "正在读取 IPA…"
+        errorMessage = nil
+        defer {
+            isBusy = false
+            busyText = nil
+        }
+        do {
+            let info = try SideloadIPAInspector.inspect(source)
+            let item = try SideloadStore.importIPA(from: source, info: info)
+            library.insert(item, at: 0)
+            try SideloadStore.saveLibrary(library)
+            statusMessage = "已导入 \(item.name)"
+            return true
+        } catch {
+            errorMessage = "IPA 无效或读取失败：\(error.localizedDescription)"
+            return false
+        }
+    }
+
+    func deleteIPA(_ item: SideloadedIPA) {
+        SideloadStore.deleteIPAFile(item)
+        library.removeAll { $0.id == item.id }
+        try? SideloadStore.saveLibrary(library)
+        cancelExpiryNotification(for: item)
+    }
+
+    func renewItem(id: UUID, silent: Bool = false) async -> Bool {
+        guard !isBusy else {
+            if !silent { errorMessage = "正在处理中，请稍后再试。" }
+            return false
+        }
+        isBusy = true
+        busyText = silent ? "正在自动续签…" : "正在重签名并安装…"
+        if !silent { errorMessage = nil }
+        defer {
+            isBusy = false
+            busyText = nil
+        }
+        return await renewItemUnlocked(id: id, silent: silent)
+    }
+
+    @discardableResult
+    func renewAll(force: Bool, silent: Bool) async -> Bool {
+        guard !isBusy else {
+            if !silent { errorMessage = "正在处理中，请稍后再试。" }
+            return false
+        }
+        let ids = force ? library.map(\.id) : dueItemIDs()
+        guard !ids.isEmpty else {
+            if !silent { statusMessage = "没有需要续签的应用" }
+            return true
+        }
+        isBusy = true
+        busyText = silent ? "正在自动续签 \(ids.count) 个应用…" : "正在续签 \(ids.count) 个应用…"
+        if !silent { errorMessage = nil }
+        defer {
+            isBusy = false
+            busyText = nil
+        }
+        let result = await renewItems(ids: ids, silent: silent, title: nil)
+        if silent && result.failed > 0, notificationsEnabled {
+            postLocalNotification(title: "自动续签未完成",
+                                  body: "\(result.failed) 个应用续签失败，请打开侧载查看。",
+                                  identifier: "sideload.auto.fail.\(UUID().uuidString)",
+                                  userInfo: [:])
+        }
+        return result.failed == 0
+    }
+
+    func performScheduledRenewal() async -> Bool {
+        defaults.set(Date(), forKey: SideloadSettingsKeys.lastScheduledRun)
+        guard autoRenewEnabled, !isBusy else { return true }
+        let ids = Array(Set(dueItemIDs() + scheduledItemIDs()))
+        guard !ids.isEmpty else { return true }
+        isBusy = true
+        busyText = "正在定时续签 \(ids.count) 个应用…"
+        defer {
+            isBusy = false
+            busyText = nil
+        }
+        let result = await renewItems(ids: ids, silent: true, title: nil)
+        if result.failed > 0, notificationsEnabled {
+            postLocalNotification(title: "定时续签未完成",
+                                  body: "\(result.failed) 个应用续签失败，请打开侧载查看。",
+                                  identifier: "sideload.scheduled.fail.\(UUID().uuidString)",
+                                  userInfo: [:])
+        }
+        return result.failed == 0
+    }
+
+    private func renewItems(ids: [UUID], silent: Bool, title: String?) async -> (success: Int, failed: Int) {
+        var success = 0
+        var failed = 0
+        for id in ids {
+            if Task.isCancelled { break }
+            let ok = await renewItemUnlocked(id: id, silent: silent)
+            if ok { success += 1 } else { failed += 1 }
+        }
+        if success > 0, !silent {
+            statusMessage = "已续签 \(success) 个应用" + (failed > 0 ? "，\(failed) 个失败" : "")
+        }
+        return (success, failed)
+    }
+
+    private func renewItemUnlocked(id: UUID, silent: Bool) async -> Bool {
+        guard let index = library.firstIndex(where: { $0.id == id }) else { return false }
+        var item = library[index]
+
+        #if DEBUG
+        if isDemoMode {
+            item.expirationDate = Date().addingTimeInterval(7 * 24 * 3600)
+            item.lastRenewedAt = Date()
+            item.lastError = nil
+            library[index] = item
+            try? SideloadStore.saveLibrary(library)
+            if silent { statusMessage = "已自动续签 \(item.name)" }
+            rescheduleNotifications()
+            return true
+        }
+        #endif
+
+        do {
+            guard let account = account(for: item) else {
+                throw SideloadUserError("请先登录 Apple ID。")
+            }
+            guard !PairingStore.exists() else {
+                return await tryRenewUsingDevice(item: item, index: index, account: account, silent: silent)
+            }
+            throw SideloadUserError("请先在位置设置完成设备配对。")
+        } catch {
+            item.lastError = friendly(error)
+            library[index] = item
+            try? SideloadStore.saveLibrary(library)
+            if !silent { errorMessage = item.lastError }
+            else if notificationsEnabled {
+                postLocalNotification(title: "自动续签失败",
+                                      body: "\(item.name)：\(item.lastError ?? "未知错误")",
+                                      identifier: "sideload.auto.fail.\(item.id.uuidString)",
+                                      userInfo: ["bundleID": item.bundleIdentifier])
+            }
+            return false
+        }
+    }
+
+    private func tryRenewUsingDevice(item: SideloadedIPA, index: Int, account: SideloadAccount, silent: Bool) async -> Bool {
+        var updated = item
+        do {
+            guard !account.sessionData.isEmpty,
+                  let auth = try? JSONDecoder().decode(AuthSession.self, from: account.sessionData) else {
+                throw SideloadUserError("Apple ID 会话无效，请重新登录。")
+            }
+            let portal = DeveloperPortal()
+            var team = Team(identifier: account.teamIdentifier,
+                            name: account.teamName,
+                            type: TeamType(rawValue: account.teamTypeRaw) ?? .free,
+                            account: auth.account)
+            team.account = auth.account
+
+            let existingKeyStore: KeyStore? = {
+                guard let file = account.certificateFileName,
+                      let data = SideloadStore.loadCertificate(file) else { return nil }
+                return try? KeyStore(p12Data: data)
+            }()
+            let ensured = try await SideloadSigningService.ensureKeyStore(
+                existing: existingKeyStore,
+                team: team,
+                session: auth.session,
+                portal: portal
+            )
+            let p12Name = try SideloadStore.saveCertificate(ensured.p12Data, accountID: account.id)
+            if var storedAccount = accounts.first(where: { $0.id == account.id }) {
+                storedAccount.certificateFileName = p12Name
+                storedAccount.certificateSerial = ensured.keyStore.certificate.serialNumberHex
+                storedAccount.certificateName = ensured.keyStore.certificate.commonName
+                storedAccount.certificateExpiry = ensured.keyStore.certificate.notAfter
+                storedAccount.lastError = nil
+                if let idx = accounts.firstIndex(where: { $0.id == storedAccount.id }) {
+                    accounts[idx] = storedAccount
+                }
+                try SideloadStore.saveAccounts(accounts)
+            }
+
+            let pairingPath = try PairingStore.fileURL().path
+            let udid = try await SideloadDeviceEngine.fetchUDID(pairingPath: pairingPath)
+            let ipaURL = try SideloadStore.ipaURL(for: item)
+            guard FileManager.default.fileExists(atPath: ipaURL.path) else {
+                throw SideloadUserError("原始 IPA 文件已丢失，请重新导入。")
+            }
+            let profile = try await SideloadSigningService.resignAndInstall(
+                item: item,
+                ipaURL: ipaURL,
+                keyStore: ensured.keyStore,
+                team: team,
+                session: auth.session,
+                portal: portal,
+                deviceUDID: udid,
+                deviceName: UIDevice.current.name,
+                pairingPath: pairingPath
+            )
+
+            updated = item
+            updated.expirationDate = profile.expirationDate
+            updated.lastRenewedAt = Date()
+            updated.lastError = nil
+            updated.accountID = account.id
+            updated.certificateSerial = ensured.keyStore.certificate.serialNumberHex
+            updated.profileName = profile.name
+            library[index] = updated
+            try SideloadStore.saveLibrary(library)
+
+            if let accountIndex = accounts.firstIndex(where: { $0.id == account.id }) {
+                accounts[accountIndex].lastRenewedAt = Date()
+                accounts[accountIndex].lastError = nil
+                try SideloadStore.saveAccounts(accounts)
+            }
+            if let appIndex = installedApps.firstIndex(where: { $0.bundleIdentifier == item.bundleIdentifier }) {
+                _ = appIndex
+            }
+            statusMessage = silent ? "已自动续签 \(item.name)" : "已续签并安装 \(item.name)"
+            rescheduleNotifications()
+            return true
+        } catch {
+            updated.lastError = friendly(error)
+            library[index] = updated
+            try? SideloadStore.saveLibrary(library)
+            if let accountIndex = accounts.firstIndex(where: { $0.id == account.id }) {
+                accounts[accountIndex].lastError = updated.lastError
+                try? SideloadStore.saveAccounts(accounts)
+            }
+            if !silent { errorMessage = updated.lastError }
+            else if notificationsEnabled {
+                postLocalNotification(title: "自动续签失败",
+                                      body: "\(item.name)：\(updated.lastError ?? "未知错误")",
+                                      identifier: "sideload.auto.fail.\(item.id.uuidString)",
+                                      userInfo: ["bundleID": item.bundleIdentifier])
+            }
+            return false
+        }
+    }
+
+    // MARK: - 本机应用
+
+    func refreshInstalledApps() async {
+        #if DEBUG
+        if isDemoMode {
+            installedApps = Self.demoInstalledApps
+            deviceMessage = ""
+            return
+        }
+        #endif
+
+        guard PairingStore.exists() else {
+            installedApps = []
+            deviceMessage = "请先在位置设置完成设备配对"
+            return
+        }
+        guard LocalLoopback.hasUsableInterface else {
+            installedApps = []
+            deviceMessage = "需连接 Wi-Fi 或个人热点"
+            return
+        }
+        deviceMessage = "正在读取应用列表…"
+        do {
+            let pairingPath = try PairingStore.fileURL().path
+            installedApps = try await SideloadDeviceEngine.fetchInstalledApps(pairingPath: pairingPath)
+            deviceMessage = installedApps.isEmpty ? "未读取到用户应用" : ""
+        } catch {
+            installedApps = []
+            deviceMessage = friendly(error)
+        }
+    }
+
+    func uninstall(bundleID: String) async -> Bool {
+        guard !isBusy else { return false }
+        isBusy = true
+        busyText = "正在卸载…"
+        errorMessage = nil
+        defer {
+            isBusy = false
+            busyText = nil
+        }
+        #if DEBUG
+        if isDemoMode {
+            installedApps.removeAll { $0.bundleIdentifier == bundleID }
+            return true
+        }
+        #endif
+        do {
+            let pairingPath = try PairingStore.fileURL().path
+            try await SideloadDeviceEngine.uninstall(bundleID: bundleID, pairingPath: pairingPath)
+            installedApps.removeAll { $0.bundleIdentifier == bundleID }
+            statusMessage = "已卸载 \(bundleID)"
+            return true
+        } catch {
+            errorMessage = friendly(error)
+            return false
+        }
+    }
+
+    // MARK: - 到期通知与自动续签
+
+    func dueItemIDs(now: Date = Date()) -> [UUID] {
+        let threshold = now.addingTimeInterval(Double(renewLeadDays) * 24 * 3600)
+        return library
+            .filter { item in
+                guard item.expirationDate != nil else { return false }
+                return item.expirationDate! <= threshold
+            }
+            .sorted { ($0.expirationDate ?? .distantFuture) < ($1.expirationDate ?? .distantFuture) }
+            .map(\.id)
+    }
+
+    private func scheduledItemIDs(now: Date = Date()) -> [UUID] {
+        guard scheduledRenewal != .off else { return [] }
+        let interval = scheduledRenewal.interval
+        return library
+            .filter { item in
+                guard item.expirationDate != nil else { return false }
+                guard let renewed = item.lastRenewedAt else { return true }
+                return now.timeIntervalSince(renewed) >= interval
+            }
+            .map(\.id)
+    }
+
+    func requestNotificationPermissionIfNeeded() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    func rescheduleNotifications() {
+        cancelExpiryNotifications()
+        guard notificationsEnabled else { return }
+        let center = UNUserNotificationCenter.current()
+        for item in library {
+            guard let expiration = item.expirationDate, expiration > Date() else { continue }
+            let reminder = expiration.addingTimeInterval(-24 * 3600)
+            let fireDate = max(reminder, Date().addingTimeInterval(5))
+            let components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second],
+                                                             from: fireDate)
+            let content = UNMutableNotificationContent()
+            content.title = "侧载应用即将到期"
+            content.body = "\(item.name) 将在明天到期，点按续签。"
+            content.sound = .default
+            content.userInfo = ["bundleID": item.bundleIdentifier, "itemID": item.id.uuidString]
+            let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+            let request = UNNotificationRequest(identifier: expiryNotificationID(item.id),
+                                                content: content,
+                                                trigger: trigger)
+            center.add(request)
+        }
+    }
+
+    private func cancelExpiryNotifications() {
+        let identifiers = library.map { expiryNotificationID($0.id) }
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
+
+    private func cancelExpiryNotification(for item: SideloadedIPA) {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(
+            withIdentifiers: [expiryNotificationID(item.id)]
+        )
+    }
+
+    private func expiryNotificationID(_ id: UUID) -> String { "sideload.expiry.\(id.uuidString)" }
+
+    private func postLocalNotification(title: String, body: String, identifier: String,
+                                       userInfo: [AnyHashable: Any]) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        content.userInfo = userInfo
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier,
+                                                                     content: content,
+                                                                     trigger: trigger))
+    }
+
+    private func friendly(_ error: Error) -> String {
+        if let localized = error as? LocalizedError, let description = localized.errorDescription {
+            return description
+        }
+        return error.localizedDescription
+    }
+
+    #if DEBUG
+    private static let demoInstalledApps: [InstalledDeviceApp] = [
+        InstalledDeviceApp(bundleIdentifier: "com.example.demoapp",
+                           name: "示例应用",
+                           version: "20",
+                           shortVersion: "2.0",
+                           path: "/private/var/containers/Bundle/Application/Demo/Demo.app",
+                           container: "",
+                           applicationType: "User"),
+        InstalledDeviceApp(bundleIdentifier: "com.example.sidestore",
+                           name: "SideStore",
+                           version: "10",
+                           shortVersion: "1.0",
+                           path: "/private/var/containers/Bundle/Application/SideStore/SideStore.app",
+                           container: "",
+                           applicationType: "User")
+    ]
+
+    private func installDemoData() {
+        let now = Date()
+        let demoAccount = SideloadAccount(
+            id: UUID(),
+            appleID: "demo@example.com",
+            displayName: "演示账户",
+            teamIdentifier: "DEMO123456",
+            teamName: "Personal Team",
+            teamTypeRaw: TeamType.free.rawValue,
+            sessionData: Data(),
+            certificateFileName: nil,
+            certificateSerial: "DEMO-CERT",
+            certificateName: "Apple Development: Demo",
+            certificateExpiry: now.addingTimeInterval(180 * 24 * 3600),
+            createdAt: now,
+            lastRenewedAt: now,
+            lastError: nil
+        )
+        accounts = [demoAccount]
+        library = [
+            SideloadedIPA(id: UUID(),
+                          name: "示例应用",
+                          bundleIdentifier: "com.example.demoapp",
+                          version: "2.0",
+                          fileName: "demo.ipa",
+                          extensionBundleIdentifiers: [],
+                          importedAt: now.addingTimeInterval(-6 * 24 * 3600),
+                          accountID: demoAccount.id,
+                          expirationDate: now.addingTimeInterval(18 * 3600),
+                          lastRenewedAt: now.addingTimeInterval(-6 * 24 * 3600),
+                          lastError: nil,
+                          certificateSerial: demoAccount.certificateSerial,
+                          profileName: "Demo Profile"),
+            SideloadedIPA(id: UUID(),
+                          name: "SideStore",
+                          bundleIdentifier: "com.example.sidestore",
+                          version: "1.0",
+                          fileName: "sidestore.ipa",
+                          extensionBundleIdentifiers: [],
+                          importedAt: now.addingTimeInterval(-2 * 24 * 3600),
+                          accountID: demoAccount.id,
+                          expirationDate: now.addingTimeInterval(4 * 24 * 3600),
+                          lastRenewedAt: now.addingTimeInterval(-2 * 24 * 3600),
+                          lastError: nil,
+                          certificateSerial: demoAccount.certificateSerial,
+                          profileName: "Demo Profile")
+        ]
+        installedApps = Self.demoInstalledApps
+    }
+    #endif
+}
+
+/// 后台定时续签：BGAppRefresh 由系统调度，回到前台时也会补检查。
+enum SideloadRenewScheduler {
+    static let taskIdentifier = "com.ddh.GTGo.sideload.renew"
+    private static var registered = false
+
+    static func register() {
+        guard !registered else { return }
+        registered = true
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: taskIdentifier, using: .main) { task in
+            guard let refresh = task as? BGAppRefreshTask else {
+                task.setTaskCompleted(success: false)
+                return
+            }
+            handle(refresh)
+        }
+    }
+
+    static func scheduleIfNeeded() {
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskIdentifier)
+        let defaults = UserDefaults.standard
+        let auto = defaults.object(forKey: SideloadSettingsKeys.autoRenewEnabled) as? Bool ?? true
+        let schedule = SideloadSchedule.current
+        guard auto, schedule != .off else { return }
+        let request = BGAppRefreshTaskRequest(identifier: taskIdentifier)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: schedule.interval)
+        do {
+            try BGTaskScheduler.shared.submit(request)
+        } catch {
+            #if DEBUG
+            NSLog("[Sideload] BGTask submit failed: %@", error.localizedDescription)
+            #endif
+        }
+    }
+
+    private static func handle(_ task: BGAppRefreshTask) {
+        scheduleIfNeeded()
+        let work = Task { @MainActor in
+            let success = await SideloadManager.shared.performScheduledRenewal()
+            task.setTaskCompleted(success: success)
+        }
+        task.expirationHandler = {
+            work.cancel()
+        }
+    }
+}

@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A60000000000000000000001 /* SideSign in Frameworks */ = {isa = PBXBuildFile; productRef = A60000000000000000000003 /* SideSign */; };
 		B10000000000000000000008 /* GTGoUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000001 /* GTGoUITests.swift */; };
 		B20000000000000000000002 /* GTGo/DemoContainer in Resources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001 /* GTGo/DemoContainer */; };
 /* End PBXBuildFile section */
@@ -41,6 +42,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A60000000000000000000001 /* SideSign in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -99,6 +101,9 @@
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000004 /* GTGo */,
 			);
+			packageProductDependencies = (
+				A60000000000000000000003 /* SideSign */,
+			);
 			name = GTGo;
 			productName = GTGo;
 			productReference = A10000000000000000000005 /* GTGo.app */;
@@ -147,6 +152,9 @@
 			);
 			mainGroup = A10000000000000000000002;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A60000000000000000000002 /* XCLocalSwiftPackageReference "Vendor/SideSignPackages/SideSign" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000003 /* Products */;
 			projectDirPath = "";
@@ -157,6 +165,21 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		A60000000000000000000002 /* XCLocalSwiftPackageReference "Vendor/SideSignPackages/SideSign" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Vendor/SideSignPackages/SideSign;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A60000000000000000000003 /* SideSign */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A60000000000000000000002 /* XCLocalSwiftPackageReference "Vendor/SideSignPackages/SideSign" */;
+			productName = SideSign;
+		};
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin PBXResourcesBuildPhase section */
 		A10000000000000000000009 /* Resources */ = {
@@ -340,7 +363,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Config/GTGo.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 172;
+				CURRENT_PROJECT_VERSION = 173;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Config/Info.plist;
@@ -348,7 +371,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "5.2.0-beta.172";
+				MARKETING_VERSION = "6.0.0-beta.173";
 				PRODUCT_BUNDLE_IDENTIFIER = com.ddh.GTGo;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -371,7 +394,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Config/GTGo.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 172;
+				CURRENT_PROJECT_VERSION = 173;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Config/Info.plist;
@@ -379,7 +402,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "5.2.0-beta.172";
+				MARKETING_VERSION = "6.0.0-beta.173";
 				PRODUCT_BUNDLE_IDENTIFIER = com.ddh.GTGo;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

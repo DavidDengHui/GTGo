@@ -1,0 +1,120 @@
+import Foundation
+
+enum SideloadStore {
+    private static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return encoder
+    }()
+
+    private static let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }()
+
+    static func rootDirectory() throws -> URL {
+        try LocalStore.directory("Sideload")
+    }
+
+    static func ipaDirectory() throws -> URL {
+        let url = try rootDirectory().appendingPathComponent("IPAs", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete,
+                                                             .posixPermissions: 0o700])
+        return url
+    }
+
+    static func certificateDirectory() throws -> URL {
+        let url = try rootDirectory().appendingPathComponent("Certificates", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete,
+                                                             .posixPermissions: 0o700])
+        return url
+    }
+
+    private static func accountsURL() throws -> URL {
+        try rootDirectory().appendingPathComponent("accounts.json")
+    }
+
+    private static func libraryURL() throws -> URL {
+        try rootDirectory().appendingPathComponent("library.json")
+    }
+
+    static func loadAccounts() -> [SideloadAccount] {
+        guard let url = try? accountsURL(), let data = try? Data(contentsOf: url) else { return [] }
+        return (try? decoder.decode([SideloadAccount].self, from: data)) ?? []
+    }
+
+    static func saveAccounts(_ accounts: [SideloadAccount]) throws {
+        let data = try encoder.encode(accounts)
+        try LocalStore.write(data, to: accountsURL())
+    }
+
+    static func loadLibrary() -> [SideloadedIPA] {
+        guard let url = try? libraryURL(), let data = try? Data(contentsOf: url) else { return [] }
+        return (try? decoder.decode([SideloadedIPA].self, from: data)) ?? []
+    }
+
+    static func saveLibrary(_ library: [SideloadedIPA]) throws {
+        let data = try encoder.encode(library)
+        try LocalStore.write(data, to: libraryURL())
+    }
+
+    static func ipaURL(for item: SideloadedIPA) throws -> URL {
+        try ipaDirectory().appendingPathComponent(item.fileName)
+    }
+
+    static func importIPA(from source: URL, info: SideloadIPAInfo) throws -> SideloadedIPA {
+        let accessing = source.startAccessingSecurityScopedResource()
+        defer { if accessing { source.stopAccessingSecurityScopedResource() } }
+        let id = UUID()
+        let fileName = "\(id.uuidString).ipa"
+        let destination = try ipaDirectory().appendingPathComponent(fileName)
+        if FileManager.default.fileExists(atPath: destination.path) {
+            try FileManager.default.removeItem(at: destination)
+        }
+        try FileManager.default.copyItem(at: source, to: destination)
+        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete],
+                                               ofItemAtPath: destination.path)
+        return SideloadedIPA(
+            id: id,
+            name: info.name,
+            bundleIdentifier: info.bundleIdentifier,
+            version: info.version,
+            fileName: fileName,
+            extensionBundleIdentifiers: info.extensionBundleIdentifiers,
+            importedAt: Date(),
+            accountID: nil,
+            expirationDate: nil,
+            lastRenewedAt: nil,
+            lastError: nil,
+            certificateSerial: nil,
+            profileName: nil
+        )
+    }
+
+    static func deleteIPAFile(_ item: SideloadedIPA) {
+        if let url = try? ipaURL(for: item) {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    static func saveCertificate(_ data: Data, accountID: UUID) throws -> String {
+        let fileName = "\(accountID.uuidString).p12"
+        let url = try certificateDirectory().appendingPathComponent(fileName)
+        try LocalStore.write(data, to: url)
+        return fileName
+    }
+
+    static func loadCertificate(_ fileName: String) -> Data? {
+        guard let dir = try? certificateDirectory() else { return nil }
+        return try? Data(contentsOf: dir.appendingPathComponent(fileName))
+    }
+
+    static func deleteCertificate(_ fileName: String) {
+        guard let dir = try? certificateDirectory() else { return }
+        try? FileManager.default.removeItem(at: dir.appendingPathComponent(fileName))
+    }
+}

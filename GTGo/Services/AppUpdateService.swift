@@ -747,22 +747,11 @@ final class AppUpdateService: ObservableObject {
         }
         // 2. 回环链路：只检查当前选择的回环方式，不自动拉起或安装外部 VPN。
         updateInstallStatus("正在检查回环…")
-        switch LoopbackMode.current {
-        case .local:
-            guard LocalLoopback.hasUsableInterface else {
-                failInstall(title: "本地回环不可用",
-                            message: "请连接 Wi-Fi 或开启个人热点后重试。",
-                            downloadURL: ipaURLString, retry: retry)
-                return
-            }
-        case .thirdParty:
-            let probe = await NetworkStatus.probe(timeout: 2.0)
-            guard probe.reachable else {
-                failInstall(title: "三方回环未连接",
-                            message: "请先连接第三方回环 VPN 后重试。",
-                            downloadURL: ipaURLString, retry: retry)
-                return
-            }
+        guard LocalLoopback.hasUsableInterface else {
+            failInstall(title: "本地回环不可用",
+                        message: "请连接 Wi-Fi 或开启个人热点后重试。",
+                        downloadURL: ipaURLString, retry: retry)
+            return
         }
         // 3. 条件全部满足 → 发起 SideStore 安装，并记录待收尾标记
         updateInstallStatus("正在启动 SideStore…")

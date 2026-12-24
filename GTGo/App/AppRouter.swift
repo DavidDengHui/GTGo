@@ -28,6 +28,7 @@ enum PendingAction: Equatable {
     case searchQuery(String)
     case openHCMPage(HCMPage)
     case simulateLocation(latitude: Double?, longitude: Double?, name: String?, placeName: String?)
+    case renewSideload(bundleID: String?)
 }
 
 @MainActor

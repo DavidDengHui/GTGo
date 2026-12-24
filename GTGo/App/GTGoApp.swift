@@ -150,6 +150,7 @@ struct RootView: View {
             consumePending()
             updater.autoCheckOnLaunch()
             syncWeChatSessionOnLaunchIfNeeded()
+            Task { await SideloadManager.shared.handleForeground() }
             #if DEBUG
             if let path = ProcessInfo.processInfo.environment["GT_IMPORT_COOKIE_FILE"], !path.isEmpty {
                 WeChatSessionSync.shared.importCookies(fromFile: URL(fileURLWithPath: path))
@@ -186,6 +187,9 @@ struct RootView: View {
                 if selectedTab == AppTab.attendance.tag {
                     syncWeChatSessionOnEntryIfNeeded()
                 }
+                Task { await SideloadManager.shared.handleForeground() }
+            } else if phase == .background {
+                SideloadManager.shared.handleBackground()
             }
         }
         .onOpenURL { url in
@@ -231,6 +235,10 @@ struct RootView: View {
                     .compatOnChange(of: scenePhase) { phase in
                         if phase == .active { blinkModel.refresh() }
                     }
+            }
+        case .sideload:
+            CompatNavigationStack {
+                SideloadHomeView()
             }
         }
     }
@@ -293,6 +301,11 @@ struct RootView: View {
         case "location", "cellular":
             switchToTab(.location)
             blinkModel.handleOpenURL(url)
+        case "sideload":
+            switchToTab(.sideload)
+        case "renew", "renewall", "renewsideload":
+            switchToTab(.sideload)
+            router.enqueue(.renewSideload(bundleID: nil))
         case "selffieldwork", "fieldwork", "mobilesignin":
             router.enqueue(.openHCMPage(.mobileSignIn))
         default:
@@ -314,7 +327,7 @@ struct RootView: View {
         // 位置类动作不依赖文件访问：冷启动时即使沙箱访问尚未解析也立即执行
         if !model.isResolved {
             switch pending {
-            case .openHCMPage, .simulateLocation:
+            case .openHCMPage, .simulateLocation, .renewSideload:
                 break
             default:
                 return
@@ -349,6 +362,16 @@ struct RootView: View {
             Task {
                 let ok = await blinkModel.performLocationSimulation(latitude: latitude, longitude: longitude, name: name, placeName: placeName)
                 if !ok { switchToTab(.location) }
+            }
+        case .renewSideload(let bundleID):
+            switchToTab(.sideload)
+            Task {
+                if let bundleID,
+                   let item = SideloadManager.shared.library.first(where: { $0.bundleIdentifier == bundleID }) {
+                    _ = await SideloadManager.shared.renewItem(id: item.id, silent: false)
+                } else {
+                    _ = await SideloadManager.shared.renewAll(force: true, silent: false)
+                }
             }
         }
     }
@@ -404,6 +427,7 @@ struct RootView: View {
                 }
             case "attendance", "hcmWeb": selectedTab = AppTab.attendance.tag
             case "blinkLocation": selectedTab = AppTab.location.tag
+            case "sideload": selectedTab = AppTab.sideload.tag
             default: break
             }
         }
