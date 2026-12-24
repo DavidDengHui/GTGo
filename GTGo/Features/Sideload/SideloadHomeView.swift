@@ -28,21 +28,19 @@ struct SideloadHomeView: View {
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Button {
+                Button("续签全部") {
                     Task { await manager.renewAll(force: true, silent: false) }
-                } label: {
-                    Image(systemName: "arrow.triangle.2.circlepath")
                 }
-                .accessibilityLabel("一键续签")
-                Button {
+                .disabled(manager.isBusy)
+                .accessibilityLabel("一键续签全部应用")
+                Button("刷新") {
                     Task {
-                await manager.refreshInstalledApps()
-                await manager.refreshAccountApps()
-            }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
+                        await manager.refreshInstalledApps()
+                        await manager.refreshAccountApps()
+                    }
                 }
-                .accessibilityLabel("刷新应用")
+                .disabled(manager.isBusy)
+                .accessibilityLabel("刷新本机应用与账户应用")
             }
         }
         .onAppear {
@@ -476,7 +474,7 @@ struct SideloadLoginView: View {
                         .autocorrectionDisabled()
                     SecureField("密码", text: $password)
                 } footer: {
-                    Text("仅保存登录会话与证书，不保存密码。")
+                    Text("仅保存会话与证书；失败会自动切换线路并清理临时状态，直接重试即可。")
                 }
                 Section {
                     Button {

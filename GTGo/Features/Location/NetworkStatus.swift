@@ -95,6 +95,12 @@ enum NetworkStatus {
         await probeLocal(timeout: timeout)
     }
 
+    /// 检测第三方 LocalDevVPN 提供的回环通道（10.7.0.1:49152）是否就绪。
+    /// 6.x 的位置/侧载走免 VPN 本机直连，但 SideStore 自动更新仍需判断并调用 LocalDevVPN。
+    static func probeLoopbackVPN(timeout: TimeInterval = 1.5) async -> ProbeResult {
+        await probe(host: tunnelIP, timeout: timeout)
+    }
+
     private static func probeLocal(timeout: TimeInterval) async -> ProbeResult {
         let result = await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {

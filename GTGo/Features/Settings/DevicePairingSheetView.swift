@@ -29,7 +29,7 @@ struct DevicePairingSheetView: View {
 
                 Section {
                     step(1, "连接 Wi-Fi 或开启个人热点。")
-                    step(2, "导入经典配对文件，或尝试本机系统信任配对。")
+                    step(2, "点「自动配对」：优先从 SideStore 获取经典配对，否则启动本机自动配对。")
                     step(3, "位置与侧载共用同一份配对记录，直连不占用 VPN。")
                 } header: {
                     Text("说明")
@@ -88,11 +88,24 @@ struct DevicePairingSheetView: View {
     @ViewBuilder
     private var pairingContent: some View {
         if pairing.isBusy {
-            HStack(spacing: 10) {
-                ProgressView().controlSize(.small)
-                Text(pairing.status)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+            if let pin = pairing.pin {
+                VStack(spacing: 8) {
+                    Text(pin)
+                        .font(.system(size: 38, weight: .bold, design: .monospaced))
+                        .tracking(10)
+                    Text("在系统配对页输入上面的 6 位数字")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+            } else {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text(pairing.status)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             }
             Button("取消配对", role: .destructive) { pairing.cancel() }
         } else if pairing.hasPairing {
@@ -101,22 +114,28 @@ struct DevicePairingSheetView: View {
                     ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                 .foregroundStyle(pairing.pairingKind.hasLockdown ? Theme.green : Theme.amber)
             if !pairing.pairingKind.hasLockdown {
-                Text("当前只有 RPPairing 记录，请导入经典配对文件后使用免 VPN 直连。")
+                Text("当前只有 RPPairing 记录；可自动从 SideStore 获取经典配对，导入后即可免 VPN 直连。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Button { pairing.requestSideStorePairing() } label: {
+                    Label("从 SideStore 自动获取经典配对", systemImage: "arrow.down.doc")
+                }
             }
             Button { importing = true } label: {
                 Label("导入/替换配对文件…", systemImage: "doc.badge.plus")
             }
             Button("删除并重新配对", role: .destructive) { confirmForget = true }
         } else {
+            Button { pairing.startAutomatic() } label: {
+                Label("自动配对", systemImage: "sparkles")
+            }
             Button { importing = true } label: {
-                Label("导入经典配对文件…", systemImage: "doc.badge.plus")
+                Label("导入配对文件…", systemImage: "doc.badge.plus")
             }
-            Button { pairing.start() } label: {
-                Label("尝试本机配对（需系统信任）", systemImage: "person.badge.key")
+            Button { pairing.startClassicPairing() } label: {
+                Label("尝试本机经典配对（需系统信任）", systemImage: "person.badge.key")
             }
-            Text("支持 .mobiledevicepairing 或配对 .plist；免 VPN 直连依赖经典配对记录。")
+            Text("自动配对优先读取 SideStore 的经典配对；没有 SideStore 时启动本机自动配对。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

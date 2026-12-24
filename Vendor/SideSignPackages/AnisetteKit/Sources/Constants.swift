@@ -9,7 +9,8 @@
 import Foundation
 
 public enum AnisetteConstants {
-    public static let defaultClientInfo     = "<MacBookPro18,3> <macOS;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+    // Apple 从 2026-11 起拒绝 `<macOS;` 写法的客户端标识（HTTP 503），改用 `<Mac OS X;`。
+    public static let defaultClientInfo     = "<MacBookPro18,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
     public static let defaultUserAgent      = "AuthKit/1 (Macintosh; OS X 26.6) (com.apple.akd/1.0)"
     public static let defaultRoutingInfo    = "17106176"    // 0x01050500 default US routing code 
     public static let defaultLocalUserID    = "0000000000000000000000000000000000000000000000000000000000000001"

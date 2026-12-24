@@ -593,6 +593,7 @@ final class AppUpdateService: ObservableObject {
     // MARK: - 安装策略
 
     static let sideStorePendingKey = "update.sideStorePending"
+    static let sideStoreAutoStartedVPNKey = "update.sideStoreAutoStartedVPN"
 
     private enum InstallKind { case direct, sideStore }
 
@@ -721,8 +722,8 @@ final class AppUpdateService: ObservableObject {
         }
     }
 
-    /// SideStore 全自动安装：先确认 Wi-Fi 与公网可达 Apple ID 服务，再按当前回环方式检查链路；
-    /// 不再自动调用或安装外部回环 App，条件不满足时立即结束遮罩并提示处理。
+    /// SideStore 全自动安装：先确认 Wi-Fi 与公网可达 Apple ID 服务，
+    /// 再检测 LocalDevVPN 回环；未就绪时自动调用并等待，失败提供安装入口。
     @MainActor
     private func runSideStoreUpdate(ipaURLString: String, installURL: URL) async {
         beginInstall("正在检查网络…")
@@ -745,20 +746,58 @@ final class AppUpdateService: ObservableObject {
                         downloadURL: ipaURLString, retry: retry)
             return
         }
-        // 2. 回环链路：只检查当前选择的回环方式，不自动拉起或安装外部 VPN。
+        // 2. 回环链路：判断 LocalDevVPN 回环，必要时自动调用并等待就绪。
         updateInstallStatus("正在检查回环…")
-        guard LocalLoopback.hasUsableInterface else {
-            failInstall(title: "本地回环不可用",
-                        message: "请连接 Wi-Fi 或开启个人热点后重试。",
-                        downloadURL: ipaURLString, retry: retry)
-            return
+        var probe = await NetworkStatus.probeLoopbackVPN(timeout: 1.5)
+        var autoStartedVPN = false
+        if !probe.reachable {
+            updateInstallStatus("正在启动 LocalDevVPN…")
+            guard await LoopbackVPNLink.enable() else {
+                failInstall(title: "LocalDevVPN 未启动",
+                            message: "请确认已安装并允许 VPN 配置。",
+                            extraTitle: "安装 LocalDevVPN",
+                            extraAction: { Task { @MainActor in await LoopbackVPNLink.openAppStore() } },
+                            downloadURL: ipaURLString, retry: retry)
+                return
+            }
+            autoStartedVPN = true
+            updateInstallStatus("正在等待 VPN 连接…")
+            var ready = false
+            var activeSeconds = 0.0
+            while activeSeconds < 8.0 {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if !NetworkStatus.hasWiFiAddress {
+                    _ = await LoopbackVPNLink.disable()
+                    failInstall(title: "Wi-Fi 已断开", message: "请重新连接 Wi-Fi 后重试。",
+                                downloadURL: ipaURLString, retry: retry)
+                    return
+                }
+                guard UIApplication.shared.applicationState == .active else { continue }
+                activeSeconds += 0.5
+                probe = await NetworkStatus.probeLoopbackVPN(timeout: 1.0)
+                if probe.reachable { ready = true; break }
+            }
+            if !ready {
+                _ = await LoopbackVPNLink.disable()
+                failInstall(title: "LocalDevVPN 启动失败",
+                            message: "请确认已允许 VPN 配置后重试。",
+                            extraTitle: "安装 LocalDevVPN",
+                            extraAction: { Task { @MainActor in await LoopbackVPNLink.openAppStore() } },
+                            downloadURL: ipaURLString, retry: retry)
+                return
+            }
         }
+        UserDefaults.standard.set(autoStartedVPN, forKey: Self.sideStoreAutoStartedVPNKey)
         // 3. 条件全部满足 → 发起 SideStore 安装，并记录待收尾标记
         updateInstallStatus("正在启动 SideStore…")
         UserDefaults.standard.set(true, forKey: Self.sideStorePendingKey)
         let opened = await UIApplication.shared.open(installURL)
         if !opened {
             UserDefaults.standard.set(false, forKey: Self.sideStorePendingKey)
+            if autoStartedVPN {
+                _ = await LoopbackVPNLink.disable()
+                UserDefaults.standard.set(false, forKey: Self.sideStoreAutoStartedVPNKey)
+            }
             failInstall(title: "SideStore 未启动", message: "请确认已安装 SideStore 后重试。",
                         downloadURL: ipaURLString, retry: retry)
         }
@@ -780,15 +819,23 @@ final class AppUpdateService: ObservableObject {
         return false
     }
 
-    /// 从 SideStore 安装返回前台后：释放安装态并软重启自身完成更新。
+    /// 从 SideStore 安装返回前台后：若本次自动启动了 LocalDevVPN 则关闭，
+    /// 随后释放安装态并软重启自身完成更新。
     @MainActor
     func handleForegroundAfterInstallIfNeeded() {
         guard UIApplication.shared.applicationState == .active else { return }
         guard UserDefaults.standard.bool(forKey: Self.sideStorePendingKey) else { return }
         UserDefaults.standard.set(false, forKey: Self.sideStorePendingKey)
+        let autoStartedVPN = UserDefaults.standard.bool(forKey: Self.sideStoreAutoStartedVPNKey)
+        UserDefaults.standard.set(false, forKey: Self.sideStoreAutoStartedVPNKey)
         endInstall()
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 600_000_000)
+            if autoStartedVPN {
+                _ = await LoopbackVPNLink.disable()
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+            } else {
+                try? await Task.sleep(nanoseconds: 600_000_000)
+            }
             AppRouter.shared.relaunch()
         }
     }

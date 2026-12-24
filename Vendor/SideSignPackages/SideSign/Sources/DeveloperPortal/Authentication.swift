@@ -332,7 +332,7 @@ public extension DeveloperPortal {
 
         let (data, response): (Data, URLResponse)
         do {
-            (data, response) = try await session.data(for: request)
+            (data, response) = try await freshGSARequest(request)
         } catch {
             debugLog("[SideSign] sendAuthenticationRequest network error: \(error)")
             throw error
@@ -675,7 +675,7 @@ public extension DeveloperPortal {
             verboseLog("[SideSign] sendTrustedDevice2FACodeRequest HTTP headers: \(prettyJSONString(from: sanitizeHeadersForLogging(allHeaders)))")
         }
 
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await freshGSARequest(request)
         let httpResponse = response as? HTTPURLResponse
         let statusCode = httpResponse?.safeStatusCode ?? 0
         try throwIfXMLUIErrorAlert(in: data, statusCode: statusCode, actionName: "sendTrustedDevice2FACodeRequest")
@@ -717,7 +717,7 @@ public extension DeveloperPortal {
             verboseLog("[SideSign] sendPhone2FACodeRequest HTTP headers: \(prettyJSONString(from: sanitizeHeadersForLogging(allHeaders)))")
         }
 
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await freshGSARequest(request)
         let httpResponse = response as? HTTPURLResponse
         let statusCode = httpResponse?.safeStatusCode ?? 0
 
@@ -805,7 +805,7 @@ public extension DeveloperPortal {
         }
 
         debugLog("[SideSign] Verifying trusted device security code...")
-        let (verifyData, verifyResponse) = try await session.data(for: verifyRequest)
+        let (verifyData, verifyResponse) = try await freshGSARequest(verifyRequest)
         let verifyHttpResponse = verifyResponse as? HTTPURLResponse
         let verifyStatusCode = verifyHttpResponse?.safeStatusCode ?? 0
 
@@ -829,7 +829,7 @@ public extension DeveloperPortal {
         }
 
         debugLog("[SideSign] Verifying secondary security code...")
-        let (verifyData, verifyResponse) = try await session.data(for: verifyRequest)
+        let (verifyData, verifyResponse) = try await freshGSARequest(verifyRequest)
         let verifyHttpResponse = verifyResponse as? HTTPURLResponse
         let verifyStatusCode = verifyHttpResponse?.safeStatusCode ?? 0
 
@@ -904,7 +904,7 @@ public extension DeveloperPortal {
             "Accept": "application/x-buddyml",
             "Accept-Language": "en-us",
             "Content-Type": "application/x-plist",
-            "User-Agent": h.developerServices.userAgent,
+            "User-Agent": a.userAgent,
             "X-Apple-App-Info": h.grandSlam.authApp,
             "X-Xcode-Version": context.xcodeVersion,
             "X-Apple-Identity-Token": encodedIdentityToken,
@@ -922,6 +922,21 @@ public extension DeveloperPortal {
         ]
         headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
         return request
+    }
+
+    /// GSA 会复用连接时返回 5xx；每次认证请求使用独立短连接（对齐 siboot）。
+    private func freshGSARequest(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        var req = request
+        req.setValue("close", forHTTPHeaderField: "Connection")
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 60
+        config.timeoutIntervalForResource = 90
+        config.httpShouldSetCookies = false
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let fresh = URLSession(configuration: config)
+        defer { fresh.finishTasksAndInvalidate() }
+        return try await fresh.data(for: req)
     }
 
     private func parsePlistOrJSON(_ data: Data) -> [String: any Sendable]? {

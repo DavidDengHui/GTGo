@@ -111,18 +111,22 @@ public struct AnisetteServerItem: Codable, Identifiable, Hashable, Sendable {
     public var name: String
     public var address: String
     public var isHidden: Bool
+    /// SideStore 服务器列表的 kind：1=Windows ADI，2=macOS ADI，0=旧 Android ADI。
+    public var kind: Int?
 
     enum CodingKeys: String, CodingKey {
         case name
         case address
         case url
         case isHidden
+        case kind
     }
 
-    public init(name: String, address: String, isHidden: Bool = false) {
+    public init(name: String, address: String, isHidden: Bool = false, kind: Int? = nil) {
         self.name = name
         self.address = address
         self.isHidden = isHidden
+        self.kind = kind
     }
 
     public init(from decoder: Decoder) throws {
@@ -131,6 +135,7 @@ public struct AnisetteServerItem: Codable, Identifiable, Hashable, Sendable {
         self.address = (try? container.decode(String.self, forKey: .address))
             ?? (try? container.decode(String.self, forKey: .url)) ?? ""
         self.isHidden = (try? container.decode(Bool.self, forKey: .isHidden)) ?? false
+        self.kind = try? container.decodeIfPresent(Int.self, forKey: .kind)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -138,6 +143,7 @@ public struct AnisetteServerItem: Codable, Identifiable, Hashable, Sendable {
         try container.encode(name, forKey: .name)
         try container.encode(address, forKey: .address)
         try container.encode(isHidden, forKey: .isHidden)
+        try container.encodeIfPresent(kind, forKey: .kind)
     }
 }
 

@@ -301,6 +301,15 @@ struct RootView: View {
         case "location", "cellular":
             switchToTab(.location)
             blinkModel.handleOpenURL(url)
+        case "pairingfile":
+            let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            if let raw = components?.queryItems?.first(where: { $0.name.lowercased() == "data" })?.value,
+               let data = PairingService.decodePairingBase64(raw) {
+                _ = blinkModel.pairing.acceptSideStorePairingData(data)
+            } else {
+                blinkModel.pairing.notePairingLinkError("SideStore 返回的配对文件无效，请重试。")
+            }
+            AppRouter.shared.goToDevicePairing()
         case "sideload":
             switchToTab(.sideload)
         case "renew", "renewall", "renewsideload":

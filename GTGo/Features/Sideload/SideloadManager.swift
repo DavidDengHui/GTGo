@@ -332,6 +332,8 @@ final class SideloadManager: ObservableObject {
         isBusy = true
         busyText = "正在登录 Apple ID…"
         errorMessage = nil
+        cancelTwoFactor()
+        AnisetteDataManager.shared.clearCache()
         defer {
             isBusy = false
             busyText = nil
@@ -345,6 +347,9 @@ final class SideloadManager: ObservableObject {
                 appleID: trimmed,
                 password: password,
                 anisette: anisette,
+                progress: { [weak self] text in
+                    Task { @MainActor in self?.busyText = text }
+                },
                 verificationHandler: { [weak self] request in
                     guard let self else { throw DeveloperPortalError.userCancelled }
                     return try await self.handleTwoFactor(request)
@@ -391,6 +396,9 @@ final class SideloadManager: ObservableObject {
             await refreshAccountApps()
             return true
         } catch {
+            // 登录失败后自动清理 2FA 与 Anisette 缓存，下一次点击登录会使用全新临时身份。
+            cancelTwoFactor()
+            AnisetteDataManager.shared.clearCache()
             errorMessage = friendly(error)
             return false
         }
