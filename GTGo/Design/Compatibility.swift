@@ -61,7 +61,8 @@ extension View {
         if #available(iOS 17.0, *) {
             self.contentMargins(.bottom, value, for: .scrollContent)
         } else {
-            self.padding(.bottom, value)
+            // 旧系统 TabView 已通过底部安全区避让 TabBar；外加 padding 会压缩列表高度形成空白带。
+            self
         }
     }
 

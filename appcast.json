@@ -128,6 +128,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "5.1.2-beta.171",
+              "buildVersion": "171",
+              "date": "2026-12-24T01:42:00Z",
+              "size": 2621088,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v5.1.2-beta.171/com.ddh.GTGo.ipa",
+              "localizedDescription": "修复 iOS 15–18 底栏不透明改造后部分页面底部出现大块白色空白占位：\n- iOS 15–18 保留 TabBar 透明布局语义并绘制完全不透明系统背景，消除 SwiftUI TabView 子页面被额外压缩造成的空白带，地图、设置、文件首页等界面恢复满屏铺底；\n- 修复旧系统底部内容边距回退逻辑，不再对列表额外施加外部 padding，设置、子设置页与最近删除等列表不再被压缩高度；\n- iOS 15.5 完成 17 张页面截图回归，iOS 27.2 完成 5 张布局回归，静态测试网站已归档 5.1.2-beta.171 报告。\n最低系统 iOS 15.0；Siri 快捷指令需 iOS 16+；本机配对需 iOS 27+（旧系统可导入 RPPairing 文件）。"
+            },
+            {
               "version": "5.1.1-beta.170",
               "buildVersion": "170",
               "date": "2026-12-23T18:09:19Z",

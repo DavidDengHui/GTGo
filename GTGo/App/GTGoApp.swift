@@ -21,9 +21,10 @@ struct GTGoApp: App {
             UITabBar.appearance().isTranslucent = true
         } else {
             // iOS 15–18：使用完全不透明底栏，避免任何页面内容透出影响图标/文字辨识。
+            // 保留 translucency 布局语义，避免 SwiftUI TabView 子页面被额外压缩出底部空白。
             tabBarAppearance.configureWithOpaqueBackground()
             tabBarAppearance.backgroundColor = .systemBackground
-            UITabBar.appearance().isTranslucent = false
+            UITabBar.appearance().isTranslucent = true
         }
         UITabBar.appearance().standardAppearance = tabBarAppearance
         UITabBar.appearance().scrollEdgeAppearance = tabBarAppearance
