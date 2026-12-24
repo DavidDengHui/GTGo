@@ -91,7 +91,7 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 更新源
 
-根目录 `appcast.json` 是唯一的 AltStore / SideStore 源文件：`apps[].versions` 收录全部历史版本，`apps[].releaseTracks` 将正式版（`stable`）与测试版（`nightly`）分开，SideStore 默认显示最新正式版，开启测试版更新后可查看测试版；旧版 `GT Files`（`com.ddh.GTFiles`）以独立应用条目收录 `1.0.0` 正式版。`tools_hub` 工具站评论区只引用该文件的 raw 地址，应用内更新检查也读取同一文件。
+根目录 `appcast.json` 是唯一的 AltStore / SideStore 源文件：`apps[].versions` 收录全部历史版本，`apps[].releaseTracks` 将正式版（`stable`）与测试版（`nightly`）分开，SideStore 默认显示最新正式版，开启测试版更新后可查看测试版；旧版 `GT Files`（`com.ddh.GTFiles`）以独立应用条目收录 `1.0.0` 正式版。`tools_hub` 工具站评论区只引用该文件的 raw 地址；应用内更新检查 5.x 默认读取 `main` 分支 appcast、6.x 默认读取 `gtgo-side` 分支 appcast，两分支 `nightly` 轨道合并全部 5.x / 6.x 测试版并按版本号排序，确保测试版更新可发现 6 系列。
 
 ## 技术参考
 
@@ -102,4 +102,4 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.2.0-beta.176（Build 176，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.2.1-beta.177（Build 177，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。

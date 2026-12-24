@@ -87,7 +87,7 @@ enum PermissionSettingsRouter {
 }
 
 /// 检查更新（对齐 jsb 助手的更新逻辑）：
-/// - 更新源可自定义（默认仓库 main 分支的 appcast.json，留空恢复默认）；
+/// - 更新源可自定义（6.x 默认仓库 gtgo-side 分支的 appcast.json，留空恢复默认）；
 /// - 访问时自动扩展为「直连 + 多个 gh-proxy 反代前缀 + jsDelivr/gitmirror 镜像」，
 ///   并发竞速，谁先返回合法源文件用谁；
 /// - 兼容简易 appcast（version/build/url/note）与 AltStore 源（apps[].versions[]）；
@@ -140,7 +140,7 @@ final class AppUpdateService: ObservableObject {
 
     // MARK: - 更新源
 
-    static let defaultSource = "https://raw.githubusercontent.com/DavidDengHui/GTGo/main/appcast.json"
+    static let defaultSource = "https://raw.githubusercontent.com/DavidDengHui/GTGo/gtgo-side/appcast.json"
     static let sourceKey = "update.sourceURL"
     static let includeBetaKey = "update.includeBeta"
     static let autoCheckKey = "update.autoCheck"

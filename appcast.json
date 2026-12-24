@@ -128,6 +128,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.2.1-beta.177",
+              "buildVersion": "177",
+              "date": "2026-12-24T11:35:00Z",
+              "size": 5202046,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.2.1-beta.177/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 修复 6.x 测试版更新检查未读取 6.x 更新源、无法发现 6 系列新版本的问题；\n- 6.x 默认更新源改为 gtgo-side 的 appcast.json，nightly 合并 5.x / 6.x 测试版本并按版本号排序；\n- 6.x 位置回环保持固定本地回环。\n最低系统 iOS 15.0；真机侧载链路待真机验收。"
+            },
+            {
               "version": "6.2.0-beta.176",
               "buildVersion": "176",
               "date": "2026-12-24T07:37:00Z",
@@ -153,6 +162,15 @@
               "minOSVersion": "15.0",
               "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.0.0-beta.173/com.ddh.GTGo.ipa",
               "localizedDescription": "6.0 独立测试分支首个版本（不覆盖 5.x）：\n- 位置回环在 6.x 固定为本地回环，不再提供回环方式选择；\n- 新增「侧载」选项卡：Apple ID 登录、证书/描述文件、IPA 书库、重签名安装、本机应用列表与卸载；\n- 新增到期前一天提醒、自动续签、提前续签天数与定时续签（关闭/每天/3天/每周）；\n- 新增深链 gtgo://renew / gtgo://sideload、App Intent 与主屏长按快捷「一键续签」；\n- 通过 Wi-Fi/热点本地回环访问设备服务，不依赖 LocalDevVPN。\n最低系统 iOS 15.0；真机 Apple ID 签名/安装链路需在设备上验收。"
+            },
+            {
+              "version": "5.2.1-beta.175",
+              "buildVersion": "175",
+              "date": "2026-12-24T06:00:00Z",
+              "size": 2647617,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v5.2.1-beta.175/com.ddh.GTGo.ipa",
+              "localizedDescription": "5.x 位置功能恢复两套逻辑：\n- 本地回环：Wi-Fi/热点本机回环，不依赖外部 VPN；\n- 三方回环：恢复 LocalDevVPN 自动调用、等待回环就绪与恢复/更新后自动断开，保留手动检测与安装入口；\n- 6.x 独立测试分支 gtgo-side 保持固定本地回环。\n最低系统 iOS 15.0；Siri 快捷指令需 iOS 16+；本机配对需 iOS 27+。"
             },
             {
               "version": "5.2.0-beta.172",
