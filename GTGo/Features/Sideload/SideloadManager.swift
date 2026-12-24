@@ -584,10 +584,10 @@ final class SideloadManager: ObservableObject {
             guard let account = account(for: item) else {
                 throw SideloadUserError("请先登录 Apple ID。")
             }
-            guard !PairingStore.exists() else {
-                return await tryRenewUsingDevice(item: item, index: index, account: account, silent: silent)
+            guard PairingStore.hasClassicPairing else {
+                throw SideloadUserError("免 VPN 直连需要经典配对文件，请在设置→设备配对导入。")
             }
-            throw SideloadUserError("请先在位置设置完成设备配对。")
+            return await tryRenewUsingDevice(item: item, index: index, account: account, silent: silent)
         } catch {
             item.lastError = friendly(error)
             library[index] = item
@@ -710,9 +710,9 @@ final class SideloadManager: ObservableObject {
         }
         #endif
 
-        guard PairingStore.exists() else {
+        guard PairingStore.hasClassicPairing else {
             installedApps = []
-            deviceMessage = "请先在设置→设备配对完成配对"
+            deviceMessage = "请在设置→设备配对导入经典配对文件"
             return
         }
         guard LocalLoopback.hasUsableInterface else {

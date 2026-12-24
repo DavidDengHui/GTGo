@@ -41,7 +41,7 @@ target: aarch64-apple-ios
 minimum deployment target: iOS 17.0
 profile: release
 default features: disabled
-features: ring,remote_pairing,tunnel_tcp_stack,dvt,location_simulation
+features: ring,remote_pairing,tunnel_tcp_stack,dvt,location_simulation,afc,installation_proxy,misagent,heartbeat,pair
 ```
 
 Aurora Location itself has an iOS 18.0 deployment target. The library's lower
@@ -59,6 +59,7 @@ The patch supplies the C ABI needed by Aurora Location:
 - DVT set and clear calls that do not wait for replies those methods do not send.
 - Borrowed ownership for the location client/server relationship.
 - Removal of private pairing-key logging.
+- Build includes heartbeat and classic lockdown pairing FFI (`heartbeat_*`, `lockdownd_pair`) so 6.x can use the VPN-free lockdownd → CoreDeviceProxy → RSD route.
 
 The process-wide pairing slot intentionally matches the app's single pairing
 screen. Concurrent pairing sessions require a future session-handle ABI.
@@ -70,13 +71,13 @@ functions declared in `idevice.h`.
 
 ## Recorded artifacts
 
-Built on 2026-09-09 with Xcode 26.6, iPhoneOS 26.5 SDK and Rust 1.93.1:
+Rebuilt on 2026-12-24 with Xcode 27.3, iPhoneOS 27.3 SDK and Rust 1.93.1 (crates.io mirror used for fetching):
 
 ```text
 735ead5f87f6b44b2ba033abfef3159e0d27dbf7a1bad44da4a305378e4f1131  Cargo.lock
-9f3e7d862dc0d17a259cf292223b16b9936989a5cfdfee83e4ddc393ea540344  aurora-ios.patch
-8b05783cfc7496edc25c0429fa91e2069a2c5d2c30c9f1c7e4bc8de9410cdabf  idevice.h
-87c1b34bedd1e3568b8540f04fda92a0bf1e6c2845a3a9ded271645e91a31e7f  libidevice_ffi.a
+e6339b592bc76d5c5f26f771839fba70d29668387483ba9ca719bc585ba18849  aurora-ios.patch
+6c42d428dd8a820d5ab073d472c41d1d10aa4cb62fcd609848bdff6b72e5506d  idevice.h
+58c059824d87f223152c4edeb0dfbea5a935b2b03577db83ab92adc640b8d776  libidevice_ffi.a
 d98e25796e1135d892d81e6922a61e78e82b3d6c33322112e9eca1e089c7a300  module.modulemap
 ```
 

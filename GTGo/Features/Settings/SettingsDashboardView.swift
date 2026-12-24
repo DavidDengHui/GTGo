@@ -199,7 +199,7 @@ struct SettingsDashboardView: View {
                     Text("设备配对")
                         .foregroundStyle(.primary)
                     Spacer()
-                    Text(blinkModel.pairing.hasPairing ? "已配对" : "未配对")
+                    Text(blinkModel.pairing.supportsDirectLink ? "已配对" : (blinkModel.pairing.hasPairing ? "需经典配对" : "未配对"))
                         .foregroundStyle(.secondary)
                     rowChevron
                 }
@@ -209,7 +209,7 @@ struct SettingsDashboardView: View {
         } header: {
             Text("设备")
         } footer: {
-            Text("位置与侧载共用同一份本机配对。")
+            Text("位置与侧载共用经典配对，免 VPN 本机直连。")
         }
     }
 

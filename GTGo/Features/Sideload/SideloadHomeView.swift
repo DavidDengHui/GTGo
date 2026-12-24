@@ -212,7 +212,7 @@ struct SideloadHomeView: View {
 
     private var installedSection: some View {
         Section {
-            if !PairingStore.exists() {
+            if !PairingStore.hasClassicPairing {
                 Button {
                     AppRouter.shared.goToDevicePairing()
                 } label: {
@@ -259,7 +259,7 @@ struct SideloadHomeView: View {
         } header: {
             Text("本机应用")
         } footer: {
-            Text("与位置共用设备配对，通过 Wi-Fi/热点本地回环操作。")
+            Text("与位置共用经典配对，通过 Wi-Fi/热点本机直连操作，不占用 VPN。")
         }
     }
 

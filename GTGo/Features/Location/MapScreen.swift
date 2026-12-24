@@ -50,10 +50,10 @@ struct MapScreen: View {
             get: { model.errorMessage != nil },
             set: { if !$0 { model.errorMessage = nil } }
         )) {
-            if model.tunnelState == .offline || !model.pairing.hasPairing {
+            if model.tunnelState == .offline || !model.pairing.supportsDirectLink {
                 Button("打开设置") {
                     model.errorMessage = nil
-                    if model.pairing.hasPairing {
+                    if model.pairing.supportsDirectLink {
                         AppRouter.shared.goToLocationSettings()
                     } else {
                         AppRouter.shared.goToDevicePairing()
@@ -68,7 +68,7 @@ struct MapScreen: View {
             guard !didAppear else { return }
             didAppear = true
             focusMap(on: model.selected, meters: 2_200, animated: false)
-            if !model.pairing.hasPairing {
+            if !model.pairing.supportsDirectLink {
                 var stay = false
                 #if DEBUG
                 let env = ProcessInfo.processInfo.environment
@@ -162,7 +162,7 @@ struct MapScreen: View {
                 resultsPanel
                     .layoutPriority(1)
             }
-            if !model.pairing.hasPairing || model.tunnelState == .offline {
+            if !model.pairing.supportsDirectLink || model.tunnelState == .offline {
                 connectionBanner
             }
             if model.cellularFlow {
@@ -377,14 +377,14 @@ struct MapScreen: View {
     private var connectionBanner: some View {
         Button {
             searchFocused = false
-            if model.pairing.hasPairing {
+            if model.pairing.supportsDirectLink {
                 model.checkLoopback()
             } else {
                 AppRouter.shared.goToDevicePairing()
             }
         } label: {
             HStack(spacing: 11) {
-                Image(systemName: model.pairing.hasPairing
+                Image(systemName: model.pairing.supportsDirectLink
                       ? (cellularRouteBlocked ? "antenna.radiowaves.left.and.right.slash" : "wifi.exclamationmark")
                       : "link.badge.plus")
                     .font(.system(size: 16, weight: .semibold))
@@ -398,7 +398,7 @@ struct MapScreen: View {
                         .foregroundStyle(cellularRouteBlocked ? BlinkTheme.danger.opacity(0.85) : .secondary)
                 }
                 Spacer(minLength: 0)
-                if model.pairing.hasPairing {
+                if model.pairing.supportsDirectLink {
                     Button("设置") {
                         searchFocused = false
                         AppRouter.shared.goToLocationSettings()
@@ -424,16 +424,16 @@ struct MapScreen: View {
     private var bannerTitle: String {
         if let activity = model.activityText { return activity }
         if model.isPreparingLoopback { return "正在检测回环…" }
-        guard model.pairing.hasPairing else { return "尚未完成设备配对" }
-        return "本地回环不可用"
+        guard model.pairing.supportsDirectLink else { return "需要经典配对文件" }
+        return "本机直连不可用"
     }
 
     private var bannerSubtitle: String {
-        guard model.pairing.hasPairing else { return "点按打开设备配对" }
+        guard model.pairing.supportsDirectLink else { return "点按导入或本机配对（免 VPN）" }
         if !LocalLoopback.hasUsableInterface {
             return "需连接 Wi-Fi 或开启个人热点"
         }
-        return "点按检测回环"
+        return "点按检测直连"
     }
 
     private var mapControls: some View {

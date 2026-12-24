@@ -61,6 +61,7 @@ enum FakeLocationError: String, LocalizedError, Sendable {
     case invalidCoordinate
     case busy
     case pairingMissing
+    case classicPairingRequired
     case pairingInvalid
     case pairingFailed
     case pairingCancelled
@@ -82,6 +83,8 @@ enum FakeLocationError: String, LocalizedError, Sendable {
             return "正在处理，请稍后再试。"
         case .pairingMissing:
             return "请先完成设备配对。"
+        case .classicPairingRequired:
+            return "免 VPN 直连需要经典配对文件，请在设置→设备配对导入。"
         case .pairingInvalid:
             return "配对文件无效或已过期。"
         case .pairingFailed:

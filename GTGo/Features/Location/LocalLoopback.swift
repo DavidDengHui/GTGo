@@ -34,10 +34,6 @@ enum LocalLoopback {
         let address: in_addr
     }
 
-    private struct ConnectError: Error {
-        let reason: String
-    }
-
     static func interfaces() -> [Interface] {
         candidates().map { candidate in
             var address = candidate.address
@@ -55,33 +51,93 @@ enum LocalLoopback {
         !candidates().isEmpty
     }
 
+    struct SocketError: LocalizedError, Sendable {
+        let reason: String
+        var errorDescription: String? { reason }
+    }
+
+    /// 打开一条到本机 `port` 的已连接 TCP socket，返回 fd 与实际使用的网卡。
+    /// 调用方负责关闭 fd；随后的 idevice_from_fd 会 dup 该 fd。
+    static func openSocket(port: UInt16, timeout: TimeInterval = 2.5) throws -> (fd: Int32, interface: Interface) {
+        let candidates = candidates()
+        guard !candidates.isEmpty else {
+            throw SocketError(reason: "no Wi-Fi or Personal Hotspot IPv4 interface")
+        }
+        let (fd, candidate) = try openSocket(port: port, candidates: candidates, timeout: timeout)
+        return (fd, Interface(name: candidate.name, ip: ipText(candidate.address)))
+    }
+
+    /// 使用指定网卡打开到本机 `port` 的 TCP socket。
+    static func openSocket(port: UInt16, interfaceName: String, timeout: TimeInterval = 2.5) throws -> Int32 {
+        guard let candidate = candidates().first(where: { $0.name == interfaceName }) else {
+            throw SocketError(reason: "interface \(interfaceName) unavailable")
+        }
+        var lastReason = "no connection"
+        for attempt in attempts(for: candidate) {
+            do {
+                return try connectDescriptor(from: attempt.source, to: attempt.destination,
+                                             port: port, timeout: timeout)
+            } catch let failure as SocketError {
+                lastReason = failure.reason
+            }
+        }
+        throw SocketError(reason: lastReason)
+    }
+
     /// 尝试连接本机 `port`，成功建立 TCP 连接后立即关闭（仅用于探活）。
     static func probe(port: UInt16, timeout: TimeInterval = 0.8) -> ProbeResult {
         let candidates = candidates()
         guard !candidates.isEmpty else { return .noInterface }
+        do {
+            let (fd, _) = try openSocket(port: port, candidates: candidates, timeout: timeout)
+            close(fd)
+            return .connected
+        } catch let failure as SocketError {
+            return .failed(failure.reason)
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
+
+    private static func openSocket(port: UInt16, candidates: [Candidate],
+                                   timeout: TimeInterval) throws -> (fd: Int32, candidate: Candidate) {
         var lastReason = "no connection"
-        var unspecified = in_addr()
-        unspecified.s_addr = 0
         for candidate in candidates {
-            let attempts: [(destination: in_addr, source: in_addr?)] = [
-                (candidate.address, candidate.address),
-                (unspecified, candidate.address),
-                (candidate.address, nil),
-                (unspecified, nil),
-            ]
-            for attempt in attempts {
+            for attempt in attempts(for: candidate) {
                 do {
-                    try connect(from: attempt.source, to: attempt.destination,
-                                 port: port, timeout: timeout)
-                    return .connected
-                } catch let failure as ConnectError {
+                    let fd = try connectDescriptor(from: attempt.source, to: attempt.destination,
+                                                   port: port, timeout: timeout)
+                    return (fd, candidate)
+                } catch let failure as SocketError {
                     lastReason = failure.reason
                 } catch {
                     lastReason = error.localizedDescription
                 }
             }
         }
-        return .failed(lastReason)
+        throw SocketError(reason: lastReason)
+    }
+
+    private static func attempts(for candidate: Candidate) -> [(destination: in_addr, source: in_addr?)] {
+        var unspecified = in_addr()
+        unspecified.s_addr = 0
+        return [
+            (candidate.address, candidate.address),
+            (unspecified, candidate.address),
+            (candidate.address, nil),
+            (unspecified, nil),
+        ]
+    }
+
+    private static func ipText(_ address: in_addr) -> String {
+        var address = address
+        var text = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+        _ = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: CChar.self, capacity: MemoryLayout<in_addr>.size) {
+                inet_ntop(AF_INET, $0, &text, socklen_t(text.count))
+            }
+        }
+        return String(cString: text)
     }
 
     private static func candidates() -> [Candidate] {
@@ -119,23 +175,28 @@ enum LocalLoopback {
         return 2
     }
 
-    private static func connect(from source: in_addr?, to destination: in_addr,
-                                port: UInt16, timeout: TimeInterval) throws {
+    private static func connectDescriptor(from source: in_addr?, to destination: in_addr,
+                                          port: UInt16, timeout: TimeInterval) throws -> Int32 {
         let fd = socket(AF_INET6, SOCK_STREAM, 0)
-        guard fd >= 0 else { throw ConnectError(reason: errorText(errno)) }
-        defer { close(fd) }
+        guard fd >= 0 else { throw SocketError(reason: errorText(errno)) }
+        var connected = false
+        defer { if !connected { close(fd) } }
+
+        var noSigPipe: Int32 = 1
+        _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe,
+                       socklen_t(MemoryLayout<Int32>.size))
 
         var v6only: Int32 = 0
         guard setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &v6only,
                          socklen_t(MemoryLayout<Int32>.size)) == 0 else {
-            throw ConnectError(reason: errorText(errno))
+            throw SocketError(reason: errorText(errno))
         }
 
         var index = if_nametoindex("lo0")
-        guard index != 0 else { throw ConnectError(reason: errorText(errno)) }
+        guard index != 0 else { throw SocketError(reason: errorText(errno)) }
         guard setsockopt(fd, IPPROTO_IPV6, IPV6_BOUND_IF, &index,
                          socklen_t(MemoryLayout<UInt32>.size)) == 0 else {
-            throw ConnectError(reason: errorText(errno))
+            throw SocketError(reason: errorText(errno))
         }
 
         if let source {
@@ -145,7 +206,7 @@ enum LocalLoopback {
                     bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in6>.size))
                 }
             }
-            guard bound == 0 else { throw ConnectError(reason: errorText(errno)) }
+            guard bound == 0 else { throw SocketError(reason: errorText(errno)) }
         }
 
         let flags = fcntl(fd, F_GETFL, 0)
@@ -162,19 +223,26 @@ enum LocalLoopback {
         } while result != 0 && errno == EINTR
 
         if result != 0 {
-            guard errno == EINPROGRESS else { throw ConnectError(reason: errorText(errno)) }
+            guard errno == EINPROGRESS else { throw SocketError(reason: errorText(errno)) }
             var descriptor = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
             let polled = poll(&descriptor, 1, Int32(max(1, timeout * 1000)))
             guard polled > 0 else {
-                throw ConnectError(reason: polled == 0 ? "timed out" : errorText(errno))
+                throw SocketError(reason: polled == 0 ? "timed out" : errorText(errno))
             }
             var socketError: Int32 = 0
             var length = socklen_t(MemoryLayout<Int32>.size)
             guard getsockopt(fd, SOL_SOCKET, SO_ERROR, &socketError, &length) == 0 else {
-                throw ConnectError(reason: errorText(errno))
+                throw SocketError(reason: errorText(errno))
             }
-            guard socketError == 0 else { throw ConnectError(reason: errorText(socketError)) }
+            guard socketError == 0 else { throw SocketError(reason: errorText(socketError)) }
         }
+
+        _ = fcntl(fd, F_SETFL, flags)
+        var nodelay: Int32 = 1
+        _ = setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &nodelay,
+                       socklen_t(MemoryLayout<Int32>.size))
+        connected = true
+        return fd
     }
 
     private static func mapped(_ address: in_addr) -> in6_addr {

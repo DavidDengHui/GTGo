@@ -16,13 +16,21 @@ struct DevicePairingSheetView: View {
                 } header: {
                     Text("配对状态")
                 } footer: {
-                    Text(pairing.status)
+                    if pairing.isBusy {
+                        Text(pairing.status)
+                    } else if pairing.hasPairing && pairing.pairingKind.hasLockdown {
+                        Text("此配对将同时用于位置与侧载，直连不占用 VPN。")
+                    } else if pairing.hasPairing {
+                        Text("请导入经典配对文件以启用免 VPN 直连。")
+                    } else {
+                        Text(pairing.status)
+                    }
                 }
 
                 Section {
                     step(1, "连接 Wi-Fi 或开启个人热点。")
-                    step(2, "iOS 27+ 可直接本机配对，旧系统导入 RPPairing。")
-                    step(3, "位置与侧载共用同一份配对记录。")
+                    step(2, "导入经典配对文件，或尝试本机系统信任配对。")
+                    step(3, "位置与侧载共用同一份配对记录，直连不占用 VPN。")
                 } header: {
                     Text("说明")
                 }
@@ -80,37 +88,35 @@ struct DevicePairingSheetView: View {
     @ViewBuilder
     private var pairingContent: some View {
         if pairing.isBusy {
-            if let pin = pairing.pin {
-                VStack(spacing: 8) {
-                    Text(pin)
-                        .font(.system(size: 38, weight: .bold, design: .monospaced))
-                        .tracking(10)
-                    Text("在系统提示中输入上面的 6 位数字")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+            HStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text(pairing.status)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
-            Text(pairing.status)
-                .font(.caption)
-                .foregroundStyle(.secondary)
             Button("取消配对", role: .destructive) { pairing.cancel() }
         } else if pairing.hasPairing {
-            Label("已保存配对文件", systemImage: "checkmark.seal.fill")
-                .foregroundStyle(.green)
+            Label(pairing.pairingKind.summary,
+                  systemImage: pairing.pairingKind.hasLockdown
+                    ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(pairing.pairingKind.hasLockdown ? Theme.green : Theme.amber)
+            if !pairing.pairingKind.hasLockdown {
+                Text("当前只有 RPPairing 记录，请导入经典配对文件后使用免 VPN 直连。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Button { importing = true } label: {
-                Label("导入其他配对文件…", systemImage: "doc.badge.plus")
+                Label("导入/替换配对文件…", systemImage: "doc.badge.plus")
             }
             Button("删除并重新配对", role: .destructive) { confirmForget = true }
         } else {
-            Button { pairing.start() } label: {
-                Label("开始本机配对（iOS 27+）", systemImage: "person.badge.key")
-            }
             Button { importing = true } label: {
-                Label("导入 RPPairing 文件…", systemImage: "doc.badge.plus")
+                Label("导入经典配对文件…", systemImage: "doc.badge.plus")
             }
-            Text("保持 Wi-Fi，到系统配对页输入验证码。")
+            Button { pairing.start() } label: {
+                Label("尝试本机配对（需系统信任）", systemImage: "person.badge.key")
+            }
+            Text("支持 .mobiledevicepairing 或配对 .plist；免 VPN 直连依赖经典配对记录。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

@@ -598,13 +598,17 @@ final class BlinkModel: ObservableObject {
             announceCheck("检测失败：\(result.detail)", ok: false)
             return
         }
-        // A TCP accept on loopback proved misleading; verify the full handshake.
-        guard pairing.hasPairing, !isSimulating else {
+        if isSimulating {
             tunnelState = .online
             lastProbeDetail = "模拟会话保持中，未重复验证"
-            announceCheck(pairing.hasPairing
-                          ? "开发者服务可达（模拟会话保持中）"
-                          : "端口可达：\(result.detail)（未配对，未验证握手）", ok: true)
+            announceCheck("开发者服务可达（模拟会话保持中）", ok: true)
+            return
+        }
+        guard pairing.supportsDirectLink else {
+            lastDiagnostic = FakeLocationError.classicPairingRequired.localizedDescription
+            lastProbeDetail = lastDiagnostic
+            tunnelState = .offline
+            announceCheck("需要导入经典配对文件", ok: false)
             return
         }
         do {
@@ -615,10 +619,12 @@ final class BlinkModel: ObservableObject {
             tunnelState = .online
             announceCheck("握手成功 via \(host)", ok: true)
         } catch {
-            lastDiagnostic = await LocationEngine.lastFailureDetails()
+            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            let detail = await LocationEngine.lastFailureDetails()
+            lastDiagnostic = detail.isEmpty ? message : detail
             lastProbeDetail = lastDiagnostic
             tunnelState = .offline
-            announceCheck("握手失败：\(lastDiagnostic)", ok: false)
+            announceCheck("握手失败：\(message)", ok: false)
         }
     }
 
@@ -1040,6 +1046,9 @@ final class BlinkModel: ObservableObject {
     private func ensurePairing() throws {
         guard pairing.hasPairing else {
             throw FakeLocationError.pairingMissing
+        }
+        guard pairing.pairingKind.hasLockdown else {
+            throw FakeLocationError.classicPairingRequired
         }
     }
 

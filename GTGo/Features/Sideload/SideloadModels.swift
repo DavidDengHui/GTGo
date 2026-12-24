@@ -178,7 +178,7 @@ enum SideloadDeviceError: LocalizedError, Sendable {
         case .simulatorUnsupported:
             return "模拟器不支持设备侧载操作。"
         case .pairingMissing:
-            return "请先在位置设置完成设备配对。"
+            return "请先在设置→设备配对导入经典配对文件。"
         case .pairedHostUnavailable:
             return "本机回环不可用，请连接 Wi-Fi 或开启个人热点。"
         case .serviceFailed(let operation, let detail):

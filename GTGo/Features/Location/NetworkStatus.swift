@@ -5,6 +5,8 @@ enum NetworkStatus {
     static let tunnelIP = "10.7.0.1"
     static let localHost = "127.0.0.1"
     static let tunnelPort: UInt16 = 49152
+    /// 免 VPN 直连使用的 lockdownd 端口（不经过 RemotePairing 49152）。
+    static let lockdownPort: UInt16 = 62078
 
     /// 6.x 固定本地回环：直连 127.0.0.1，由 idevice 的本机回环传输层在
     /// iOS 侧完成 Interface 绑定与来源伪装，不依赖第三方 VPN。
@@ -96,17 +98,17 @@ enum NetworkStatus {
     private static func probeLocal(timeout: TimeInterval) async -> ProbeResult {
         let result = await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(returning: LocalLoopback.probe(port: tunnelPort,
+                continuation.resume(returning: LocalLoopback.probe(port: lockdownPort,
                                                                    timeout: min(max(0.6, timeout), 2.0)))
             }
         }
         switch result {
         case .connected:
-            return ProbeResult(reachable: true, detail: "local-loopback=ready", host: localHost)
+            return ProbeResult(reachable: true, detail: "direct-lockdown=ready", host: localHost)
         case .noInterface:
-            return ProbeResult(reachable: false, detail: "local-loopback=no-interface", host: nil)
+            return ProbeResult(reachable: false, detail: "direct-lockdown=no-interface", host: nil)
         case .failed(let reason):
-            return ProbeResult(reachable: false, detail: "local-loopback=\(reason)", host: nil)
+            return ProbeResult(reachable: false, detail: "direct-lockdown=\(reason)", host: nil)
         }
     }
 

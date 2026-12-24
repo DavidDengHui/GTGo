@@ -1,34 +1,41 @@
-// Derived in part from Locus / Aurora Location, MIT licensed.
 import Foundation
 import UIKit
-import UserNotifications
 import idevice
 
+/// 设备配对管理：免 VPN 直连需要经典 lockdown 配对记录。
+/// 支持导入电脑/侧载工具生成的配对文件，或通过本机回环尝试直接配对。
 @MainActor
 final class PairingService: ObservableObject {
     @Published private(set) var status = "尚未配对"
-    @Published private(set) var pin: String?
+    @Published private(set) var pairingKind: PairingFileKind = .none
     @Published private(set) var isBusy = false
     @Published private(set) var hasPairing = false
-    private let advertiser = PairableHostAdvertiser()
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     private var cancelled = false
+
+    /// 是否具备免 VPN 直连所需的经典配对记录。
+    var supportsDirectLink: Bool { hasPairing && pairingKind.hasLockdown }
+
+    private static let hostIDKey = "directPairing.hostID"
+    private static let systemBUIDKey = "directPairing.systemBUID"
 
     init() { refresh() }
 
     func refresh() {
-        hasPairing = PairingStore.exists()
-        if !isBusy { status = hasPairing ? "已保存配对文件" : "尚未配对" }
+        let kind = PairingStore.kind()
+        let exists = PairingStore.exists()
+        pairingKind = kind
+        hasPairing = exists && kind.isUsable
+        if !isBusy {
+            status = hasPairing ? kind.summary : (exists ? "配对文件无效" : "尚未配对")
+        }
     }
 
+    /// 通过本机回环直接向 lockdownd 发起经典 Pair；设备会弹出信任确认。
     func start() {
         guard !isBusy else { return }
-        guard #available(iOS 27.0, *) else {
-            status = "本机配对需 iOS 27，旧版请导入文件。"
-            return
-        }
-        guard NetworkStatus.hasWiFiAddress else {
-            status = FakeLocationError.wifiRequired.localizedDescription
+        guard LocalLoopback.hasUsableInterface else {
+            status = "本机配对需要连接 Wi-Fi 或开启个人热点。"
             return
         }
         do { _ = try PairingStore.fileURL() } catch {
@@ -37,38 +44,45 @@ final class PairingService: ObservableObject {
         }
         isBusy = true
         cancelled = false
-        pin = nil
-        status = "正在启动本机配对"
-        #if !targetEnvironment(simulator)
-        aurora_pairable_host_set_cancelled(false)
-        #endif
+        status = "请解锁设备并确认系统配对信任"
         UIApplication.shared.isIdleTimerDisabled = true
-        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "FakeLocation pairing") { [weak self] in
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "GTGo classic pairing") { [weak self] in
             self?.cancel()
         }
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
-        let box = PairCallbacks(owner: self)
-        DispatchQueue.global(qos: .userInitiated).async {
-            let result = Self.accept(box)
-            DispatchQueue.main.async { box.owner?.finished(result) }
+        #if targetEnvironment(simulator)
+        isBusy = false
+        status = "模拟器不支持本机配对。"
+        teardown()
+        #else
+        let hostID = Self.persistentUUID(forKey: Self.hostIDKey)
+        let systemBUID = Self.persistentUUID(forKey: Self.systemBUIDKey)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result: Result<Data, Error>
+            do {
+                let data = try DirectDeviceTunnel.pairClassic(hostID: hostID,
+                                                              systemBUID: systemBUID,
+                                                              hostName: "GTGo")
+                result = .success(data)
+            } catch {
+                result = .failure(error)
+            }
+            DispatchQueue.main.async {
+                self?.finished(result)
+            }
         }
+        #endif
     }
 
     func cancel() {
         guard isBusy else { return }
         cancelled = true
-        status = "正在取消配对"
-        #if !targetEnvironment(simulator)
-        aurora_pairable_host_set_cancelled(true)
-        #endif
-        teardown()
-        // isBusy stays true until Rust has dropped the listener and callback context.
+        status = "正在取消配对…"
     }
 
     func forget() {
         PairingStore.delete()
         hasPairing = false
-        pin = nil
+        pairingKind = .none
         status = "配对文件已删除"
     }
 
@@ -76,61 +90,50 @@ final class PairingService: ObservableObject {
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
         let data = try Data(contentsOf: url, options: [.mappedIfSafe])
-        guard !data.isEmpty else { throw FakeLocationError.importFailed }
+        let kind = PairingFileKind.of(data: data)
+        guard kind.isUsable else { throw FakeLocationError.importFailed }
 
         #if targetEnvironment(simulator)
         throw FakeLocationError.importFailed
         #else
-        var handle: OpaquePointer?
-        let error = data.withUnsafeBytes { raw -> UnsafeMutablePointer<IdeviceFfiError>? in
-            guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
-            return rp_pairing_file_from_bytes(base, UInt(data.count), &handle)
+        if kind.hasLockdown {
+            var handle: OpaquePointer?
+            let error = data.withUnsafeBytes { raw -> UnsafeMutablePointer<IdeviceFfiError>? in
+                guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
+                return idevice_pairing_file_from_bytes(base, UInt(data.count), &handle)
+            }
+            if let error {
+                idevice_error_free(error)
+                throw FakeLocationError.importFailed
+            }
+            if let handle { idevice_pairing_file_free(handle) }
+            else { throw FakeLocationError.importFailed }
+        } else {
+            var handle: OpaquePointer?
+            let error = data.withUnsafeBytes { raw -> UnsafeMutablePointer<IdeviceFfiError>? in
+                guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
+                return rp_pairing_file_from_bytes(base, UInt(data.count), &handle)
+            }
+            if let error {
+                idevice_error_free(error)
+                throw FakeLocationError.importFailed
+            }
+            if let handle { rp_pairing_file_free(handle) }
+            else { throw FakeLocationError.importFailed }
         }
-        if let error {
-            idevice_error_free(error)
-            throw FakeLocationError.importFailed
-        }
-        guard let handle else { throw FakeLocationError.importFailed }
-        defer { rp_pairing_file_free(handle) }
-
-        try PairingStore.save(try PairingStore.serialize(handle))
+        try PairingStore.save(data)
         #endif
         hasPairing = true
-        status = "配对文件已导入"
+        pairingKind = PairingStore.kind()
+        status = pairingKind.hasLockdown ? "经典配对文件已导入" : "RPPairing 配对文件已导入"
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 
-    fileprivate func listening(port: UInt16, identifier: String, name: String, model: String,
-                                authTag: String, version: String, minimumVersion: String) {
-        guard isBusy, !cancelled else { return }
-        advertiser.publish(port: port, identifier: identifier, name: name, model: model,
-            authTag: authTag, version: version, minimumVersion: minimumVersion) { [weak self] in
-                guard let self else { return }
-                self.cancel()
-                self.status = "广播失败，请允许本地网络权限。"
-            }
-        status = "请在系统配对页选择通广铁"
-    }
-
-    fileprivate func connected() {
-        guard isBusy, !cancelled else { return }
-        status = "设备已连接，请先输入设备锁屏密码"
-    }
-
-    fileprivate func showPIN(_ value: String) {
-        guard isBusy, !cancelled, value.count == 6, value.allSatisfy(\.isNumber) else { return }
-        pin = value
-        status = "请输入 6 位配对验证码"
-        let content = UNMutableNotificationContent()
-        content.title = "通广铁配对验证码"
-        content.body = value
-        content.sound = .default
-        UNUserNotificationCenter.current().add(UNNotificationRequest(
-            identifier: "blink.pairing.pin", content: content, trigger: nil))
-    }
-
-    private func finished(_ result: Result<Data, FakeLocationError>) {
-        defer { isBusy = false; teardown() }
+    private func finished(_ result: Result<Data, Error>) {
+        defer {
+            isBusy = false
+            teardown()
+        }
         guard !cancelled else {
             status = FakeLocationError.pairingCancelled.localizedDescription
             return
@@ -139,22 +142,21 @@ final class PairingService: ObservableObject {
         case .success(let data):
             do {
                 try PairingStore.save(data)
-                hasPairing = true
-                status = "配对已完成，请检测隧道。"
+                pairingKind = PairingStore.kind()
+                hasPairing = pairingKind.hasLockdown
+                status = pairingKind.hasLockdown
+                    ? "经典配对已完成，请检测直连。"
+                    : "配对文件已保存。"
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } catch {
                 status = FakeLocationError.pairingSaveFailed.localizedDescription
             }
         case .failure(let error):
-            status = error.localizedDescription
+            status = (error as? LocalizedError)?.errorDescription ?? "本机配对未完成。"
         }
     }
 
     private func teardown() {
-        pin = nil
-        advertiser.stop()
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["blink.pairing.pin"])
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["blink.pairing.pin"])
         UIApplication.shared.isIdleTimerDisabled = false
         if backgroundTask != .invalid {
             UIApplication.shared.endBackgroundTask(backgroundTask)
@@ -162,55 +164,12 @@ final class PairingService: ObservableObject {
         }
     }
 
-    private nonisolated static func accept(_ box: PairCallbacks) -> Result<Data, FakeLocationError> {
-        #if targetEnvironment(simulator)
-        return .failure(.pairingFailed)
-        #else
-        let context = Unmanaged.passRetained(box).toOpaque()
-        defer { Unmanaged<PairCallbacks>.fromOpaque(context).release() }
-        var file: OpaquePointer?
-        let error = aurora_pairable_host_accept("通广铁", "Mac17,7",
-            pairingPIN, context, pairingListening, context, pairingConnected, context, &file)
-        defer { if let file { rp_pairing_file_free(file) } }
-        if let error {
-            idevice_error_free(error)
-            return .failure(.pairingFailed)
+    private static func persistentUUID(forKey key: String) -> String {
+        if let stored = UserDefaults.standard.string(forKey: key), !stored.isEmpty {
+            return stored
         }
-        guard let file else { return .failure(.pairingFailed) }
-        do { return .success(try PairingStore.serialize(file)) }
-        catch { return .failure(.pairingSaveFailed) }
-        #endif
-    }
-}
-
-// Owner is read only on the main queue. The worker retains this box until all C callbacks finish.
-private final class PairCallbacks: @unchecked Sendable {
-    weak var owner: PairingService?
-    init(owner: PairingService) { self.owner = owner }
-}
-
-private func pairingPIN(_ pin: UnsafePointer<CChar>?, _ context: UnsafeMutableRawPointer?) {
-    guard let pin, let context else { return }
-    let value = String(cString: pin)
-    let box = Unmanaged<PairCallbacks>.fromOpaque(context).takeUnretainedValue()
-    DispatchQueue.main.async { box.owner?.showPIN(value) }
-}
-
-private func pairingConnected(_ context: UnsafeMutableRawPointer?) {
-    guard let context else { return }
-    let box = Unmanaged<PairCallbacks>.fromOpaque(context).takeUnretainedValue()
-    DispatchQueue.main.async { box.owner?.connected() }
-}
-
-private func pairingListening(_ port: UInt16, _ identifier: UnsafePointer<CChar>?,
-    _ name: UnsafePointer<CChar>?, _ model: UnsafePointer<CChar>?, _ authTag: UnsafePointer<CChar>?,
-    _ version: UnsafePointer<CChar>?, _ minimumVersion: UnsafePointer<CChar>?, _ context: UnsafeMutableRawPointer?) {
-    guard let context, let identifier, let name, let model, let authTag, let version, let minimumVersion else { return }
-    let box = Unmanaged<PairCallbacks>.fromOpaque(context).takeUnretainedValue()
-    let values = (String(cString: identifier), String(cString: name), String(cString: model),
-        String(cString: authTag), String(cString: version), String(cString: minimumVersion))
-    DispatchQueue.main.async {
-        box.owner?.listening(port: port, identifier: values.0, name: values.1, model: values.2,
-            authTag: values.3, version: values.4, minimumVersion: values.5)
+        let fresh = UUID().uuidString
+        UserDefaults.standard.set(fresh, forKey: key)
+        return fresh
     }
 }

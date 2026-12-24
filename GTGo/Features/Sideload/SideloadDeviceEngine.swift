@@ -4,8 +4,8 @@ import idevice
 import Darwin
 #endif
 
-/// 通过本地回环 RPPairing/RSD 访问设备服务：应用列表、卸载、AFC 上传与安装。
-/// 6.x 固定使用 127.0.0.1 本机回环，不依赖外部 VPN。
+/// 通过本机回环 lockdownd（62078）→ CoreDeviceProxy → RSD 访问设备服务：
+/// 应用列表、卸载、AFC 上传与安装，不依赖第三方 VPN。
 enum SideloadDeviceEngine {
     private static let queue = DispatchQueue(label: "com.ddh.gtgo.sideload.device", qos: .userInitiated)
 
@@ -148,55 +148,22 @@ enum SideloadDeviceEngine {
         }
     }
 
-    private static func openTunnel(pairingPath: String) throws -> (adapter: OpaquePointer, handshake: OpaquePointer) {
+    private static func openTunnel(pairingPath: String) throws -> DirectDeviceTunnel {
         guard FileManager.default.fileExists(atPath: pairingPath) else {
             throw SideloadDeviceError.pairingMissing
         }
         guard NetworkStatus.hasWiFiAddress || LocalLoopback.hasUsableInterface else {
             throw SideloadDeviceError.pairedHostUnavailable
         }
-
-        idevice_set_global_timeout(20)
-        var pairing: OpaquePointer?
-        try check(pairingPath.withCString { rp_pairing_file_read($0, &pairing) }, "读取配对记录")
-        guard let pairing else { throw SideloadDeviceError.serviceFailed("读取配对记录", "未返回记录") }
-        defer { rp_pairing_file_free(pairing) }
-
-        var address = sockaddr_in()
-        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        address.sin_family = sa_family_t(AF_INET)
-        address.sin_port = in_port_t(NetworkStatus.tunnelPort).bigEndian
-        guard NetworkStatus.localHost.withCString({ inet_pton(AF_INET, $0, &address.sin_addr) }) == 1 else {
-            throw SideloadDeviceError.pairedHostUnavailable
+        do {
+            return try DirectDeviceTunnel.open(pairingPath: pairingPath,
+                                               label: "GTGoSideload",
+                                               timeout: 20)
+        } catch let error as DeviceLinkError {
+            throw SideloadDeviceError.serviceFailed("建立本机直连", error.localizedDescription)
+        } catch {
+            throw SideloadDeviceError.serviceFailed("建立本机直连", error.localizedDescription)
         }
-
-        var adapter: OpaquePointer?
-        var handshake: OpaquePointer?
-        let error = withUnsafePointer(to: &address) { pointer in
-            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                aurora_tunnel_create_rppairing_with_progress(
-                    $0,
-                    socklen_t(MemoryLayout<sockaddr_in>.size),
-                    "GTGoSideload",
-                    pairing,
-                    nil,
-                    nil,
-                    &adapter,
-                    &handshake,
-                    { _, _ in }
-                )
-            }
-        }
-        if let error {
-            try check(error, "建立本机回环")
-        }
-        guard let adapter, let handshake else {
-            throw SideloadDeviceError.serviceFailed("建立本机回环", "未返回隧道")
-        }
-        if let data = try? PairingStore.serialize(pairing) {
-            try? data.write(to: URL(fileURLWithPath: pairingPath), options: [.atomic, .completeFileProtection])
-        }
-        return (adapter, handshake)
     }
 
     private static func run<T: Sendable>(pairingPath: String,
@@ -205,10 +172,7 @@ enum SideloadDeviceEngine {
             queue.async {
                 do {
                     let tunnel = try openTunnel(pairingPath: pairingPath)
-                    defer {
-                        rsd_handshake_free(tunnel.handshake)
-                        adapter_free(tunnel.adapter)
-                    }
+                    defer { tunnel.close() }
                     continuation.resume(returning: try body(tunnel.adapter, tunnel.handshake))
                 } catch {
                     continuation.resume(throwing: error)

@@ -20,7 +20,7 @@ struct BlinkSettingsView: View {
                 } header: {
                     Text("回环方式")
                 } footer: {
-                    Text("Wi-Fi 或热点本地回环，不占用系统 VPN。")
+                    Text("Wi-Fi/热点本机直连，不占用 VPN。")
                 }
 
                 Section {
@@ -38,7 +38,7 @@ struct BlinkSettingsView: View {
                 } header: {
                     Text("连接状态")
                 } footer: {
-                    Text("本地回环不占用系统 VPN。")
+                    Text("本机直连不占用 VPN。")
                 }
 
                 Section {
