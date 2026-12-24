@@ -317,6 +317,42 @@ struct SideloadSettingsSection: View {
                     .foregroundStyle(Theme.accent)
                 }
             }
+            if manager.scheduledRenewal == .custom {
+                Stepper(value: $manager.customIntervalValue, in: 1...manager.customIntervalMaxValue) {
+                    Text("间隔 \(manager.customIntervalValue) \(manager.customIntervalUnit.title)")
+                }
+                HStack {
+                    Text("间隔单位")
+                    Spacer()
+                    Menu {
+                        ForEach(SideloadIntervalUnit.allCases) { unit in
+                            Button(unit.title) { manager.setCustomIntervalUnit(unit) }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(manager.customIntervalUnit.title)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.caption2)
+                        }
+                        .foregroundStyle(Theme.accent)
+                    }
+                }
+                Toggle("时间窗口", isOn: $manager.customWindowEnabled)
+                if manager.customWindowEnabled {
+                    DatePicker("开始时间",
+                               selection: Binding(
+                                   get: { manager.customWindowStartDate },
+                                   set: { manager.setCustomWindowStart($0) }
+                               ),
+                               displayedComponents: .hourAndMinute)
+                    DatePicker("结束时间",
+                               selection: Binding(
+                                   get: { manager.customWindowEndDate },
+                                   set: { manager.setCustomWindowEnd($0) }
+                               ),
+                               displayedComponents: .hourAndMinute)
+                }
+            }
             HStack {
                 Text("快捷续签目标")
                 Spacer()
@@ -339,7 +375,7 @@ struct SideloadSettingsSection: View {
         } header: {
             Text("续签设置")
         } footer: {
-            Text("到期前一天推送提醒；后台按系统调度执行。")
+            Text(manager.scheduleFooter)
         }
     }
 }

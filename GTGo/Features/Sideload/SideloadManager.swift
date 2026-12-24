@@ -9,6 +9,7 @@ enum SideloadSchedule: String, CaseIterable, Identifiable, Sendable {
     case daily
     case every3Days
     case weekly
+    case custom
 
     var id: String { rawValue }
 
@@ -18,6 +19,7 @@ enum SideloadSchedule: String, CaseIterable, Identifiable, Sendable {
         case .daily: return "每天"
         case .every3Days: return "每 3 天"
         case .weekly: return "每周"
+        case .custom: return "自定义"
         }
     }
 
@@ -27,6 +29,7 @@ enum SideloadSchedule: String, CaseIterable, Identifiable, Sendable {
         case .daily: return 24 * 3600
         case .every3Days: return 3 * 24 * 3600
         case .weekly: return 7 * 24 * 3600
+        case .custom: return 0
         }
     }
 
@@ -45,6 +48,33 @@ enum SideloadSettingsKeys {
     static let anisetteMode = "sideload.anisetteMode"
     static let anisetteManualServer = "sideload.anisetteManualServer"
     static let anisetteCustomServer = "sideload.anisetteCustomServer"
+    static let customIntervalValue = "sideload.customIntervalValue"
+    static let customIntervalUnit = "sideload.customIntervalUnit"
+    static let customWindowEnabled = "sideload.customWindowEnabled"
+    static let customWindowStart = "sideload.customWindowStart"
+    static let customWindowEnd = "sideload.customWindowEnd"
+}
+
+enum SideloadScheduleConfig {
+    static func interval(defaults: UserDefaults = .standard) -> TimeInterval {
+        let schedule = SideloadSchedule.current
+        if schedule == .custom {
+            let value = max(1, defaults.integer(forKey: SideloadSettingsKeys.customIntervalValue) == 0
+                            ? 12 : defaults.integer(forKey: SideloadSettingsKeys.customIntervalValue))
+            let unit = SideloadIntervalUnit(rawValue: defaults.string(forKey: SideloadSettingsKeys.customIntervalUnit) ?? "") ?? .hours
+            return TimeInterval(value) * unit.seconds
+        }
+        return schedule.interval
+    }
+
+    static func window(defaults: UserDefaults = .standard) -> SideloadClockWindow {
+        let enabled = defaults.object(forKey: SideloadSettingsKeys.customWindowEnabled) as? Bool ?? true
+        let start = defaults.object(forKey: SideloadSettingsKeys.customWindowStart) as? Int ?? 120
+        let end = defaults.object(forKey: SideloadSettingsKeys.customWindowEnd) as? Int ?? 360
+        return SideloadClockWindow(enabled: enabled,
+                                   startMinutes: min(max(start, 0), 1439),
+                                   endMinutes: min(max(end, 0), 1439))
+    }
 }
 
 struct SideloadTwoFactorChallenge: Identifiable {
@@ -104,6 +134,49 @@ final class SideloadManager: ObservableObject {
         }
     }
 
+    @Published var customIntervalValue: Int = {
+        let value = UserDefaults.standard.integer(forKey: SideloadSettingsKeys.customIntervalValue)
+        return value > 0 ? value : 12
+    }() {
+        didSet {
+            guard oldValue != customIntervalValue else { return }
+            defaults.set(customIntervalValue, forKey: SideloadSettingsKeys.customIntervalValue)
+            SideloadRenewScheduler.scheduleIfNeeded()
+        }
+    }
+
+    @Published var customIntervalUnit: SideloadIntervalUnit = SideloadIntervalUnit(rawValue: UserDefaults.standard.string(forKey: SideloadSettingsKeys.customIntervalUnit) ?? "") ?? .hours {
+        didSet {
+            guard oldValue != customIntervalUnit else { return }
+            defaults.set(customIntervalUnit.rawValue, forKey: SideloadSettingsKeys.customIntervalUnit)
+            SideloadRenewScheduler.scheduleIfNeeded()
+        }
+    }
+
+    @Published var customWindowEnabled: Bool = UserDefaults.standard.object(forKey: SideloadSettingsKeys.customWindowEnabled) as? Bool ?? true {
+        didSet {
+            guard oldValue != customWindowEnabled else { return }
+            defaults.set(customWindowEnabled, forKey: SideloadSettingsKeys.customWindowEnabled)
+            SideloadRenewScheduler.scheduleIfNeeded()
+        }
+    }
+
+    @Published var customWindowStartMinutes: Int = UserDefaults.standard.object(forKey: SideloadSettingsKeys.customWindowStart) as? Int ?? 120 {
+        didSet {
+            guard oldValue != customWindowStartMinutes else { return }
+            defaults.set(customWindowStartMinutes, forKey: SideloadSettingsKeys.customWindowStart)
+            SideloadRenewScheduler.scheduleIfNeeded()
+        }
+    }
+
+    @Published var customWindowEndMinutes: Int = UserDefaults.standard.object(forKey: SideloadSettingsKeys.customWindowEnd) as? Int ?? 360 {
+        didSet {
+            guard oldValue != customWindowEndMinutes else { return }
+            defaults.set(customWindowEndMinutes, forKey: SideloadSettingsKeys.customWindowEnd)
+            SideloadRenewScheduler.scheduleIfNeeded()
+        }
+    }
+
     @Published var anisetteMode: SideloadAnisetteMode = SideloadAnisetteMode(rawValue: UserDefaults.standard.string(forKey: SideloadSettingsKeys.anisetteMode) ?? "") ?? .automatic {
         didSet {
             guard oldValue != anisetteMode else { return }
@@ -151,6 +224,53 @@ final class SideloadManager: ObservableObject {
 
     var activeAccount: SideloadAccount? { accounts.first }
 
+    var customIntervalMaxValue: Int { customIntervalUnit == .hours ? 168 : 30 }
+
+    func setCustomIntervalUnit(_ unit: SideloadIntervalUnit) {
+        customIntervalUnit = unit
+        let maxValue = unit == .hours ? 168 : 30
+        if customIntervalValue > maxValue { customIntervalValue = maxValue }
+        if customIntervalValue < 1 { customIntervalValue = 1 }
+    }
+
+    var scheduleFooter: String {
+        guard scheduledRenewal == .custom else {
+            return "到期前一天推送提醒；后台按系统调度执行。"
+        }
+        let unit = customIntervalUnit.title
+        let window = SideloadScheduleConfig.window()
+        if customWindowEnabled && !window.isAllDay {
+            return "每 \(customIntervalValue) \(unit)，在 \(window.displayText) 时间窗口内后台执行。"
+        }
+        return "每 \(customIntervalValue) \(unit)后台执行，由系统调度。"
+    }
+
+    var customWindowStartDate: Date {
+        dateFromMinutes(customWindowStartMinutes)
+    }
+
+    var customWindowEndDate: Date {
+        dateFromMinutes(customWindowEndMinutes)
+    }
+
+    func setCustomWindowStart(_ date: Date) {
+        customWindowStartMinutes = minutesFrom(date)
+    }
+
+    func setCustomWindowEnd(_ date: Date) {
+        customWindowEndMinutes = minutesFrom(date)
+    }
+
+    private func dateFromMinutes(_ minutes: Int) -> Date {
+        let start = Calendar.current.startOfDay(for: Date())
+        return Calendar.current.date(byAdding: .minute, value: minutes, to: start) ?? start
+    }
+
+    private func minutesFrom(_ date: Date) -> Int {
+        let comps = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return min(max((comps.hour ?? 0) * 60 + (comps.minute ?? 0), 0), 1439)
+    }
+
     var quickActionTargetTitle: String {
         let target = quickActionBundleID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !target.isEmpty else { return "全部应用" }
@@ -182,8 +302,10 @@ final class SideloadManager: ObservableObject {
         guard autoRenewEnabled, !isBusy else { return }
         var due = dueItemIDs()
         if scheduledRenewal != .off {
+            let windowOK = scheduledRenewal != .custom || SideloadScheduleConfig.window().contains(Date())
+            let interval = SideloadScheduleConfig.interval()
             let last = defaults.object(forKey: SideloadSettingsKeys.lastScheduledRun) as? Date
-            if last == nil || Date().timeIntervalSince(last!) >= scheduledRenewal.interval {
+            if windowOK, last == nil || Date().timeIntervalSince(last!) >= interval {
                 defaults.set(Date(), forKey: SideloadSettingsKeys.lastScheduledRun)
                 due.append(contentsOf: scheduledItemIDs())
             }
@@ -403,6 +525,10 @@ final class SideloadManager: ObservableObject {
     }
 
     func performScheduledRenewal() async -> Bool {
+        if scheduledRenewal == .custom, !SideloadScheduleConfig.window().contains(Date()) {
+            SideloadRenewScheduler.scheduleIfNeeded()
+            return true
+        }
         defaults.set(Date(), forKey: SideloadSettingsKeys.lastScheduledRun)
         guard autoRenewEnabled, !isBusy else { return true }
         let ids = Array(Set(dueItemIDs() + scheduledItemIDs()))
@@ -719,7 +845,7 @@ final class SideloadManager: ObservableObject {
 
     private func scheduledItemIDs(now: Date = Date()) -> [UUID] {
         guard scheduledRenewal != .off else { return [] }
-        let interval = scheduledRenewal.interval
+        let interval = SideloadScheduleConfig.interval()
         return library
             .filter { item in
                 guard item.expirationDate != nil else { return false }
@@ -902,7 +1028,16 @@ enum SideloadRenewScheduler {
         let schedule = SideloadSchedule.current
         guard auto, schedule != .off else { return }
         let request = BGAppRefreshTaskRequest(identifier: taskIdentifier)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: schedule.interval)
+        let interval = SideloadScheduleConfig.interval()
+        if schedule == .custom {
+            let now = Date()
+            let last = defaults.object(forKey: SideloadSettingsKeys.lastScheduledRun) as? Date
+            let due = last.map { $0.addingTimeInterval(interval) } ?? now.addingTimeInterval(interval)
+            let window = SideloadScheduleConfig.window()
+            request.earliestBeginDate = window.nextAllowedDate(after: max(due, now))
+        } else {
+            request.earliestBeginDate = Date(timeIntervalSinceNow: interval)
+        }
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {

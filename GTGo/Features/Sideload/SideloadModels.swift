@@ -66,6 +66,58 @@ struct SideloadAccountApp: Identifiable, Hashable, Sendable {
     var latestExpiration: Date? { profileExpirations.max() }
 }
 
+
+enum SideloadIntervalUnit: String, CaseIterable, Identifiable, Sendable {
+    case hours
+    case days
+
+    var id: String { rawValue }
+    var title: String { self == .hours ? "小时" : "天" }
+    var shortTitle: String { self == .hours ? "小时" : "天" }
+
+    var seconds: TimeInterval {
+        self == .hours ? 3600 : 86400
+    }
+}
+
+struct SideloadClockWindow: Equatable, Sendable {
+    let enabled: Bool
+    let startMinutes: Int
+    let endMinutes: Int
+
+    var isAllDay: Bool { !enabled || startMinutes == endMinutes }
+
+    func contains(_ date: Date, calendar: Calendar = .current) -> Bool {
+        guard !isAllDay else { return true }
+        let comps = calendar.dateComponents([.hour, .minute], from: date)
+        let minutes = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+        if startMinutes < endMinutes {
+            return minutes >= startMinutes && minutes < endMinutes
+        }
+        return minutes >= startMinutes || minutes < endMinutes
+    }
+
+    func nextAllowedDate(after date: Date, calendar: Calendar = .current) -> Date {
+        guard !isAllDay else { return date }
+        if contains(date, calendar: calendar) { return date }
+        var comps = calendar.dateComponents([.year, .month, .day], from: date)
+        comps.hour = startMinutes / 60
+        comps.minute = startMinutes % 60
+        comps.second = 0
+        var candidate = calendar.date(from: comps) ?? date
+        if candidate <= date {
+            candidate = calendar.date(byAdding: .day, value: 1, to: candidate) ?? candidate
+        }
+        return candidate
+    }
+
+    var displayText: String {
+        guard enabled else { return "全天" }
+        return String(format: "%02d:%02d–%02d:%02d", startMinutes / 60, startMinutes % 60,
+                      endMinutes / 60, endMinutes % 60)
+    }
+}
+
 enum SideloadAnisetteMode: String, CaseIterable, Identifiable, Sendable {
     case automatic
     case manual
