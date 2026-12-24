@@ -128,6 +128,42 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.2.1-beta.177",
+              "buildVersion": "177",
+              "date": "2026-12-24T11:35:00Z",
+              "size": 5202046,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.2.1-beta.177/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 修复 6.x 测试版更新检查未读取 6.x 更新源、无法发现 6 系列新版本的问题；\n- 6.x 默认更新源改为 gtgo-side 的 appcast.json，nightly 合并 5.x / 6.x 测试版本并按版本号排序；\n- 6.x 位置回环保持固定本地回环。\n最低系统 iOS 15.0；真机侧载链路待真机验收。"
+            },
+            {
+              "version": "6.2.0-beta.176",
+              "buildVersion": "176",
+              "date": "2026-12-24T07:37:00Z",
+              "size": 5202037,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.2.0-beta.176/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 定时续签新增自定义间隔与时间窗口（小时/天、开始/结束时间，支持跨午夜）；\n- 权限自检全面展示定位、通知、相机、相册、麦克风、本地网络与后台 App 刷新并支持请求/跳转设置；\n- 6.x 位置回环保持固定本地回环。\n最低系统 iOS 15.0；真机 Apple ID、权限与后台调度待真机验收。"
+            },
+            {
+              "version": "6.1.0-beta.174",
+              "buildVersion": "174",
+              "date": "2026-12-24T05:50:00Z",
+              "size": 5184207,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.1.0-beta.174/com.ddh.GTGo.ipa",
+              "localizedDescription": "6.x 测试分支（gtgo-side）侧载增强：\n- 深链 gtgo://renew?bundleId=、App Intent 可选应用 ID、主屏快捷目标可在侧载设置中指定单个应用；\n- 查询 Apple Developer 账户 App ID（包含未安装到本机的应用）及描述文件数量；\n- Anisette 支持自动选择、手动选择、自定义服务器、本机 ODA；\n- 设备配对入口移至设置一级页面并以上浮抽屉管理，位置与侧载共用本机配对，仅在任一功能启用时显示；\n- 6.x 位置回环保持固定本地回环。"
+            },
+            {
+              "version": "6.0.0-beta.173",
+              "buildVersion": "173",
+              "date": "2026-12-24T04:40:00Z",
+              "size": 5140123,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.0.0-beta.173/com.ddh.GTGo.ipa",
+              "localizedDescription": "6.0 独立测试分支首个版本（不覆盖 5.x）：\n- 位置回环在 6.x 固定为本地回环，不再提供回环方式选择；\n- 新增「侧载」选项卡：Apple ID 登录、证书/描述文件、IPA 书库、重签名安装、本机应用列表与卸载；\n- 新增到期前一天提醒、自动续签、提前续签天数与定时续签（关闭/每天/3天/每周）；\n- 新增深链 gtgo://renew / gtgo://sideload、App Intent 与主屏长按快捷「一键续签」；\n- 通过 Wi-Fi/热点本地回环访问设备服务，不依赖 LocalDevVPN。\n最低系统 iOS 15.0；真机 Apple ID 签名/安装链路需在设备上验收。"
+            },
+            {
               "version": "5.2.1-beta.175",
               "buildVersion": "175",
               "date": "2026-12-24T06:00:00Z",
