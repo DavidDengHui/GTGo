@@ -53,6 +53,68 @@ struct InstalledDeviceApp: Identifiable, Hashable, Sendable {
     var id: String { bundleIdentifier }
 }
 
+
+struct SideloadAccountApp: Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    let bundleIdentifier: String
+    let profileCount: Int
+    let profileExpirations: [Date]
+    let isInstalled: Bool
+    let isInLibrary: Bool
+
+    var latestExpiration: Date? { profileExpirations.max() }
+}
+
+enum SideloadAnisetteMode: String, CaseIterable, Identifiable, Sendable {
+    case automatic
+    case manual
+    case custom
+    case local
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .automatic: return "自动选择"
+        case .manual: return "手动选择"
+        case .custom: return "自定义服务器"
+        case .local: return "本机"
+        }
+    }
+
+    var footer: String {
+        switch self {
+        case .automatic: return "自动拉取服务器列表并故障转移。"
+        case .manual: return "从推荐列表中选择一个 Anisette 服务器。"
+        case .custom: return "填写自定义 HTTP(S) Anisette 服务器地址。"
+        case .local: return "使用本机 ADI 组件，首次需联网下载。"
+        }
+    }
+}
+
+struct SideloadAnisetteConfiguration: Sendable {
+    let mode: SideloadAnisetteMode
+    let manualServer: String
+    let customServer: String
+}
+
+struct SideloadAnisetteServerOption: Identifiable, Hashable, Sendable {
+    let name: String
+    let address: String
+    var id: String { address }
+}
+
+enum SideloadQuickTarget {
+    static let key = "sideload.quickActionBundleID"
+
+    static var current: String? {
+        guard let value = UserDefaults.standard.string(forKey: key),
+              !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return value
+    }
+}
+
 enum SideloadDeviceError: LocalizedError, Sendable {
     case simulatorUnsupported
     case pairingMissing

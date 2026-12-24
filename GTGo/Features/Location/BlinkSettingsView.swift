@@ -4,10 +4,6 @@ import UIKit
 struct BlinkSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: BlinkModel
-    @ObservedObject var pairing: PairingService
-    @State private var importing = false
-    @State private var confirmForget = false
-    @State private var importError: String?
 
     /// When embedded in a parent NavigationStack, suppress the local NavigationStack and toolbar.
     var embedded = false
@@ -46,19 +42,9 @@ struct BlinkSettingsView: View {
                 }
 
                 Section {
-                    pairingContent
-                } header: {
-                    Text("设备配对")
-                } footer: {
-                    Text(pairing.hasPairing && model.isSimulating
-                         ? "模拟中不能删除配对，请先恢复定位。"
-                         : pairing.status)
-                }
-
-                Section {
                     VStack(alignment: .leading, spacing: 9) {
                         step(1, "连接 Wi-Fi 或开启个人热点。")
-                        step(2, "完成配对或导入文件。")
+                        step(2, "在设置→设备配对完成配对。")
                         step(3, "地图选点后传送到此处。")
                         step(4, "DDI 提示用 StikDebug/Xcode。")
                         step(5, "恢复后无需关闭 Wi-Fi。")
@@ -95,34 +81,6 @@ struct BlinkSettingsView: View {
                     }
                 }
             }
-            .sheet(isPresented: $importing) {
-                DocumentPicker { url in
-                    importing = false
-                    do {
-                        try pairing.importFile(url)
-                        Task { await model.checkTunnel() }
-                    } catch {
-                        importError = error.localizedDescription
-                    }
-                } onCancel: {
-                    importing = false
-                }
-            }
-            .alert("导入失败", isPresented: Binding(
-                get: { importError != nil },
-                set: { if !$0 { importError = nil } }
-            )) {
-                Button("好", role: .cancel) {}
-            } message: {
-                Text(importError ?? "")
-            }
-            .confirmationDialog("删除配对文件？", isPresented: $confirmForget, titleVisibility: .visible) {
-                Button("删除配对", role: .destructive) { pairing.forget() }
-                Button("取消", role: .cancel) {}
-            } message: {
-                Text("删除后需要重新配对才能继续使用。")
-            }
-
         if embedded {
             content
         } else {
@@ -174,46 +132,6 @@ struct BlinkSettingsView: View {
                     .buttonStyle(.borderless)
                     .font(.subheadline)
             }
-        }
-    }
-
-    @ViewBuilder
-    private var pairingContent: some View {
-        if pairing.isBusy {
-            if let pin = pairing.pin {
-                VStack(spacing: 8) {
-                    Text(pin)
-                        .font(.system(size: 38, weight: .bold, design: .monospaced))
-                        .tracking(10)
-                    Text("在系统提示中输入上面的 6 位数字")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-            }
-            Text(pairing.status)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Button("取消配对", role: .destructive) { pairing.cancel() }
-        } else if pairing.hasPairing {
-            Label("已保存配对文件", systemImage: "checkmark.seal.fill")
-                .foregroundStyle(.green)
-            Button { importing = true } label: {
-                Label("导入其他配对文件…", systemImage: "doc.badge.plus")
-            }
-            Button("删除并重新配对", role: .destructive) { confirmForget = true }
-                .disabled(model.isSimulating)
-        } else {
-            Button { pairing.start() } label: {
-                Label("开始本机配对（iOS 27+）", systemImage: "person.badge.key")
-            }
-            Button { importing = true } label: {
-                Label("导入 RPPairing 文件…", systemImage: "doc.badge.plus")
-            }
-            Text("保持 Wi-Fi，到系统配对页输入验证码。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 

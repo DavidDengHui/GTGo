@@ -305,7 +305,14 @@ struct RootView: View {
             switchToTab(.sideload)
         case "renew", "renewall", "renewsideload":
             switchToTab(.sideload)
-            router.enqueue(.renewSideload(bundleID: nil))
+            let queryKeys = ["bundleId", "bundleID", "bundle", "appId", "appID", "id"]
+            let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            let queryTarget = queryKeys.compactMap { key in
+                components?.queryItems?.first(where: { $0.name == key })?.value
+            }.first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+            let pathTarget = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let target = queryTarget ?? (pathTarget.isEmpty ? nil : pathTarget)
+            router.enqueue(.renewSideload(bundleID: target))
         case "selffieldwork", "fieldwork", "mobilesignin":
             router.enqueue(.openHCMPage(.mobileSignIn))
         default:
@@ -366,9 +373,8 @@ struct RootView: View {
         case .renewSideload(let bundleID):
             switchToTab(.sideload)
             Task {
-                if let bundleID,
-                   let item = SideloadManager.shared.library.first(where: { $0.bundleIdentifier == bundleID }) {
-                    _ = await SideloadManager.shared.renewItem(id: item.id, silent: false)
+                if let bundleID, !bundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    _ = await SideloadManager.shared.renew(appID: bundleID, silent: false)
                 } else {
                     _ = await SideloadManager.shared.renewAll(force: true, silent: false)
                 }

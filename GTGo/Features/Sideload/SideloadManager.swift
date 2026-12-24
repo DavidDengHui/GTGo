@@ -42,6 +42,9 @@ enum SideloadSettingsKeys {
     static let renewLeadDays = "sideload.renewLeadDays"
     static let schedule = "sideload.schedule"
     static let lastScheduledRun = "sideload.lastScheduledRun"
+    static let anisetteMode = "sideload.anisetteMode"
+    static let anisetteManualServer = "sideload.anisetteManualServer"
+    static let anisetteCustomServer = "sideload.anisetteCustomServer"
 }
 
 struct SideloadTwoFactorChallenge: Identifiable {
@@ -56,6 +59,8 @@ final class SideloadManager: ObservableObject {
     @Published private(set) var accounts: [SideloadAccount] = []
     @Published private(set) var library: [SideloadedIPA] = []
     @Published private(set) var installedApps: [InstalledDeviceApp] = []
+    @Published private(set) var accountApps: [SideloadAccountApp] = []
+    @Published private(set) var isLoadingAccountApps = false
     @Published private(set) var isBusy = false
     @Published var busyText: String?
     @Published var errorMessage: String?
@@ -99,6 +104,34 @@ final class SideloadManager: ObservableObject {
         }
     }
 
+    @Published var anisetteMode: SideloadAnisetteMode = SideloadAnisetteMode(rawValue: UserDefaults.standard.string(forKey: SideloadSettingsKeys.anisetteMode) ?? "") ?? .automatic {
+        didSet {
+            guard oldValue != anisetteMode else { return }
+            defaults.set(anisetteMode.rawValue, forKey: SideloadSettingsKeys.anisetteMode)
+        }
+    }
+
+    @Published var anisetteManualServer: String = UserDefaults.standard.string(forKey: SideloadSettingsKeys.anisetteManualServer) ?? SideloadSigningService.knownAnisetteServers[0].address {
+        didSet {
+            guard oldValue != anisetteManualServer else { return }
+            defaults.set(anisetteManualServer, forKey: SideloadSettingsKeys.anisetteManualServer)
+        }
+    }
+
+    @Published var anisetteCustomServer: String = UserDefaults.standard.string(forKey: SideloadSettingsKeys.anisetteCustomServer) ?? "" {
+        didSet {
+            guard oldValue != anisetteCustomServer else { return }
+            defaults.set(anisetteCustomServer, forKey: SideloadSettingsKeys.anisetteCustomServer)
+        }
+    }
+
+    @Published var quickActionBundleID: String = UserDefaults.standard.string(forKey: SideloadQuickTarget.key) ?? "" {
+        didSet {
+            guard oldValue != quickActionBundleID else { return }
+            defaults.set(quickActionBundleID, forKey: SideloadQuickTarget.key)
+        }
+    }
+
     private let defaults = UserDefaults.standard
     private var twoFactorContinuation: CheckedContinuation<TwoFactorResponse, Error>?
     private var isDemoMode: Bool {
@@ -118,6 +151,17 @@ final class SideloadManager: ObservableObject {
 
     var activeAccount: SideloadAccount? { accounts.first }
 
+    var quickActionTargetTitle: String {
+        let target = quickActionBundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { return "全部应用" }
+        if let item = libraryItem(matching: target) { return item.name }
+        return target
+    }
+
+    var manualServerTitle: String {
+        SideloadSigningService.knownAnisetteServers.first { $0.address == anisetteManualServer }?.name ?? anisetteManualServer
+    }
+
     func account(for item: SideloadedIPA) -> SideloadAccount? {
         if let id = item.accountID, let match = accounts.first(where: { $0.id == id }) { return match }
         return activeAccount
@@ -131,7 +175,7 @@ final class SideloadManager: ObservableObject {
 
     func handleForeground() async {
         SideloadRenewScheduler.scheduleIfNeeded()
-        if notificationsEnabled && !library.isEmpty {
+        if notificationsEnabled && !library.isEmpty && !isDemoMode {
             requestNotificationPermissionIfNeeded()
         }
         rescheduleNotifications()
@@ -172,9 +216,13 @@ final class SideloadManager: ObservableObject {
         }
 
         do {
+            let anisette = SideloadAnisetteConfiguration(mode: anisetteMode,
+                                                         manualServer: anisetteManualServer,
+                                                         customServer: anisetteCustomServer)
             let (auth, teams) = try await SideloadSigningService.authenticate(
                 appleID: trimmed,
                 password: password,
+                anisette: anisette,
                 verificationHandler: { [weak self] request in
                     guard let self else { throw DeveloperPortalError.userCancelled }
                     return try await self.handleTwoFactor(request)
@@ -218,6 +266,7 @@ final class SideloadManager: ObservableObject {
             statusMessage = "已登录 \(account.displayName)（\(account.teamName)）"
             if notificationsEnabled { requestNotificationPermissionIfNeeded() }
             rescheduleNotifications()
+            await refreshAccountApps()
             return true
         } catch {
             errorMessage = friendly(error)
@@ -233,6 +282,7 @@ final class SideloadManager: ObservableObject {
             }
         }
         accounts = []
+        accountApps = []
         try? SideloadStore.saveAccounts([])
         statusMessage = "已退出登录"
     }
@@ -290,6 +340,23 @@ final class SideloadManager: ObservableObject {
         library.removeAll { $0.id == item.id }
         try? SideloadStore.saveLibrary(library)
         cancelExpiryNotification(for: item)
+    }
+
+    func libraryItem(matching appID: String) -> SideloadedIPA? {
+        let target = appID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { return nil }
+        return library.first {
+            $0.bundleIdentifier.caseInsensitiveCompare(target) == .orderedSame
+                || $0.id.uuidString.caseInsensitiveCompare(target) == .orderedSame
+        }
+    }
+
+    func renew(appID: String, silent: Bool = false) async -> Bool {
+        guard let item = libraryItem(matching: appID) else {
+            if !silent { errorMessage = "未找到应用：\(appID)" }
+            return false
+        }
+        return await renewItem(id: item.id, silent: silent)
     }
 
     func renewItem(id: UUID, silent: Bool = false) async -> Bool {
@@ -519,7 +586,7 @@ final class SideloadManager: ObservableObject {
 
         guard PairingStore.exists() else {
             installedApps = []
-            deviceMessage = "请先在位置设置完成设备配对"
+            deviceMessage = "请先在设置→设备配对完成配对"
             return
         }
         guard LocalLoopback.hasUsableInterface else {
@@ -532,9 +599,81 @@ final class SideloadManager: ObservableObject {
             let pairingPath = try PairingStore.fileURL().path
             installedApps = try await SideloadDeviceEngine.fetchInstalledApps(pairingPath: pairingPath)
             deviceMessage = installedApps.isEmpty ? "未读取到用户应用" : ""
+            updateAccountAppFlags()
         } catch {
             installedApps = []
             deviceMessage = friendly(error)
+        }
+    }
+
+    /// 查询 Apple Developer 账户下的 App ID（包含未安装到本机的应用）及其描述文件数量。
+    func refreshAccountApps() async {
+        #if DEBUG
+        if isDemoMode {
+            accountApps = Self.demoAccountApps
+            return
+        }
+        #endif
+        guard let account = activeAccount else {
+            accountApps = []
+            return
+        }
+        guard let auth = try? JSONDecoder().decode(AuthSession.self, from: account.sessionData) else {
+            accountApps = []
+            return
+        }
+        isLoadingAccountApps = true
+        defer { isLoadingAccountApps = false }
+        let portal = DeveloperPortal()
+        var team = Team(identifier: account.teamIdentifier,
+                        name: account.teamName,
+                        type: TeamType(rawValue: account.teamTypeRaw) ?? .free,
+                        account: auth.account)
+        team.account = auth.account
+        do {
+            let apps = try await portal.fetchAppIDs(for: team, session: auth.session)
+            let profiles = (try? await portal.listProvisioningProfiles(includeTeamProfiles: true,
+                                                                       for: team,
+                                                                       session: auth.session)) ?? []
+            var profilesByBundle: [String: [Date]] = [:]
+            for profile in profiles {
+                guard let bundle = profile.bundleIdentifier else { continue }
+                profilesByBundle[bundle.lowercased(), default: []].append(profile.dateExpire)
+            }
+            let installed = Set(installedApps.map { $0.bundleIdentifier.lowercased() })
+            let libraryIDs = Set(library.map { $0.bundleIdentifier.lowercased() })
+            accountApps = apps.map { app in
+                let key = app.bundleIdentifier.lowercased()
+                let dates = profilesByBundle[key] ?? []
+                return SideloadAccountApp(id: app.identifier,
+                                          name: app.name,
+                                          bundleIdentifier: app.bundleIdentifier,
+                                          profileCount: dates.count,
+                                          profileExpirations: dates.sorted(),
+                                          isInstalled: installed.contains(key),
+                                          isInLibrary: libraryIDs.contains(key))
+            }.sorted { lhs, rhs in
+                if lhs.isInstalled != rhs.isInstalled { return lhs.isInstalled && !rhs.isInstalled }
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            }
+        } catch {
+            errorMessage = friendly(error)
+        }
+    }
+
+    private func updateAccountAppFlags() {
+        guard !accountApps.isEmpty else { return }
+        let installed = Set(installedApps.map { $0.bundleIdentifier.lowercased() })
+        let libraryIDs = Set(library.map { $0.bundleIdentifier.lowercased() })
+        accountApps = accountApps.map { app in
+            let key = app.bundleIdentifier.lowercased()
+            return SideloadAccountApp(id: app.id,
+                                      name: app.name,
+                                      bundleIdentifier: app.bundleIdentifier,
+                                      profileCount: app.profileCount,
+                                      profileExpirations: app.profileExpirations,
+                                      isInstalled: installed.contains(key),
+                                      isInLibrary: libraryIDs.contains(key))
         }
     }
 
@@ -716,7 +855,26 @@ final class SideloadManager: ObservableObject {
                           profileName: "Demo Profile")
         ]
         installedApps = Self.demoInstalledApps
+        accountApps = Self.demoAccountApps
     }
+
+    private static let demoAccountApps: [SideloadAccountApp] = [
+        SideloadAccountApp(id: "DEMOAPP001", name: "示例应用",
+                           bundleIdentifier: "com.example.demoapp",
+                           profileCount: 1,
+                           profileExpirations: [Date().addingTimeInterval(7 * 24 * 3600)],
+                           isInstalled: true, isInLibrary: true),
+        SideloadAccountApp(id: "DEMOSIDE002", name: "SideStore",
+                           bundleIdentifier: "com.example.sidestore",
+                           profileCount: 1,
+                           profileExpirations: [Date().addingTimeInterval(4 * 24 * 3600)],
+                           isInstalled: true, isInLibrary: true),
+        SideloadAccountApp(id: "DEMOREMOTE3", name: "云端示例（未安装）",
+                           bundleIdentifier: "com.example.remote",
+                           profileCount: 1,
+                           profileExpirations: [Date().addingTimeInterval(14 * 24 * 3600)],
+                           isInstalled: false, isInLibrary: false)
+    ]
     #endif
 }
 

@@ -53,7 +53,11 @@ struct MapScreen: View {
             if model.tunnelState == .offline || !model.pairing.hasPairing {
                 Button("打开设置") {
                     model.errorMessage = nil
-                    AppRouter.shared.goToLocationSettings()
+                    if model.pairing.hasPairing {
+                        AppRouter.shared.goToLocationSettings()
+                    } else {
+                        AppRouter.shared.goToDevicePairing()
+                    }
                 }
             }
             Button("好", role: .cancel) { model.errorMessage = nil }
@@ -72,7 +76,7 @@ struct MapScreen: View {
                 #endif
                 if !stay {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                        AppRouter.shared.goToLocationSettings()
+                        AppRouter.shared.goToDevicePairing()
                     }
                 }
             }
@@ -376,7 +380,7 @@ struct MapScreen: View {
             if model.pairing.hasPairing {
                 model.checkLoopback()
             } else {
-                AppRouter.shared.goToLocationSettings()
+                AppRouter.shared.goToDevicePairing()
             }
         } label: {
             HStack(spacing: 11) {
@@ -425,7 +429,7 @@ struct MapScreen: View {
     }
 
     private var bannerSubtitle: String {
-        guard model.pairing.hasPairing else { return "点按配对或导入文件" }
+        guard model.pairing.hasPairing else { return "点按打开设备配对" }
         if !LocalLoopback.hasUsableInterface {
             return "需连接 Wi-Fi 或开启个人热点"
         }

@@ -142,14 +142,22 @@ struct StartLocationSimulationIntent: AppIntent {
 
 @available(iOS 16.0, *)
 struct RenewSideloadedAppsIntent: AppIntent {
-    static var title: LocalizedStringResource = "一键续签"
-    static var description = IntentDescription("打开侧载并续签 IPA 书库中的应用。")
+    static var title: LocalizedStringResource = "续签侧载应用"
+    static var description = IntentDescription("打开侧载并续签 IPA 书库中的应用；填写应用 ID（Bundle ID）时只续签该应用。")
     static var openAppWhenRun: Bool = true
+
+    @Parameter(title: "应用 ID", description: "可选，例如 com.example.app；留空续签全部")
+    var bundleID: String?
 
     init() {}
 
+    init(bundleID: String? = nil) {
+        self.bundleID = bundleID
+    }
+
     func perform() async throws -> some IntentResult {
-        await AppRouter.shared.enqueue(.renewSideload(bundleID: nil))
+        let trimmed = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        await AppRouter.shared.enqueue(.renewSideload(bundleID: trimmed.isEmpty ? nil : trimmed))
         return .result()
     }
 }

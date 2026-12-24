@@ -3,33 +3,25 @@ import UIKit
 import SideSign
 
 enum SideloadSigningService {
-    static let anisetteServers: [URL] = [
-        URL(string: "https://ani.sidestore.app")!,
-        URL(string: "https://new.ani.sidestore.io")!,
-        URL(string: "https://ani.sidestore.zip")!,
-        URL(string: "https://ani.sidestore.io")!
+    static let defaultServerCatalogURL = URL(string: "https://servers.sidestore.io/servers.json")!
+    static let defaultODAMetadataURL = URL(string: "https://zzz.haus/oda.json")!
+
+    static let knownAnisetteServers: [SideloadAnisetteServerOption] = [
+        .init(name: "SideStore", address: "https://ani.sidestore.app"),
+        .init(name: "SideStore New", address: "https://new.ani.sidestore.io"),
+        .init(name: "SideStore Zip", address: "https://ani.sidestore.zip"),
+        .init(name: "SideStore IO", address: "https://ani.sidestore.io"),
+        .init(name: "jkcoxson", address: "https://mac-ani.jkcoxson.com"),
+        .init(name: "Lill q", address: "https://anisette.lillq.me")
     ]
 
     static func authenticate(
         appleID: String,
         password: String,
+        anisette config: SideloadAnisetteConfiguration,
         verificationHandler: @escaping DeveloperPortal.VerificationHandler
     ) async throws -> (AuthSession, [Team]) {
-        let anisetteManager = AnisetteDataManager.shared
-        var fetched: (data: AnisetteData, newAdiBlob: Data?)?
-        var lastError: Error?
-        for server in anisetteServers {
-            anisetteManager.setMode(.remote(server: server))
-            do {
-                fetched = try await anisetteManager.fetchAnisetteData(identifier: UUID())
-                break
-            } catch {
-                lastError = error
-            }
-        }
-        guard let anisette = fetched else {
-            throw lastError ?? SideloadUserError("Anisette 服务不可用，请检查网络后重试。")
-        }
+        let anisette = try await fetchAnisette(config)
         let portal = DeveloperPortal()
         let auth = try await portal.authenticate(
             appleID: appleID,
@@ -40,6 +32,47 @@ enum SideloadSigningService {
         )
         let teams = try await portal.fetchTeams(for: auth.account, session: auth.session)
         return (auth, teams)
+    }
+
+    static func fetchAnisette(_ config: SideloadAnisetteConfiguration) async throws -> (data: AnisetteData, newAdiBlob: Data?) {
+        let manager = AnisetteDataManager.shared
+        let identifier = UUID()
+        switch config.mode {
+        case .automatic:
+            var urls: [URL] = []
+            if let catalog = try? await manager.fetchServerList(from: defaultServerCatalogURL) {
+                urls = catalog.servers
+                    .filter { !$0.isHidden }
+                    .compactMap { URL(string: $0.address) }
+            }
+            urls.append(contentsOf: knownAnisetteServers.compactMap { URL(string: $0.address) })
+            var seen = Set<String>()
+            urls = urls.filter { seen.insert($0.absoluteString).inserted }
+            guard !urls.isEmpty else { throw SideloadUserError("没有可用的 Anisette 服务器。") }
+            return try await manager.fetchAnisetteDataWithFailover(servers: urls, identifier: identifier)
+
+        case .manual:
+            guard let url = URL(string: config.manualServer), let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https" else {
+                throw SideloadUserError("请选择或填写有效的 Anisette 服务器。")
+            }
+            manager.setMode(.remote(server: url))
+            return try await manager.fetchAnisetteData(identifier: identifier)
+
+        case .custom:
+            let trimmed = config.customServer.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https" else {
+                throw SideloadUserError("请填写有效的 http(s) Anisette 服务器地址。")
+            }
+            manager.setMode(.remote(server: url))
+            return try await manager.fetchAnisetteData(identifier: identifier)
+
+        case .local:
+            try await manager.setupFromRemote(serverSourceURL: defaultODAMetadataURL, force: false)
+            manager.setMode(.localODA(libsDir: manager.remoteLibsDir))
+            return try await manager.fetchAnisetteData(identifier: identifier)
+        }
     }
 
     static func ensureKeyStore(

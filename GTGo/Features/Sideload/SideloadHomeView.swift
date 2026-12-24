@@ -11,6 +11,7 @@ struct SideloadHomeView: View {
     var body: some View {
         List {
             accountSection
+            accountAppsSection
             SideloadSettingsSection(manager: manager)
             librarySection
             installedSection
@@ -34,7 +35,10 @@ struct SideloadHomeView: View {
                 }
                 .accessibilityLabel("一键续签")
                 Button {
-                    Task { await manager.refreshInstalledApps() }
+                    Task {
+                await manager.refreshInstalledApps()
+                await manager.refreshAccountApps()
+            }
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
@@ -101,6 +105,9 @@ struct SideloadHomeView: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
+                    Text("Anisette：\(manager.anisetteMode.title)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
                 Button("退出登录", role: .destructive) {
                     manager.logout()
@@ -116,6 +123,48 @@ struct SideloadHomeView: View {
             Text("Apple ID")
         } footer: {
             Text(manager.activeAccount == nil ? "登录后用于续签与重签名安装。" : "密码不会保存在本机。")
+        }
+    }
+
+    private var accountAppsSection: some View {
+        Section {
+            if manager.isLoadingAccountApps {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("正在查询账户应用…")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } else if manager.accountApps.isEmpty {
+                Text(manager.activeAccount == nil ? "登录后查询账户应用" : "暂无账户应用数据")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(manager.accountApps) { app in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(app.name)
+                            Text("\(app.bundleIdentifier) · 描述文件 \(app.profileCount)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Text(app.isInstalled ? "已安装" : (app.isInLibrary ? "书库" : "未安装"))
+                            .font(.caption)
+                            .foregroundStyle(app.isInstalled ? BlinkTheme.success : .secondary)
+                    }
+                }
+            }
+            Button {
+                Task { await manager.refreshAccountApps() }
+            } label: {
+                Label("刷新账户应用", systemImage: "arrow.clockwise")
+            }
+            .disabled(manager.activeAccount == nil || manager.isLoadingAccountApps)
+        } header: {
+            Text("账户应用（\(manager.accountApps.count)）")
+        } footer: {
+            Text("来自 Apple Developer 账户的 App ID，包含未安装到本机的应用。")
         }
     }
 
@@ -163,6 +212,13 @@ struct SideloadHomeView: View {
 
     private var installedSection: some View {
         Section {
+            if !PairingStore.exists() {
+                Button {
+                    AppRouter.shared.goToDevicePairing()
+                } label: {
+                    Label("打开设备配对", systemImage: "link.badge.plus")
+                }
+            }
             if !manager.deviceMessage.isEmpty {
                 Text(manager.deviceMessage)
                     .font(.footnote)
@@ -203,7 +259,7 @@ struct SideloadHomeView: View {
         } header: {
             Text("本机应用")
         } footer: {
-            Text("通过 Wi-Fi/热点本地回环读取与操作。")
+            Text("与位置共用设备配对，通过 Wi-Fi/热点本地回环操作。")
         }
     }
 
@@ -261,6 +317,25 @@ struct SideloadSettingsSection: View {
                     .foregroundStyle(Theme.accent)
                 }
             }
+            HStack {
+                Text("快捷续签目标")
+                Spacer()
+                Menu {
+                    Button("全部应用") { manager.quickActionBundleID = "" }
+                    ForEach(manager.library) { item in
+                        Button("\(item.name) (\(item.bundleIdentifier))") {
+                            manager.quickActionBundleID = item.bundleIdentifier
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(manager.quickActionTargetTitle)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption2)
+                    }
+                    .foregroundStyle(Theme.accent)
+                }
+            }
         } header: {
             Text("续签设置")
         } footer: {
@@ -289,10 +364,63 @@ struct SideloadSettingsView: View {
                 Text("账户")
             }
             SideloadSettingsSection(manager: manager)
+            SideloadAnisetteSection(manager: manager)
         }
         .listStyle(.insetGrouped)
         .navigationTitle("侧载设置")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct SideloadAnisetteSection: View {
+    @ObservedObject var manager: SideloadManager
+
+    var body: some View {
+        Section {
+            HStack {
+                Text("Anisette 模式")
+                Spacer()
+                Menu {
+                    ForEach(SideloadAnisetteMode.allCases) { mode in
+                        Button(mode.title) { manager.anisetteMode = mode }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(manager.anisetteMode.title)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption2)
+                    }
+                    .foregroundStyle(Theme.accent)
+                }
+            }
+            if manager.anisetteMode == .manual {
+                HStack {
+                    Text("服务器")
+                    Spacer()
+                    Menu {
+                        ForEach(SideloadSigningService.knownAnisetteServers) { server in
+                            Button("\(server.name) · \(server.address)") {
+                                manager.anisetteManualServer = server.address
+                            }
+                        }
+                    } label: {
+                        Text(manager.manualServerTitle)
+                            .foregroundStyle(Theme.accent)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            if manager.anisetteMode == .custom {
+                TextField("https://example.com", text: $manager.anisetteCustomServer)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+        } header: {
+            Text("Anisette")
+        } footer: {
+            Text(manager.anisetteMode.footer)
+        }
     }
 }
 

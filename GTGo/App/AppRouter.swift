@@ -37,6 +37,7 @@ final class AppRouter: ObservableObject {
 
     @Published var path: [Route] = []
     @Published var showAccessSetup = false
+    @Published var showDevicePairing = false
     @Published var pending: PendingAction?
     @Published var pendingSearchQuery: String?
     @Published var externalURL: URL?
@@ -61,6 +62,11 @@ final class AppRouter: ObservableObject {
     func goToLocationSettings() {
         pendingSettingsTab = .location
         navigateToSettingsTab = true
+    }
+
+    func goToDevicePairing() {
+        navigateToSettingsTab = true
+        showDevicePairing = true
     }
 
     /// Soft relaunch: rebuilds the entire tab tree in place (no process kill,

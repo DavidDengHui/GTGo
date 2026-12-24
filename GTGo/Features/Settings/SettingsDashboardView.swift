@@ -12,6 +12,7 @@ struct SettingsDashboardView: View {
     @State private var showMinTabAlert = false
     @State private var showPermissionSheet = false
     @State private var showUpdateSheet = false
+    @State private var showPairingSheet = false
     @State private var confirmRestart = false
     @State private var settingsTab: AppTab?
     @State private var showShortcutMenu = false
@@ -30,6 +31,9 @@ struct SettingsDashboardView: View {
                 restartSection
             }
             featureSection
+            if pairingEntryEnabled {
+                pairingSection
+            }
             appearanceSection
 
             Section("关于") {
@@ -78,6 +82,11 @@ struct SettingsDashboardView: View {
                 tabFlags[tab] = tab.isEnabled()
             }
             orderedTabs = TabFeatureFlags.orderedTabs
+            blinkModel.refresh()
+            if router.showDevicePairing {
+                router.showDevicePairing = false
+                if pairingEntryEnabled { showPairingSheet = true }
+            }
             if let pending = router.pendingSettingsTab {
                 router.pendingSettingsTab = nil
                 settingsTab = pending
@@ -99,6 +108,12 @@ struct SettingsDashboardView: View {
             if env["GT_OPEN_LOCATION_SETTINGS"] != nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { settingsTab = .location }
             }
+            if env["GT_OPEN_SIDELOAD_SETTINGS"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { settingsTab = .sideload }
+            }
+            if env["GT_OPEN_PAIRING"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showPairingSheet = true }
+            }
             if env["GT_OPEN_UPDATE"] != nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showUpdateSheet = true }
             }
@@ -117,6 +132,11 @@ struct SettingsDashboardView: View {
             router.pendingSettingsTab = nil
             settingsTab = pending
         }
+        .compatOnChange(of: router.showDevicePairing) { _, show in
+            guard show else { return }
+            router.showDevicePairing = false
+            if pairingEntryEnabled { showPairingSheet = true }
+        }
         .compatNavigationDestination(isPresented: $showShortcutMenu) {
             ShortcutMenuSettingsView()
         }
@@ -127,7 +147,7 @@ struct SettingsDashboardView: View {
             case .attendance:
                 AttendanceSettingsView()
             case .location:
-                BlinkSettingsView(model: blinkModel, pairing: blinkModel.pairing, embedded: true)
+                BlinkSettingsView(model: blinkModel, embedded: true)
                     .navigationTitle("位置设置")
             case .sideload:
                 SideloadSettingsView()
@@ -138,6 +158,12 @@ struct SettingsDashboardView: View {
         }
         .sheet(isPresented: $showUpdateSheet) {
             UpdateSheetView()
+        }
+        .sheet(isPresented: $showPairingSheet) {
+            DevicePairingSheetView(pairing: blinkModel.pairing) {
+                blinkModel.refresh()
+                Task { await SideloadManager.shared.refreshInstalledApps() }
+            }
         }
         .alert("重启应用？", isPresented: $confirmRestart) {
             Button("立即重启", role: .destructive) {
@@ -152,6 +178,38 @@ struct SettingsDashboardView: View {
             Button("好", role: .cancel) {}
         } message: {
             Text("至少保留一个功能标签。")
+        }
+    }
+
+    private var pairingEntryEnabled: Bool {
+        let location = tabFlags[.location] ?? AppTab.location.isEnabled()
+        let sideload = tabFlags[.sideload] ?? AppTab.sideload.isEnabled()
+        return location || sideload
+    }
+
+    private var pairingSection: some View {
+        Section {
+            Button {
+                showPairingSheet = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "link.badge.plus")
+                        .frame(width: 26)
+                        .foregroundStyle(Theme.accent)
+                    Text("设备配对")
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    Text(blinkModel.pairing.hasPairing ? "已配对" : "未配对")
+                        .foregroundStyle(.secondary)
+                    rowChevron
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } header: {
+            Text("设备")
+        } footer: {
+            Text("位置与侧载共用同一份本机配对。")
         }
     }
 
