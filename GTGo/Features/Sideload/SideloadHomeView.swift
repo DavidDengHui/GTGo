@@ -6,6 +6,8 @@ struct SideloadHomeView: View {
     @ObservedObject private var manager = SideloadManager.shared
     @State private var showLogin = false
     @State private var showImporter = false
+    @State private var showLinkImport = false
+    @State private var showInstalledApps = false
     @State private var selectedItemID: UUID?
 
     var body: some View {
@@ -52,11 +54,25 @@ struct SideloadHomeView: View {
             if let path = env["GT_SIDELOAD_IMPORT"], !path.isEmpty {
                 Task { _ = await manager.importIPA(from: URL(fileURLWithPath: path)) }
             }
+            if let link = env["GT_SIDELOAD_IMPORT_LINK"], !link.isEmpty {
+                Task { _ = await manager.importIPAFromLink(link) }
+            }
+            if env["GT_SHOW_INSTALLED_APPS"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { showInstalledApps = true }
+            }
+            if env["GT_SHOW_LINK_IMPORT"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { showLinkImport = true }
+            }
+            if env["GT_SHOW_SIDELOAD_2FA"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    manager.twoFactorChallenge = SideloadTwoFactorChallenge(request: .trustedDevice(error: nil))
+                }
+            }
             #endif
             Task { await manager.refreshInstalledApps() }
         }
         .fileImporter(isPresented: $showImporter,
-                      allowedContentTypes: [UTType(filenameExtension: "ipa") ?? .data]) { result in
+                      allowedContentTypes: [.data]) { result in
             switch result {
             case .success(let url):
                 Task { _ = await manager.importIPA(from: url) }
@@ -66,6 +82,12 @@ struct SideloadHomeView: View {
         }
         .sheet(isPresented: $showLogin) {
             SideloadLoginView(manager: manager)
+        }
+        .sheet(isPresented: $showLinkImport) {
+            IPAURLImportSheet(manager: manager)
+        }
+        .sheet(isPresented: $showInstalledApps) {
+            InstalledAppsSheet(manager: manager)
         }
         .sheet(item: Binding(
             get: { selectedItemID.flatMap { id in manager.library.first { $0.id == id } } },
@@ -171,7 +193,12 @@ struct SideloadHomeView: View {
             Button {
                 showImporter = true
             } label: {
-                Label("导入 IPA", systemImage: "square.and.arrow.down")
+                Label("从文件导入 IPA", systemImage: "doc.badge.plus")
+            }
+            Button {
+                showLinkImport = true
+            } label: {
+                Label("从链接导入 IPA", systemImage: "link.badge.plus")
             }
             if manager.library.isEmpty {
                 Text("暂无 IPA 文件")
@@ -204,7 +231,7 @@ struct SideloadHomeView: View {
         } header: {
             Text("IPA 书库")
         } footer: {
-            Text("点按查看重签名安装、续签与删除。")
+            Text("点按查看重签名安装、续签与删除；按包内 Info.plist 的真实 Bundle ID 识别，不依赖文件名。")
         }
     }
 
@@ -222,38 +249,29 @@ struct SideloadHomeView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            ForEach(manager.installedApps) { app in
+            Button {
+                showInstalledApps = true
+            } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "app.fill")
-                        .foregroundStyle(.secondary)
+                    Image(systemName: "square.grid.2x2.fill")
+                        .foregroundStyle(Theme.accent)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(app.name)
-                        Text("\(app.bundleIdentifier) · \(app.shortVersion.isEmpty ? app.version : app.shortVersion)")
+                        Text("查看本机应用")
+                            .foregroundStyle(.primary)
+                        Text(manager.installedApps.isEmpty
+                             ? "打开应用抽屉并刷新列表"
+                             : "已安装 \(manager.installedApps.count) 个，可搜索、续签或卸载")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
-                    Menu {
-                        if let item = manager.library.first(where: { $0.bundleIdentifier == app.bundleIdentifier }) {
-                            Button {
-                                Task { _ = await manager.renewItem(id: item.id) }
-                            } label: {
-                                Label("续签", systemImage: "arrow.triangle.2.circlepath")
-                            }
-                        }
-                        Button(role: .destructive) {
-                            Task { _ = await manager.uninstall(bundleID: app.bundleIdentifier) }
-                        } label: {
-                            Label("卸载", systemImage: "trash")
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .font(.body)
-                            .frame(width: 36, height: 36)
-                    }
-                    .accessibilityLabel("应用操作")
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
                 }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         } header: {
             Text("本机应用")
         } footer: {
@@ -553,6 +571,20 @@ struct SideloadTwoFactorView: View {
                 } footer: {
                     Text("输入发送到 Apple 设备的 6 位验证码。")
                 }
+                if requiresCode {
+                    Section {
+                        Button {
+                            let value = code.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !value.isEmpty else { return }
+                            manager.respondTwoFactor(.verificationCode(value))
+                        } label: {
+                            Text("验证")
+                                .font(.body.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
                 Section {
                     Button("取消登录", role: .destructive) {
                         manager.cancelTwoFactor()
@@ -564,18 +596,16 @@ struct SideloadTwoFactorView: View {
         }
     }
 
+    private var requiresCode: Bool {
+        if case .selectDeliveryMethod = challenge.request { return false }
+        return true
+    }
+
     private var codeEntry: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TextField("6 位验证码", text: $code)
-                .keyboardType(.numberPad)
-                .textContentType(.oneTimeCode)
-            Button("验证") {
-                let value = code.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !value.isEmpty else { return }
-                manager.respondTwoFactor(.verificationCode(value))
-            }
-            .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
+        TextField("6 位验证码", text: $code)
+            .keyboardType(.numberPad)
+            .textContentType(.oneTimeCode)
+            .onAppear { code = "" }
     }
 
     private func errorText(_ text: String) -> some View {
@@ -649,5 +679,305 @@ struct SideloadAppDetailView: View {
                 }
             }
         }
+    }
+}
+
+struct IPAURLImportSheet: View {
+    @ObservedObject var manager: SideloadManager
+    @Environment(\.dismiss) private var dismiss
+    @State private var link = ""
+    @State private var localError: String?
+
+    var body: some View {
+        CompatNavigationStack {
+            List {
+                Section {
+                    TextField("https://example.com/app.ipa", text: $link)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button("粘贴剪贴板链接") {
+                        if let text = UIPasteboard.general.string {
+                            link = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        }
+                    }
+                } header: {
+                    Text("IPA 链接")
+                } footer: {
+                    Text("下载后按包内 Info.plist 的真实 Bundle ID 识别，不使用文件名校验。")
+                }
+                Section {
+                    Button {
+                        Task {
+                            localError = nil
+                            if let message = await manager.importIPAFromLink(link) {
+                                localError = message
+                            } else {
+                                dismiss()
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if manager.isBusy { ProgressView().controlSize(.small) }
+                            Spacer()
+                            Text(manager.isBusy ? (manager.busyText ?? "正在下载…") : "下载并导入")
+                                .font(.body.weight(.semibold))
+                            Spacer()
+                        }
+                    }
+                    .disabled(manager.isBusy || link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                if let localError {
+                    Section {
+                        Text(localError)
+                            .font(.footnote)
+                            .foregroundStyle(BlinkTheme.danger)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("从链接导入 IPA")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+            }
+        }
+        .compatSheetDetentsMediumLarge()
+        .compatSheetDragIndicator()
+    }
+}
+
+struct InstalledAppsSheet: View {
+    @ObservedObject var manager: SideloadManager
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var filter: Filter = .all
+    @State private var browsingApp: InstalledDeviceApp?
+
+    enum Filter: String, CaseIterable, Identifiable {
+        case all = "全部"
+        case inLibrary = "书库"
+        case other = "其他"
+
+        var id: String { rawValue }
+    }
+
+    private var filteredApps: [InstalledDeviceApp] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let libraryIDs = Set(manager.library.map { $0.bundleIdentifier.lowercased() })
+        return manager.installedApps.filter { app in
+            let inLibrary = libraryIDs.contains(app.bundleIdentifier.lowercased())
+            switch filter {
+            case .all: break
+            case .inLibrary: guard inLibrary else { return false }
+            case .other: guard !inLibrary else { return false }
+            }
+            guard !trimmed.isEmpty else { return true }
+            return app.name.lowercased().contains(trimmed)
+                || app.bundleIdentifier.lowercased().contains(trimmed)
+        }
+    }
+
+    var body: some View {
+        CompatNavigationStack {
+            List {
+                Section {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(.secondary)
+                        TextField("搜索应用名称或 Bundle ID", text: $query)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        if !query.isEmpty {
+                            Button {
+                                query = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("清除搜索")
+                        }
+                    }
+                    Picker("筛选", selection: $filter) {
+                        ForEach(Filter.allCases) { item in
+                            Text(item.rawValue).tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Section {
+                    if !PairingStore.hasClassicPairing {
+                        Button {
+                            dismiss()
+                            AppRouter.shared.goToDevicePairing()
+                        } label: {
+                            Label("打开设备配对", systemImage: "link.badge.plus")
+                        }
+                    }
+                    if !manager.deviceMessage.isEmpty {
+                        Text(manager.deviceMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    if filteredApps.isEmpty {
+                        Text(query.isEmpty && filter == .all
+                             ? "暂无可显示的应用"
+                             : "没有匹配的应用")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(filteredApps) { app in
+                            HStack(spacing: 12) {
+                                Button {
+                                    browsingApp = app
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Text(String(app.name.prefix(1)).uppercased())
+                                            .font(.system(size: 15, weight: .bold))
+                                            .foregroundStyle(.white)
+                                            .frame(width: 32, height: 32)
+                                            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(app.name)
+                                                .foregroundStyle(.primary)
+                                            Text("\(app.bundleIdentifier) · \(app.shortVersion.isEmpty ? app.version : app.shortVersion)")
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer(minLength: 8)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                Menu {
+                                    Button {
+                                        browsingApp = app
+                                    } label: {
+                                        Label("查看数据文件夹", systemImage: "folder")
+                                    }
+                                    if let item = manager.library.first(where: {
+                                        $0.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
+                                    }) {
+                                        Button {
+                                            Task { _ = await manager.renewItem(id: item.id) }
+                                        } label: {
+                                            Label("续签", systemImage: "arrow.triangle.2.circlepath")
+                                        }
+                                    }
+                                    Button(role: .destructive) {
+                                        Task { _ = await manager.uninstall(bundleID: app.bundleIdentifier) }
+                                    } label: {
+                                        Label("卸载", systemImage: "trash")
+                                    }
+                                } label: {
+                                    Image(systemName: "ellipsis.circle")
+                                        .font(.body)
+                                        .frame(width: 36, height: 36)
+                                }
+                                .accessibilityLabel("应用操作")
+                            }
+                        }
+                    }
+                } header: {
+                    Text("应用（\(filteredApps.count)）")
+                } footer: {
+                    Text("点击应用查看其数据文件夹；右侧菜单可续签或卸载。卸载由系统执行，会移除应用及其数据容器（Keychain/共享组数据可能保留）。")
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("本机应用")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+            .task { await manager.refreshInstalledApps() }
+            .sheet(item: $browsingApp) { app in
+                AppDataBrowserView(app: app)
+            }
+        }
+        .compatSheetDetentsMediumLarge()
+        .compatSheetDragIndicator()
+    }
+}
+
+struct AppDataBrowserView: View {
+    let app: InstalledDeviceApp
+    @Environment(\.dismiss) private var dismiss
+    @State private var model: AppModel?
+    @State private var errorMessage: String?
+    @State private var loading = true
+
+    var body: some View {
+        Group {
+            if let model, let root = model.baseURL {
+                CompatNavigationStack {
+                    BrowserView(url: root)
+                        .environmentObject(model)
+                        .environmentObject(AppRouter.shared)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("完成") { dismiss() }
+                            }
+                        }
+                }
+            } else if let errorMessage {
+                VStack(spacing: 14) {
+                    Image(systemName: "folder.badge.questionmark")
+                        .font(.system(size: 34, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Text(errorMessage)
+                        .font(.subheadline)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                    Button("关闭") { dismiss() }
+                        .buttonStyle(.borderedProminent)
+                }
+                .padding(28)
+            } else {
+                ProgressView("正在定位应用数据文件夹…")
+            }
+        }
+        .task(id: app.bundleIdentifier) {
+            await resolveContainer()
+        }
+    }
+
+    @MainActor
+    private func resolveContainer() async {
+        loading = true
+        errorMessage = nil
+        model = nil
+        let sandbox = SandboxEscape.shared()
+        var path: String?
+        if !app.container.isEmpty, sandbox.grantAccess(app.container) {
+            path = app.container
+        }
+        if path == nil {
+            path = await Task.detached(priority: .userInitiated) {
+                sandbox.findContainer(forBundleID: app.bundleIdentifier)
+            }.value
+        }
+        guard let path else {
+            errorMessage = sandbox.hotdogHasCarrier
+                ? "未找到该应用的数据容器，可能已被系统清理或尚未创建。"
+                : "需要在文件功能中启用 hotd0g 沙箱访问后，才能查看其他应用的数据文件夹。"
+            loading = false
+            return
+        }
+        _ = sandbox.grantAccess(path)
+        let containerURL = URL(fileURLWithPath: path, isDirectory: true)
+        let external = AppModel(externalContainerURL: containerURL, title: app.name)
+        if external.mode == .unavailable {
+            errorMessage = "无法访问该应用的数据文件夹：\(sandbox.statusDescription)"
+        } else {
+            model = external
+        }
+        loading = false
     }
 }

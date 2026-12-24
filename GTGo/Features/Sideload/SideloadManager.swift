@@ -343,7 +343,7 @@ final class SideloadManager: ObservableObject {
             let anisette = SideloadAnisetteConfiguration(mode: anisetteMode,
                                                          manualServer: anisetteManualServer,
                                                          customServer: anisetteCustomServer)
-            let (auth, teams) = try await SideloadSigningService.authenticate(
+            let outcome = try await SideloadSigningService.authenticate(
                 appleID: trimmed,
                 password: password,
                 anisette: anisette,
@@ -355,6 +355,8 @@ final class SideloadManager: ObservableObject {
                     return try await self.handleTwoFactor(request)
                 }
             )
+            let auth = outcome.auth
+            let teams = outcome.teams
             guard let selectedTeam = teams.first else { throw DeveloperPortalError.noTeams }
             var account = SideloadAccount(
                 id: UUID(),
@@ -370,7 +372,10 @@ final class SideloadManager: ObservableObject {
                 certificateExpiry: nil,
                 createdAt: Date(),
                 lastRenewedAt: nil,
-                lastError: nil
+                lastError: nil,
+                anisetteServer: outcome.anisette.server,
+                anisetteIdentifier: outcome.anisette.identifier,
+                anisetteAdiBlob: outcome.anisette.adiBlob
             )
 
             var team = selectedTeam
@@ -453,15 +458,54 @@ final class SideloadManager: ObservableObject {
             busyText = nil
         }
         do {
+            let accessing = source.startAccessingSecurityScopedResource()
+            defer { if accessing { source.stopAccessingSecurityScopedResource() } }
             let info = try SideloadIPAInspector.inspect(source)
             let item = try SideloadStore.importIPA(from: source, info: info)
             library.insert(item, at: 0)
             try SideloadStore.saveLibrary(library)
-            statusMessage = "已导入 \(item.name)"
+            statusMessage = "已导入 \(item.name)（\(item.bundleIdentifier)）"
             return true
         } catch {
             errorMessage = "IPA 无效或读取失败：\(error.localizedDescription)"
             return false
+        }
+    }
+
+    /// 从 http(s) 链接下载 IPA，按包内 Info.plist 的真实 Bundle ID 识别并入库。
+    func importIPAFromLink(_ raw: String) async -> String? {
+        guard !isBusy else { return "正在处理中，请稍后再试。" }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return "请输入有效的 http(s) IPA 链接。"
+        }
+        isBusy = true
+        busyText = "正在下载 IPA…"
+        errorMessage = nil
+        defer {
+            isBusy = false
+            busyText = nil
+        }
+        do {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 90
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            let (tempURL, response) = try await URLSession.shared.download(for: request)
+            defer { try? FileManager.default.removeItem(at: tempURL) }
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                return "下载失败：HTTP \(http.statusCode)"
+            }
+            busyText = "正在解析 IPA…"
+            let info = try SideloadIPAInspector.inspect(tempURL)
+            let item = try SideloadStore.importIPA(from: tempURL, info: info)
+            library.insert(item, at: 0)
+            try SideloadStore.saveLibrary(library)
+            statusMessage = "已导入 \(item.name)（\(item.bundleIdentifier)）"
+            return nil
+        } catch {
+            return "IPA 无效或下载失败：\(error.localizedDescription)"
         }
     }
 
@@ -614,8 +658,7 @@ final class SideloadManager: ObservableObject {
     private func tryRenewUsingDevice(item: SideloadedIPA, index: Int, account: SideloadAccount, silent: Bool) async -> Bool {
         var updated = item
         do {
-            guard !account.sessionData.isEmpty,
-                  let auth = try? JSONDecoder().decode(AuthSession.self, from: account.sessionData) else {
+            guard let auth = await freshAuthSession(for: account) else {
                 throw SideloadUserError("Apple ID 会话无效，请重新登录。")
             }
             let portal = DeveloperPortal()
@@ -752,7 +795,7 @@ final class SideloadManager: ObservableObject {
             accountApps = []
             return
         }
-        guard let auth = try? JSONDecoder().decode(AuthSession.self, from: account.sessionData) else {
+        guard let auth = await freshAuthSession(for: account) else {
             accountApps = []
             return
         }
@@ -914,6 +957,30 @@ final class SideloadManager: ObservableObject {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier,
                                                                      content: content,
                                                                      trigger: trigger))
+    }
+
+    /// 使用保存的同一 Anisette 身份刷新 OTP，再调用开发者服务，避免 1100 session expired。
+    private func freshAuthSession(for account: SideloadAccount) async -> AuthSession? {
+        guard let stored = try? JSONDecoder().decode(AuthSession.self, from: account.sessionData) else {
+            return nil
+        }
+        guard let refreshed = try? await SideloadSigningService.refreshAnisette(for: account) else {
+            return stored
+        }
+        var session = stored.session
+        session.anisetteData = refreshed.data
+        let updated = AuthSession(account: stored.account, session: session)
+        if var storedAccount = accounts.first(where: { $0.id == account.id }) {
+            if let blob = refreshed.adiBlob { storedAccount.anisetteAdiBlob = blob }
+            if let data = try? JSONEncoder().encode(updated) {
+                storedAccount.sessionData = data
+                if let idx = accounts.firstIndex(where: { $0.id == storedAccount.id }) {
+                    accounts[idx] = storedAccount
+                    try? SideloadStore.saveAccounts(accounts)
+                }
+            }
+        }
+        return updated
     }
 
     private func friendly(_ error: Error) -> String {

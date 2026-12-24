@@ -36,6 +36,8 @@ final class AppModel: ObservableObject {
 
     let favorites: FavoritesStore
     let backups: BackupStore
+    let isExternalContainer: Bool
+    let containerTitle: String
 
     private(set) var access: FileAccess?
     private var cancellables: Set<AnyCancellable> = []
@@ -45,8 +47,41 @@ final class AppModel: ObservableObject {
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
 
     init() {
+        isExternalContainer = false
+        containerTitle = "广铁通 2.0"
         favorites = FavoritesStore()
         backups = BackupStore.shared
+        configureCommon()
+        Task { await bootstrap() }
+    }
+
+    /// 以另一个应用的数据容器作为根目录，供侧载页“查看数据文件夹”复用文件浏览器。
+    init(externalContainerURL: URL, title: String) {
+        isExternalContainer = true
+        containerTitle = title
+        favorites = FavoritesStore()
+        backups = BackupStore.shared
+        configureCommon()
+        let sandbox = SandboxEscape.shared()
+        _ = sandbox.grantAccess(externalContainerURL.path)
+        let fileAccess = FileAccess(containerURL: externalContainerURL, mode: .escaped)
+        if fileAccess.isContainerAccessible {
+            access = fileAccess
+            baseURL = externalContainerURL
+            documentsURL = externalContainerURL
+            resourceURL = nil
+            mode = .escaped
+            accessLabel = "沙箱访问 · \(sandbox.route)"
+            accessDetail = externalContainerURL.path
+        } else {
+            mode = .unavailable
+            accessLabel = "无法访问应用数据"
+            accessDetail = sandbox.statusDescription
+        }
+        isResolved = true
+    }
+
+    private func configureCommon() {
         accountScope = UserDefaults.standard.string(forKey: Self.accountScopeKey)
         favorites.objectWillChange
             .receive(on: RunLoop.main)
@@ -57,7 +92,6 @@ final class AppModel: ObservableObject {
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
         Self.clearAllStaging()
-        Task { await bootstrap() }
     }
 
     var rootURL: URL? { baseURL }

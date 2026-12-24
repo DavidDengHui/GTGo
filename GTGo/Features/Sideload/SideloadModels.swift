@@ -16,6 +16,10 @@ struct SideloadAccount: Codable, Identifiable, Equatable, Sendable {
     var createdAt: Date
     var lastRenewedAt: Date?
     var lastError: String?
+    /// 登录成功时使用的 Anisette 身份，用于后续刷新开发者服务请求的 OTP。
+    var anisetteServer: String? = nil
+    var anisetteIdentifier: UUID? = nil
+    var anisetteAdiBlob: Data? = nil
 }
 
 struct SideloadedIPA: Codable, Identifiable, Equatable, Sendable {
@@ -195,8 +199,13 @@ struct SideloadIPAInfo: Sendable {
 }
 
 enum SideloadIPAInspector {
-    /// 从 IPA 中央目录读取 Info.plist，得到主应用及扩展的 Bundle ID。
+    /// 从 IPA 中央目录读取 Info.plist，得到主应用及扩展的真实 Bundle ID；
+    /// 只依据包内 Info.plist，不使用文件名或链接路径判断包名。
     static func inspect(_ url: URL) throws -> SideloadIPAInfo {
+        // fileImporter 返回的是安全作用域 URL；不先开启作用域会报 File not found。
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+
         let reader = try Archive.Reader.open(at: url)
         try reader.goToFirstFile()
 
@@ -206,8 +215,10 @@ enum SideloadIPAInspector {
         repeat {
             let filename = try reader.currentFilename()
             guard filename.hasSuffix("/Info.plist") else { continue }
-            let parts = filename.split(separator: "/").map(String.init)
-            let isMain = parts.count == 3 && parts[0] == "Payload" && parts[1].hasSuffix(".app")
+            let parts = filename.split(separator: "/").map(String.init).filter { !$0.isEmpty && $0 != "." }
+            guard let payloadIndex = parts.firstIndex(of: "Payload"),
+                  parts.count > payloadIndex + 2 else { continue }
+            let isMain = parts.count == payloadIndex + 3 && parts[payloadIndex + 1].hasSuffix(".app")
             let isExtension = parts.contains { $0.hasSuffix(".appex") }
             guard isMain || isExtension else { continue }
 

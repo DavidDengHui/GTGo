@@ -417,10 +417,10 @@ struct BrowserView: View {
     private var title: String {
         let standardized = url.standardizedFileURL
         if let base = model.baseURL?.standardizedFileURL, standardized == base {
-            return "广铁通 2.0"
+            return model.containerTitle
         }
         if let documents = model.documentsURL?.standardizedFileURL, standardized == documents {
-            return "广铁通文件"
+            return model.isExternalContainer ? model.containerTitle : "广铁通文件"
         }
         return url.lastPathComponent
     }
@@ -540,11 +540,13 @@ struct BrowserView: View {
             Label("分享", systemImage: "square.and.arrow.up")
         }
 
-        Button {
-            model.toggleFavorite(entry)
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-        } label: {
-            Label(model.isFavorite(entry) ? "取消收藏" : "收藏", systemImage: model.isFavorite(entry) ? "star.slash" : "star")
+        if !model.isExternalContainer {
+            Button {
+                model.toggleFavorite(entry)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            } label: {
+                Label(model.isFavorite(entry) ? "取消收藏" : "收藏", systemImage: model.isFavorite(entry) ? "star.slash" : "star")
+            }
         }
 
         Button {

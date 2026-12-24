@@ -22,6 +22,13 @@ enum SideloadSigningService {
         case localODA
     }
 
+    struct SideloadAnisetteIdentity: Sendable {
+        /// nil 表示本机 ODA 模式。
+        let server: String?
+        let identifier: UUID
+        let adiBlob: Data?
+    }
+
     /// 参考 siboot：认证请求每次新连接、使用不被 503 拒绝的当前 Mac 客户端标识，
     /// 失败时清除 Anisette 缓存、轮换服务器与临时身份后自动重试。
     static func authenticate(
@@ -30,7 +37,7 @@ enum SideloadSigningService {
         anisette config: SideloadAnisetteConfiguration,
         progress: (@Sendable (String) -> Void)? = nil,
         verificationHandler: @escaping DeveloperPortal.VerificationHandler
-    ) async throws -> (AuthSession, [Team]) {
+    ) async throws -> (auth: AuthSession, teams: [Team], anisette: SideloadAnisetteIdentity) {
         let attempts = try await anisetteAttempts(for: config)
         guard !attempts.isEmpty else {
             throw SideloadUserError("没有可用的 Anisette 服务器，请检查网络后重试。")
@@ -43,17 +50,17 @@ enum SideloadSigningService {
             progress?(tried == 1 ? "正在登录 Apple ID…" : "正在切换 Anisette 线路重试（\(tried)/\(attempts.count)）…")
             AnisetteDataManager.shared.clearCache()
             do {
-                let anisetteData = try await fetchAnisette(attempt: attempt, config: config)
+                let fetched = try await fetchAnisette(attempt: attempt, config: config)
                 let portal = DeveloperPortal(session: Self.freshLoginSession())
                 let auth = try await portal.authenticate(
                     appleID: appleID,
                     password: password,
-                    anisetteData: anisetteData,
+                    anisetteData: fetched.data,
                     xcodeVersion: "26.0",
                     verificationHandler: verificationHandler
                 )
                 let teams = try await portal.fetchTeams(for: auth.account, session: auth.session)
-                return (auth, teams)
+                return (auth, teams, fetched.identity)
             } catch {
                 lastError = error
                 AnisetteDataManager.shared.clearCache()
@@ -99,19 +106,41 @@ enum SideloadSigningService {
         }
     }
 
-    private static func fetchAnisette(attempt: AnisetteAttempt,
-                                      config: SideloadAnisetteConfiguration) async throws -> AnisetteData {
+    private static func fetchAnisette(
+        attempt: AnisetteAttempt,
+        config: SideloadAnisetteConfiguration
+    ) async throws -> (data: AnisetteData, identity: SideloadAnisetteIdentity) {
         let manager = AnisetteDataManager.shared
         let identifier = UUID()
         switch attempt {
         case .localODA:
             try await manager.setupFromRemote(serverSourceURL: defaultODAMetadataURL, force: false)
             manager.setMode(.localODA(libsDir: manager.remoteLibsDir))
-            return try await manager.fetchAnisetteData(identifier: identifier).data
+            let result = try await manager.fetchAnisetteData(identifier: identifier)
+            return (result.data, SideloadAnisetteIdentity(server: nil, identifier: identifier, adiBlob: result.newAdiBlob))
         case .remote(let url):
             manager.setMode(.remote(server: url))
-            return try await manager.fetchAnisetteData(identifier: identifier).data
+            let result = try await manager.fetchAnisetteData(identifier: identifier)
+            return (result.data, SideloadAnisetteIdentity(server: url.absoluteString, identifier: identifier, adiBlob: result.newAdiBlob))
         }
+    }
+
+    /// 用登录时保存的同一份 Anisette 身份重新生成 OTP / 客户端时间，
+    /// 避免开发者服务因旧 OTP 返回 1100「session has expired」。
+    static func refreshAnisette(for account: SideloadAccount) async throws -> (data: AnisetteData, adiBlob: Data?)? {
+        guard let identifier = account.anisetteIdentifier else { return nil }
+        let manager = AnisetteDataManager.shared
+        manager.clearCache()
+        if let server = account.anisetteServer, let url = URL(string: server) {
+            manager.setMode(.remote(server: url))
+        } else if AnisetteDataManager.validateLibrariesExist(at: manager.libsDir) {
+            manager.setMode(.localODA(libsDir: manager.libsDir))
+        } else {
+            return nil
+        }
+        let result = try await manager.fetchAnisetteData(identifier: identifier,
+                                                         existingAdiBlob: account.anisetteAdiBlob)
+        return (result.data, result.newAdiBlob)
     }
 
     /// 兼容旧调用：直接按配置获取 Anisette 数据。

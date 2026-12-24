@@ -43,8 +43,11 @@
 - 独立测试分支：`gtgo-side`（由 5.2.0-beta.172 分出）；`main` 继续保留 5.x 开发进度，互不覆盖。
 - **6.x 位置回环固定为免 VPN 本机直连**：不再提供回环方式切换；位置模拟与侧载通过 Wi-Fi/热点网卡本机回环直连 lockdownd（62078）→ CoreDeviceProxy → RSD，不经过 RemotePairing 49152，也不依赖 LocalDevVPN。需要经典 lockdown 配对文件（可在设置→设备配对导入，或尝试本机系统信任配对）；纯蜂窝无热点、飞行模式不可用。软件自动更新（SideStore 通道）仍保留 LocalDevVPN 自动判断与调用：回环未就绪时自动拉起并等待，启动失败提供安装入口，本次自动启动的 VPN 在更新返回后自动关闭。
 - **自动配对**：设置→设备配对「自动配对」优先从 SideStore 自动获取其现有经典配对文件（独立运行时通过 `sidestore://pairing?urlname=gtgo` 回调，LiveContainer 内直接读取内置 SideStore 文件）；SideStore 不可用时启动本机自动配对（RPPairing + 系统开发者模式 PIN）。仍保留导入配对文件与尝试本机经典配对。
-- **Apple ID 登录**对齐 siboot：使用当前 Mac 客户端标识（修复 `<macOS;` 导致的 GSA HTTP 503）、更新 macOS/Windows ADI 服务器列表、认证每次使用独立短连接，并在 503 / Anisette 身份被拒时清除缓存、轮换临时身份与服务器自动重试；失败后自动清理 2FA 与 Anisette 状态，直接重试即可。
+- **Apple ID 登录**对齐 siboot：使用当前 Mac 客户端标识（修复 `<macOS;` 导致的 GSA HTTP 503）、更新 macOS/Windows ADI 服务器列表、认证每次使用独立短连接，并在 503 / Anisette 身份被拒时清除缓存、轮换临时身份与服务器自动重试；失败后自动清理 2FA 与 Anisette 状态，直接重试即可。登录时保存同一份 Anisette 身份，刷新账户应用与续签前重新生成 OTP，避免开发者服务 1100「session has expired」。
 - **侧载**是 6.x 新增的功能选项卡（默认启用，可在设置中开关/排序）。它与位置共用设置页一级的「设备配对」经典配对；入口仅在位置或侧载任一功能启用时显示，点按以上浮抽屉管理配对。主要能力：
+  - IPA 书库支持从文件或 http(s) 链接导入，下载/读取后只按包内 Info.plist 的真实 Bundle ID 识别，不依赖文件名；
+  - 本机应用列表收进「查看本机应用」上浮抽屉，支持名称/Bundle ID 搜索与「全部/书库/其他」筛选；点击应用经 hotd0g 进入其数据容器复用文件浏览器查看和操作，右侧菜单可续签或卸载；
+  - 双重认证验证按钮独立为大按钮行，位于「取消登录」上方；
   - Apple ID 登录（SideSign / Apple Developer Portal，远程 Anisette；仅保存会话与证书，不保存密码）；
   - 自动创建/复用开发证书与设备描述文件，支持主应用与 `.appex` 扩展的 Bundle ID/描述文件；
   - IPA 书库：导入 `.ipa`、解析 Bundle ID/版本/扩展、重签名安装、续签、删除；
@@ -104,4 +107,4 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.4.0-beta.180（Build 180，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.5.0-beta.181（Build 181，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。

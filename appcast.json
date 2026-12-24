@@ -128,6 +128,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.5.0-beta.181",
+              "buildVersion": "181",
+              "date": "2026-12-24T16:34:00Z",
+              "size": 5895281,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.5.0-beta.181/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 双重认证「验证」改为独立大按钮行，置于「取消登录」上方；\n- 本机应用列表改为「查看本机应用」上浮抽屉，支持搜索与筛选，点击应用可进入数据文件夹查看/操作；\n- IPA 支持文件与链接导入，修复安全作用域导致的 File not found，并只按包内 Info.plist 的真实 Bundle ID 识别；\n- 刷新账户应用与续签前重新生成 Anisette OTP，修复 1100 session expired。\n最低系统 iOS 15.0；真实 Apple ID 刷新与真机数据目录访问待真机验收。"
+            },
+            {
               "version": "6.4.0-beta.180",
               "buildVersion": "180",
               "date": "2026-12-24T14:58:00Z",
