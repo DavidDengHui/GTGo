@@ -48,7 +48,7 @@ struct PermissionSheetView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("本地网络")
                                     .foregroundStyle(.primary)
-                                Text("用于 LocalDevVPN 与设备配对")
+                                Text("用于本机配对与本地回环连接")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }

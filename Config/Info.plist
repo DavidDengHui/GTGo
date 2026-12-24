@@ -20,7 +20,7 @@
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>切换到其他 App 或锁屏后继续保持模拟定位。位置仅在本机使用，不会上传或保存。</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>用于在本机完成开发者服务配对，并在回环 VPN 内连接设备的定位服务。不会访问其他局域网设备。</string>
+	<string>用于在本机完成开发者服务配对，并通过本地回环连接本机定位服务。不会访问其他局域网设备。</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_remotepairing-pairable-host._tcp</string>
@@ -47,7 +47,6 @@
 	</array>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
-		<string>localdevvpn</string>
 		<string>livecontainer</string>
 		<string>sidestore</string>
 		<string>altstore</string>

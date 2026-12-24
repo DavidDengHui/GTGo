@@ -55,6 +55,7 @@ The patch supplies the C ABI needed by Aurora Location:
 - Callbacks for the PIN, Bonjour TXT data/listening port, and relay connection.
 - Pairing-file serialization with ownership safe across the C boundary.
 - Bounded remote-pairing tunnel, RSD and DVT location operations.
+- VPN-free local-loopback transport for loopback targets on iOS (IPv4-mapped IPv6 on lo0 sourced from Wi-Fi/Personal Hotspot interface; technique from zhosix/ldprobe, adapted from the approach documented by LiveContainer-BuiltInJIT), with per-strategy RPPairing handshake retry and tunnel reconnect.
 - DVT set and clear calls that do not wait for replies those methods do not send.
 - Borrowed ownership for the location client/server relationship.
 - Removal of private pairing-key logging.
@@ -98,6 +99,16 @@ This rebuild verified the arm64 slice and both `tunnel_create_rppairing` and
 `aurora_tunnel_create_rppairing_with_progress` symbols. The new callback is an
 optional direct C function pointer receiving only `(uint32_t stage, bool completed)`;
 its invocation and lifetime rules are documented in the generated declaration.
+
+Rebuilt on 2026-12-24 with the same pinned source, Cargo.lock, Rust 1.93.1,
+Xcode 27.3 and iPhoneOS 27.3 SDK to add the VPN-free local-loopback transport
+for loopback targets. Recorded artifacts:
+
+```text
+e6339b592bc76d5c5f26f771839fba70d29668387483ba9ca719bc585ba18849  aurora-ios.patch
+3201490dc8dae42a637cc41d1c81c92fb0ad3f79239ce3dfec4faec29fc683ca  libidevice_ffi.a
+6c42d428dd8a820d5ab073d472c41d1d10aa4cb62fcd609848bdff6b72e5506d  idevice.h
+```
 
 ## Validation record
 

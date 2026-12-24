@@ -19,9 +19,19 @@ final class BlinkModel: ObservableObject {
     @Published private(set) var appliedCoordinate: Coordinate?
     @Published private(set) var isBusy = false
     @Published private(set) var tunnelState: TunnelState = .unknown
-    @Published private(set) var isLinkingVPN = false
+    @Published private(set) var isPreparingLoopback = false
     @Published private(set) var activityText: String?
-    @Published var showVPNInstallPrompt = false
+    @Published var loopbackMode: LoopbackMode {
+        didSet {
+            guard oldValue != loopbackMode else { return }
+            LoopbackMode.store(loopbackMode)
+            guard !isSimulating, !isBusy, !pairing.isBusy else { return }
+            tunnelState = .unknown
+            lastProbeDetail = ""
+            lastDiagnostic = ""
+            Task { await LocationEngine.disconnect() }
+        }
+    }
     @Published var joystickVector: CGSize = .zero {
         didSet { updateJoystickLoop() }
     }
@@ -82,6 +92,7 @@ final class BlinkModel: ObservableObject {
             selectedName = storedName ?? "中国铁路广州局集团有限公司"
         }
         favorites = Self.storedFavorites()
+        loopbackMode = LoopbackMode.current
 
         pairing.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
@@ -159,7 +170,7 @@ final class BlinkModel: ObservableObject {
 
     /// 移动签到成功后的统一收尾：无论模拟耗时多久、由哪条异步链路完成，
     /// 只要标记还在，模拟成功时都会记住跳转广铁通控制台。
-    /// 若成功时 App 不在前台（例如刚经 LocalDevVPN 回调仍在切换），
+    /// 若成功时 App 不在前台（例如刚完成回环连接/切换），
     /// 先落盘 armed 标记，回到前台后再补跳。
     private func completeFieldworkIfNeeded() {
         let defaults = UserDefaults.standard
@@ -310,7 +321,7 @@ final class BlinkModel: ObservableObject {
                     }
                     let pre = await NetworkStatus.probe(timeout: 2)
                     if !pre.reachable {
-                        guard await ensureVPNInterface(force: true) else {
+                        guard await ensureLoopbackReady(force: true) else {
                             throw FakeLocationError.tunnelUnavailable
                         }
                     }
@@ -326,7 +337,7 @@ final class BlinkModel: ObservableObject {
                 let wasManualCellular = cellularFlow && cellularManual
                 let wasAutoCellular = cellularFlow && !cellularManual
                 if wasAutoCellular {
-                    disconnectLocalDevVPN()
+                    disconnectLoopbackSession()
                     _ = await switchCellularData(off: false)
                 }
                 cellularFlow = false
@@ -334,7 +345,7 @@ final class BlinkModel: ObservableObject {
                 if wasManualCellular {
                     finishManualCellularSession()
                 } else if !wasAutoCellular {
-                    disconnectLocalDevVPN()
+                    disconnectLoopbackSession()
                 }
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } catch {
@@ -348,53 +359,50 @@ final class BlinkModel: ObservableObject {
                 }
                 handle(error)
                 if cellular {
-                    errorMessage = "操作中断，已恢复数据与 VPN。"
+                    errorMessage = "操作中断，已恢复数据与回环连接。"
                 }
             }
         }
     }
 
-    func connectLoopbackVPN() {
-        guard !isLinkingVPN, !isBusy else { return }
-        Task { _ = await enableVPNAndWait() }
-    }
-
-    func openLocalDevVPNStore() {
-        Task { await LoopbackVPNLink.openAppStore() }
+    func checkLoopback() {
+        guard !isPreparingLoopback, !isBusy else { return }
+        Task { _ = await prepareLoopbackAndWait() }
     }
 
     func handleOpenURL(_ url: URL) {
-        // VPN and cellular flows observe the path themselves; callbacks only
-        // need to bring the app forward, so no network work happens here.
+        // Loopback and cellular flows observe the path themselves; external
+        // URLs only bring the app forward, so no network work happens here.
     }
 
-    private func enableVPNAndWait() async -> Bool {
-        isLinkingVPN = true
-        activityText = "正在启用调试组件…"
+    private var loopbackUnavailableMessage: String {
+        switch loopbackMode {
+        case .local:
+            return LocalLoopback.hasUsableInterface
+                ? "本地回环不可用，请重试。"
+                : "本地回环需要连接 Wi-Fi 或开启个人热点。"
+        case .thirdParty:
+            return "三方回环未连接，请先连接第三方回环 VPN 后重试。"
+        }
+    }
+
+    private func prepareLoopbackAndWait() async -> Bool {
+        isPreparingLoopback = true
+        activityText = "正在检测回环…"
         tunnelState = .checking
-        lastProbeDetail = "正在启动 LocalDevVPN…"
+        lastProbeDetail = ""
         defer {
-            isLinkingVPN = false
+            isPreparingLoopback = false
             if !isBusy { activityText = nil }
         }
-        guard await LoopbackVPNLink.enable() else {
-            tunnelState = .offline
-            showVPNInstallPrompt = true
-            return false
-        }
-        // LocalDevVPN starts the tunnel, then reopens blink:// after
-        // about a second. Poll until the loopback port answers.
-        for _ in 0..<20 {
-            let probe = await NetworkStatus.probe(timeout: 1.5)
-            lastProbeDetail = probe.detail
-            if probe.reachable {
-                tunnelState = .online
-                return true
-            }
-            try? await compatSleep(Double(700) / 1000.0)
+        let probe = await NetworkStatus.probe(timeout: 2.5)
+        lastProbeDetail = probe.detail
+        if probe.reachable {
+            tunnelState = .online
+            return true
         }
         tunnelState = .offline
-        errorMessage = "连接失败，请检查 LocalDevVPN 与 VPN 配置。"
+        errorMessage = loopbackUnavailableMessage
         return false
     }
 
@@ -433,34 +441,30 @@ final class BlinkModel: ObservableObject {
             // cellular). Never enable the VPN here: it needs a live network.
             let probe = await NetworkStatus.probe(timeout: 2)
             if !probe.reachable {
-                errorMessage = "隧道不可达，请检查 LocalDevVPN。"
+                errorMessage = loopbackUnavailableMessage
                 return false
             }
         }
         return true
     }
 
-    private func ensureVPNInterface(force: Bool = false) async -> Bool {
+    private func ensureLoopbackReady(force: Bool = false) async -> Bool {
         if !force && NetworkStatus.hasTunnelInterface { return true }
-        isLinkingVPN = true
-        activityText = "正在启用调试组件…"
+        isPreparingLoopback = true
+        activityText = "正在检测回环…"
         defer {
-            isLinkingVPN = false
+            isPreparingLoopback = false
             if !isBusy { activityText = nil }
         }
-        guard await LoopbackVPNLink.enable() else {
-            showVPNInstallPrompt = true
-            return false
+        let probe = await NetworkStatus.probe(timeout: 2.5)
+        lastProbeDetail = probe.detail
+        if probe.reachable {
+            tunnelState = .online
+            return true
         }
-        // LocalDevVPN's callback can land before the tunnel is actually up;
-        // require the interface to stay present for two seconds.
-        let ready = await NetworkStatus.waitForCondition(timeout: 30, stable: 2.0) {
-            NetworkStatus.hasTunnelInterface
-        }
-        if !ready {
-            errorMessage = "未检测到调试组件，请检查 LocalDevVPN。"
-        }
-        return ready
+        tunnelState = .offline
+        errorMessage = loopbackUnavailableMessage
+        return false
     }
 
     // Every transmit first tests the link; a live working state is reused as-is.
@@ -474,13 +478,13 @@ final class BlinkModel: ObservableObject {
         }
         if NetworkStatus.cellularDataOn {
             if !NetworkStatus.hasTunnelInterface {
-                guard await ensureVPNInterface(force: true) else { return false }
+                guard await ensureLoopbackReady(force: true) else { return false }
             }
             guard await switchCellularData(off: true) else { return false }
             return await verifyCellularLink()
         }
         guard await switchCellularData(off: false) else { return false }
-        guard await ensureVPNInterface(force: true) else { return false }
+        guard await ensureLoopbackReady(force: true) else { return false }
         guard await switchCellularData(off: true) else { return false }
         return await verifyCellularLink()
     }
@@ -488,7 +492,7 @@ final class BlinkModel: ObservableObject {
     private func verifyCellularLink() async -> Bool {
         let probe = await NetworkStatus.probe(timeout: 3)
         if probe.reachable { return true }
-        errorMessage = "隧道不可达，请检查 LocalDevVPN。"
+        errorMessage = loopbackUnavailableMessage
         return false
     }
 
@@ -508,7 +512,7 @@ final class BlinkModel: ObservableObject {
             NetworkStatus.cellularDataOn
         }
         cellularPrompt = nil
-        disconnectLocalDevVPN()
+        disconnectLoopbackSession()
         if !on {
             cellularPromptOff = false
             cellularPrompt = "请开回蜂窝数据"
@@ -526,7 +530,7 @@ final class BlinkModel: ObservableObject {
     private func finishManualCellularSession() {
         cellularPromptOff = false
         cellularPrompt = "可以开启蜂窝数据了"
-        disconnectLocalDevVPN()
+        disconnectLoopbackSession()
         Task { [weak self] in
             _ = await NetworkStatus.waitForCondition(timeout: 120) {
                 NetworkStatus.cellularDataOn
@@ -561,7 +565,7 @@ final class BlinkModel: ObservableObject {
                         if cellular { await self.recoverCellularState() }
                         self.errorMessage = "路线模拟中断：\(error.localizedDescription)"
                         if cellular {
-                            self.errorMessage = "已恢复数据与 VPN。"
+                            self.errorMessage = "已恢复数据与回环连接。"
                         }
                         return
                     }
@@ -571,25 +575,21 @@ final class BlinkModel: ObservableObject {
     }
 
     private func ensureTunnelReady() async -> Bool {
-        // Never trust a cached .online: a stale green state skipped the VPN
-        // auto-enable and left teleports failing without any jump.
+        // Never trust a cached .online: re-probe the active loopback mode
+        // before every teleport so a stale state cannot hide a broken path.
         let probe = await NetworkStatus.probe()
         lastProbeDetail = probe.detail
         tunnelState = probe.reachable ? .online : .offline
         if tunnelState == .online { return true }
-        return await enableVPNAndWait()
+        return await prepareLoopbackAndWait()
     }
 
-    private func disconnectLocalDevVPN() {
+    private func disconnectLoopbackSession() {
         Task {
-            lastProbeDetail = "正在断开 LocalDevVPN…"
-            guard await LoopbackVPNLink.disable() else { return }
-            // The retained DVT session dies with the tunnel; drop it so the next
-            // command reconnects instead of writing into a dead socket.
+            // 只释放本 App 的 DVT 会话；三方回环 VPN 与本地回环接口由用户/系统管理。
             await LocationEngine.disconnect()
-            try? await compatSleep(Double(1.2))
-            tunnelState = .offline
-            lastProbeDetail = "已断开 LocalDevVPN"
+            tunnelState = .unknown
+            lastProbeDetail = ""
         }
     }
 
@@ -657,7 +657,7 @@ final class BlinkModel: ObservableObject {
         }
         do {
             try ensurePairing()
-            cellularFlow = !NetworkStatus.onWiFi
+            cellularFlow = loopbackMode == .thirdParty && !NetworkStatus.onWiFi
             if cellularFlow {
                 guard await prepareCellularLink() else { return false }
                 activityText = "正在传送位置…"
@@ -705,7 +705,7 @@ final class BlinkModel: ObservableObject {
             if cellular { await recoverCellularState() }
             handle(error)
             if cellular {
-                errorMessage = "已恢复数据与 VPN。"
+                errorMessage = "已恢复数据与回环连接。"
             }
             return false
         }
@@ -742,7 +742,7 @@ final class BlinkModel: ObservableObject {
         }
         do {
             try ensurePairing()
-            cellularFlow = !NetworkStatus.onWiFi
+            cellularFlow = loopbackMode == .thirdParty && !NetworkStatus.onWiFi
             let start = route.points[0]
             if cellularFlow {
                 guard await prepareCellularLink() else { return }
@@ -777,7 +777,7 @@ final class BlinkModel: ObservableObject {
             if cellular { await recoverCellularState() }
             handle(error)
             if cellular {
-                errorMessage = "已恢复数据与 VPN。"
+                errorMessage = "已恢复数据与回环连接。"
             }
         }
     }
@@ -824,9 +824,9 @@ final class BlinkModel: ObservableObject {
                             self.cancelNavigation()
                             await self.failSession()
                             if cellular { await self.recoverCellularState() }
-                            self.errorMessage = "路线中断，请确认 VPN 后重试。"
+                            self.errorMessage = "路线中断，请检查\(loopbackMode.title)后重试。"
                             if cellular {
-                                self.errorMessage = "已恢复数据与 VPN。"
+                                self.errorMessage = "已恢复数据与回环连接。"
                             }
                             return
                         }
@@ -898,7 +898,7 @@ final class BlinkModel: ObservableObject {
                             self.lastDiagnostic = await LocationEngine.lastFailureDetails()
                             await self.failSession()
                             await self.recoverCellularState()
-                            self.errorMessage = "定位中断，已恢复数据与 VPN。"
+                            self.errorMessage = "定位中断，已恢复数据与回环连接。"
                             return
                         }
                     }
@@ -921,9 +921,9 @@ final class BlinkModel: ObservableObject {
                             let cellular = self.cellularFlow
                             await self.failSession()
                             if cellular { await self.recoverCellularState() }
-                            self.errorMessage = "定位中断，请检查 LocalDevVPN 后重传。"
+                            self.errorMessage = "定位中断，请检查三方回环后重传。"
                             if cellular {
-                                self.errorMessage = "已恢复数据与 VPN。"
+                                self.errorMessage = "已恢复数据与回环连接。"
                             }
                             return
                         }
@@ -942,7 +942,7 @@ final class BlinkModel: ObservableObject {
                             if cellular { await self.recoverCellularState() }
                             self.errorMessage = "定位中断，请关蜂窝数据后重传。"
                             if cellular {
-                                self.errorMessage = "已恢复数据与 VPN。"
+                                self.errorMessage = "已恢复数据与回环连接。"
                             }
                             return
                         }
@@ -970,7 +970,7 @@ final class BlinkModel: ObservableObject {
                     if failures >= 3 {
                         self.lastDiagnostic = await LocationEngine.lastFailureDetails()
                         await self.failSession()
-                        self.errorMessage = "定位中断，请确认 VPN 后重传。"
+                        self.errorMessage = "定位中断，请检查\(loopbackMode.title)后重传。"
                         return
                     }
                 }

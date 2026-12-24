@@ -16,6 +16,25 @@ struct BlinkSettingsView: View {
     var body: some View {
         let content = List {
                 Section {
+                    Picker("回环方式", selection: $model.loopbackMode) {
+                        ForEach(LoopbackMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .disabled(model.isSimulating || model.isBusy || model.isPreparingLoopback || model.pairing.isBusy)
+                    if model.loopbackMode == .local && !LocalLoopback.hasUsableInterface {
+                        Label("未检测到 Wi-Fi 或个人热点", systemImage: "wifi.slash")
+                            .font(.caption)
+                            .foregroundStyle(BlinkTheme.danger)
+                    }
+                } header: {
+                    Text("回环方式")
+                } footer: {
+                    Text(model.loopbackMode.footer)
+                }
+
+                Section {
                     if let feedback = model.checkFeedback {
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: model.checkFeedbackOK ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
@@ -26,24 +45,19 @@ struct BlinkSettingsView: View {
                         }
                     }
                     tunnelRow
-                    if NetworkStatus.isCellularOnlyWithData && model.tunnelState != .online {
+                    if model.loopbackMode == .thirdParty && NetworkStatus.isCellularOnlyWithData && model.tunnelState != .online {
                         Label("请先关闭蜂窝数据（保持 VPN）后重试。",
                               systemImage: "antenna.radiowaves.left.and.right.slash")
                             .font(.caption)
                             .foregroundStyle(BlinkTheme.danger)
                     }
-                    Button { model.connectLoopbackVPN() } label: {
-                        Label("一键连接 LocalDevVPN", systemImage: "arrow.triangle.2.circlepath.circle")
-                    }
-                    .disabled(model.isLinkingVPN || model.isBusy)
-                    Button { model.openLocalDevVPNStore() } label: {
-                        Label("安装 / 更新 LocalDevVPN（App Store）", systemImage: "arrow.down.circle")
-                    }
                     backgroundRow
                 } header: {
                     Text("连接状态")
                 } footer: {
-                    Text("配对仅支持回环 VPN 隧道。")
+                    Text(model.loopbackMode == .local
+                         ? "本地回环不占用系统 VPN。"
+                         : "三方回环由外部 VPN 提供，本 App 不自动开关。")
                 }
 
                 Section {
@@ -104,11 +118,13 @@ struct BlinkSettingsView: View {
 
                 Section {
                     VStack(alignment: .leading, spacing: 9) {
-                        step(1, "安装 LocalDevVPN 并允许 VPN。")
+                        step(1, model.loopbackMode == .local
+                             ? "连接 Wi-Fi 或开启个人热点。"
+                             : "先连接第三方回环 VPN。")
                         step(2, "完成配对或导入文件。")
                         step(3, "地图选点后传送到此处。")
                         step(4, "DDI 提示用 StikDebug/Xcode。")
-                        step(5, "恢复后断 VPN，后台需始终。")
+                        step(5, "恢复后断开回环连接。")
                     }
                     .padding(.vertical, 2)
                 } header: {
@@ -258,7 +274,7 @@ struct BlinkSettingsView: View {
             Button { importing = true } label: {
                 Label("导入 RPPairing 文件…", systemImage: "doc.badge.plus")
             }
-            Text("保持 Wi-Fi 与 VPN 去系统配对。")
+            Text("保持 Wi-Fi，到系统配对页输入验证码。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

@@ -60,12 +60,6 @@ struct MapScreen: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
-        .alert("需要 LocalDevVPN", isPresented: $model.showVPNInstallPrompt) {
-            Button("去 App Store 安装") { model.openLocalDevVPNStore() }
-            Button("稍后", role: .cancel) {}
-        } message: {
-            Text("无法唤起 LocalDevVPN，请确认已安装。")
-        }
         .onAppear {
             guard !didAppear else { return }
             didAppear = true
@@ -380,7 +374,7 @@ struct MapScreen: View {
         Button {
             searchFocused = false
             if model.pairing.hasPairing {
-                model.connectLoopbackVPN()
+                model.checkLoopback()
             } else {
                 AppRouter.shared.goToLocationSettings()
             }
@@ -422,23 +416,28 @@ struct MapScreen: View {
     }
 
     private var cellularRouteBlocked: Bool {
-        model.pairing.hasPairing && NetworkStatus.isCellularOnlyWithData
+        model.pairing.hasPairing
+            && model.loopbackMode == .thirdParty
+            && NetworkStatus.isCellularOnlyWithData
     }
 
     private var bannerTitle: String {
         if let activity = model.activityText { return activity }
-        if model.isLinkingVPN { return "正在连接 LocalDevVPN…" }
+        if model.isPreparingLoopback { return "正在检测回环…" }
         guard model.pairing.hasPairing else { return "尚未完成设备配对" }
-        if NetworkStatus.isCellularOnlyWithData { return "蜂窝数据挡住隧道路由" }
-        return "回环 VPN 未连接"
+        if cellularRouteBlocked { return "蜂窝数据挡住三方回环路" }
+        return model.loopbackMode == .local ? "本地回环不可用" : "三方回环未连接"
     }
 
     private var bannerSubtitle: String {
         guard model.pairing.hasPairing else { return "点按配对或导入文件" }
-        if NetworkStatus.isCellularOnlyWithData {
+        if cellularRouteBlocked {
             return "关闭蜂窝数据后重试"
         }
-        return "点按连接 LocalDevVPN"
+        if model.loopbackMode == .local && !LocalLoopback.hasUsableInterface {
+            return "需连接 Wi-Fi 或开启个人热点"
+        }
+        return "点按检测回环"
     }
 
     private var mapControls: some View {

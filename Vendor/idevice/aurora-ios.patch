@@ -602,13 +602,312 @@ index 399db10..1609546 100644
      }
  
 diff --git a/ffi/src/tunnel_provider.rs b/ffi/src/tunnel_provider.rs
-index 58dd1f8..85388e7 100644
+index 58dd1f8..da1a772 100644
 --- a/ffi/src/tunnel_provider.rs
 +++ b/ffi/src/tunnel_provider.rs
-@@ -29,6 +29,24 @@ struct PinCtx(*mut c_void);
+@@ -29,6 +29,323 @@ struct PinCtx(*mut c_void);
  unsafe impl Send for PinCtx {}
  unsafe impl Sync for PinCtx {}
-
+ 
++
++/// Connects to `addr` as the device sees it. For a loopback address on iOS
++/// this goes through this iPhone's own loopback without a loopback VPN;
++/// anywhere else it is a plain TCP connection.
++async fn connect_device(addr: std::net::SocketAddr) -> std::io::Result<tokio::net::TcpStream> {
++    #[cfg(target_os = "ios")]
++    {
++        if addr.ip().is_loopback() {
++            match local_loopback::connect(addr.port()) {
++                Ok(stream) => return Ok(stream),
++                Err(error) => tracing::debug!(
++                    "local loopback transport: {error}; connecting to {addr} directly"
++                ),
++            }
++        }
++    }
++    tokio::net::TcpStream::connect(addr).await
++}
++
++/// Number of connection strategies for `addr`: loopback targets on iOS can
++/// use the VPN-free local-loopback strategies; everything else is plain TCP.
++fn connect_strategy_count(addr: std::net::SocketAddr) -> usize {
++    #[cfg(target_os = "ios")]
++    {
++        if addr.ip().is_loopback() {
++            return local_loopback::STRATEGIES;
++        }
++    }
++    let _ = addr;
++    1
++}
++
++async fn connect_device_strategy(
++    addr: std::net::SocketAddr,
++    strategy: usize,
++) -> std::io::Result<tokio::net::TcpStream> {
++    #[cfg(target_os = "ios")]
++    {
++        if strategy > 0 && addr.ip().is_loopback() {
++            return local_loopback::connect_strategy(addr.port(), strategy);
++        }
++    }
++    if strategy == 0 {
++        tokio::net::TcpStream::connect(addr).await
++    } else {
++        Err(std::io::Error::new(
++            std::io::ErrorKind::Unsupported,
++            "connect strategy not available here",
++        ))
++    }
++}
++
++/// This iPhone's own loopback services, without a loopback VPN. The local
++/// loopback transport needs a non-loopback, non-point-to-point IPv4
++/// interface (Wi-Fi or the Personal Hotspot bridge).
++#[cfg(target_os = "ios")]
++mod local_loopback {
++    use std::io;
++    use std::mem;
++    use std::net::Ipv4Addr;
++    use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
++
++    struct Candidate {
++        name: String,
++        ip: Ipv4Addr,
++    }
++
++    /// The IPv4 interfaces a connection can be delivered locally through:
++    /// up, not loopback, not point-to-point (cellular `pdp_ip*`), not a
++    /// tunnel (`utun*`, `ipsec*`). Wi-Fi first, the Personal Hotspot bridge
++    /// next.
++    fn candidates() -> Vec<Candidate> {
++        let mut found = Vec::new();
++        let mut interfaces: *mut libc::ifaddrs = std::ptr::null_mut();
++        if unsafe { libc::getifaddrs(&mut interfaces) } != 0 {
++            return found;
++        }
++        let mut cursor = interfaces;
++        while !cursor.is_null() {
++            let entry = unsafe { &*cursor };
++            cursor = entry.ifa_next;
++            if entry.ifa_addr.is_null() {
++                continue;
++            }
++            if (unsafe { (*entry.ifa_addr).sa_family } as libc::c_int) != libc::AF_INET {
++                continue;
++            }
++            let flags = entry.ifa_flags as libc::c_int;
++            if flags & libc::IFF_UP == 0 || flags & libc::IFF_RUNNING == 0 {
++                continue;
++            }
++            if flags & (libc::IFF_LOOPBACK | libc::IFF_POINTOPOINT) != 0 {
++                continue;
++            }
++            let name = unsafe { std::ffi::CStr::from_ptr(entry.ifa_name) }
++                .to_string_lossy()
++                .into_owned();
++            if name.starts_with("utun") || name.starts_with("ipsec") || name.starts_with("pdp") {
++                continue;
++            }
++            let address = unsafe { &*(entry.ifa_addr as *const libc::sockaddr_in) };
++            let ip = Ipv4Addr::from(u32::from_be(address.sin_addr.s_addr));
++            if ip.is_loopback() || ip.is_unspecified() {
++                continue;
++            }
++            found.push(Candidate { name, ip });
++        }
++        unsafe { libc::freeifaddrs(interfaces) };
++        found.sort_by_key(|candidate| match candidate.name.as_str() {
++            "en0" => 0,
++            name if name.starts_with("bridge") => 1,
++            _ => 2,
++        });
++        found
++    }
++
++    /// `ip` as the IPv4-mapped IPv6 address `::ffff:a.b.c.d`.
++    fn mapped(ip: Ipv4Addr) -> [u8; 16] {
++        let octets = ip.octets();
++        [
++            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff,
++            octets[0], octets[1], octets[2], octets[3],
++        ]
++    }
++
++    fn address_of(ip: Ipv4Addr, port: u16) -> libc::sockaddr_in6 {
++        let mut address: libc::sockaddr_in6 = unsafe { mem::zeroed() };
++        address.sin6_len = mem::size_of::<libc::sockaddr_in6>() as u8;
++        address.sin6_family = libc::AF_INET6 as libc::sa_family_t;
++        address.sin6_port = port.to_be();
++        address.sin6_addr = libc::in6_addr { s6_addr: mapped(ip) };
++        address
++    }
++
++    fn as_sockaddr(address: &libc::sockaddr_in6) -> (*const libc::sockaddr, libc::socklen_t) {
++        (
++            (address as *const libc::sockaddr_in6).cast(),
++            mem::size_of::<libc::sockaddr_in6>() as libc::socklen_t,
++        )
++    }
++
++    /// One attempt: `destination` on `port` (the interface's own address, or
++    /// the unspecified address, which connects to this iPhone's loopback),
++    /// optionally sourced from `source`.
++    fn try_connect(
++        destination: Ipv4Addr,
++        source: Option<Ipv4Addr>,
++        port: u16,
++    ) -> io::Result<tokio::net::TcpStream> {
++        let fd = unsafe { libc::socket(libc::AF_INET6, libc::SOCK_STREAM, 0) };
++        if fd < 0 {
++            return Err(io::Error::last_os_error());
++        }
++        // Owned from here on, so every way out closes it.
++        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
++        let raw = fd.as_raw_fd();
++
++        // Dual-stack: an IPv6 socket the kernel takes IPv4-mapped addresses on.
++        let off: libc::c_int = 0;
++        if unsafe {
++            libc::setsockopt(
++                raw,
++                libc::IPPROTO_IPV6,
++                libc::IPV6_V6ONLY,
++                (&off as *const libc::c_int).cast(),
++                mem::size_of::<libc::c_int>() as libc::socklen_t,
++            )
++        } != 0
++        {
++            return Err(io::Error::last_os_error());
++        }
++
++        // Bound to lo0: delivered on this iPhone, not sent out through the
++        // interface whose addresses it names.
++        let index = unsafe { libc::if_nametoindex(c"lo0".as_ptr()) };
++        if index == 0 {
++            return Err(io::Error::last_os_error());
++        }
++        if unsafe {
++            libc::setsockopt(
++                raw,
++                libc::IPPROTO_IPV6,
++                libc::IPV6_BOUND_IF,
++                (&index as *const libc::c_uint).cast(),
++                mem::size_of::<libc::c_uint>() as libc::socklen_t,
++            )
++        } != 0
++        {
++            return Err(io::Error::last_os_error());
++        }
++
++        // Sourced from the interface's own address: an address lockdownd's
++        // iOS 26.4+ peer check accepts.
++        if let Some(source) = source {
++            let local = address_of(source, 0);
++            let (pointer, length) = as_sockaddr(&local);
++            if unsafe { libc::bind(raw, pointer, length) } != 0 {
++                return Err(io::Error::last_os_error());
++            }
++        }
++
++        let remote = address_of(destination, port);
++        let (pointer, length) = as_sockaddr(&remote);
++        if unsafe { libc::connect(raw, pointer, length) } != 0 {
++            return Err(io::Error::last_os_error());
++        }
++
++        // What tokio's TcpStream needs.
++        let stream = unsafe { std::net::TcpStream::from_raw_fd(fd.into_raw_fd()) };
++        stream.set_nonblocking(true)?;
++        tokio::net::TcpStream::from_std(stream)
++    }
++
++    /// A connected stream to `port` on this iPhone's loopback: each usable
++    /// interface in turn, sourced from its address and aimed at it first
++    /// (the combination ldprobe proved), then at the unspecified address.
++    pub(super) fn connect(port: u16) -> io::Result<tokio::net::TcpStream> {
++        let candidates = candidates();
++        let mut last = io::Error::new(
++            io::ErrorKind::AddrNotAvailable,
++            "no Wi-Fi or Personal Hotspot IPv4 interface",
++        );
++        for candidate in &candidates {
++            let attempts = [
++                (candidate.ip, Some(candidate.ip)),
++                (Ipv4Addr::UNSPECIFIED, Some(candidate.ip)),
++                (candidate.ip, None),
++                (Ipv4Addr::UNSPECIFIED, None),
++            ];
++            for (destination, source) in attempts {
++                match try_connect(destination, source, port) {
++                    Ok(stream) => {
++                        tracing::debug!(
++                            "connected to loopback port {port} through {}",
++                            candidate.name
++                        );
++                        return Ok(stream);
++                    }
++                    Err(error) => last = error,
++                }
++            }
++        }
++        Err(last)
++    }
++
++    /// The ways into the loopback there are, told apart by number: 0 plain
++    /// 127.0.0.1, 1 the unspecified address sourced from the interface, 2 the
++    /// interface's address sourced from itself, 3 the interface's address
++    /// sourced from 127.0.0.1, 4 the interface's address unsourced, 5 the
++    /// unspecified address unsourced, 6 the unspecified address sourced from
++    /// 127.0.0.1.
++    pub(super) const STRATEGIES: usize = 7;
++
++    /// Connects to `port` on this iPhone's loopback with one numbered
++    /// strategy (see `STRATEGIES`), on each usable interface in turn.
++    pub(super) fn connect_strategy(port: u16, strategy: usize) -> io::Result<tokio::net::TcpStream> {
++        if strategy == 0 {
++            let stream = std::net::TcpStream::connect_timeout(
++                &std::net::SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
++                std::time::Duration::from_secs(2),
++            )?;
++            stream.set_nonblocking(true)?;
++            return tokio::net::TcpStream::from_std(stream);
++        }
++        let candidates = candidates();
++        let mut last = io::Error::new(
++            io::ErrorKind::AddrNotAvailable,
++            "no Wi-Fi or Personal Hotspot IPv4 interface",
++        );
++        for candidate in &candidates {
++            let (destination, source) = match strategy {
++                1 => (Ipv4Addr::UNSPECIFIED, Some(candidate.ip)),
++                2 => (candidate.ip, Some(candidate.ip)),
++                3 => (candidate.ip, Some(Ipv4Addr::LOCALHOST)),
++                4 => (candidate.ip, None),
++                5 => (Ipv4Addr::UNSPECIFIED, None),
++                6 => (Ipv4Addr::UNSPECIFIED, Some(Ipv4Addr::LOCALHOST)),
++                _ => {
++                    return Err(io::Error::new(
++                        io::ErrorKind::InvalidInput,
++                        "no such connect strategy",
++                    ));
++                }
++            };
++            match try_connect(destination, source, port) {
++                Ok(stream) => {
++                    tracing::debug!(
++                        "connected to loopback port {port} through {} (strategy {strategy})",
++                        candidate.name
++                    );
++                    return Ok(stream);
++                }
++                Err(error) => last = error,
++            }
++        }
++        Err(last)
++    }
++}
++
 +const TUNNEL_STAGE_PAIRING_TCP: u32 = 1;
 +const TUNNEL_STAGE_PAIRING_VERIFY: u32 = 2;
 +const TUNNEL_STAGE_LISTENER_CREATE: u32 = 3;
@@ -630,39 +929,48 @@ index 58dd1f8..85388e7 100644
  /// Shared logic: given a connected & paired `RemotePairingClient`, create
  /// the TLS-PSK tunnel and return adapter + handshake.
  async fn finish_tunnel(
-@@ -36,16 +54,22 @@ async fn finish_tunnel(
+@@ -36,15 +353,26 @@ async fn finish_tunnel(
          impl idevice::remote_pairing::RpPairingSocketProvider,
      >,
      connect_addr: std::net::SocketAddr,
 +    progress_callback: Option<extern "C" fn(stage: u32, completed: bool)>,
++    strategy: Option<usize>,
  ) -> Result<(idevice::tcp::handle::AdapterHandle, RsdHandshake), IdeviceError> {
      use idevice::remote_pairing::connect_tls_psk_tunnel_native;
-
+ 
 +    report_tunnel_progress(progress_callback, TUNNEL_STAGE_LISTENER_CREATE, false);
      let tunnel_port = rpc.create_tcp_listener().await?;
 +    report_tunnel_progress(progress_callback, TUNNEL_STAGE_LISTENER_CREATE, true);
      let mut tunnel_addr = connect_addr;
      tunnel_addr.set_port(tunnel_port);
+-    let tunnel_stream = run_global_timeout(|| tokio::net::TcpStream::connect(tunnel_addr))
+-        .await
+-        .map_err(|e| IdeviceError::InternalError(format!("TLS tunnel: {e}")))?;
 +    report_tunnel_progress(progress_callback, TUNNEL_STAGE_TUNNEL_TCP, false);
-     let tunnel_stream = run_global_timeout(|| tokio::net::TcpStream::connect(tunnel_addr))
-         .await
-         .map_err(|e| IdeviceError::InternalError(format!("TLS tunnel: {e}")))?;
++    let tunnel_stream = match strategy {
++        Some(strategy) => {
++            run_global_timeout(|| connect_device_strategy(tunnel_addr, strategy)).await
++        }
++        None => run_global_timeout(|| connect_device(tunnel_addr)).await,
++    }
++    .map_err(|e| IdeviceError::InternalError(format!("TLS tunnel: {e}")))?;
 +    report_tunnel_progress(progress_callback, TUNNEL_STAGE_TUNNEL_TCP, true);
 +    report_tunnel_progress(progress_callback, TUNNEL_STAGE_TLS_PSK, false);
      let tunnel = connect_tls_psk_tunnel_native(tunnel_stream, rpc.encryption_key()).await?;
-
+ 
      let client_ip: std::net::IpAddr = tunnel
-         .info
-@@ -61,6 +85,8 @@ async fn finish_tunnel(
+@@ -59,8 +387,10 @@ async fn finish_tunnel(
+         .map_err(|e| IdeviceError::InternalError(format!("{e}")))?;
+     let mtu = tunnel.info.mtu as usize;
      let rsd_port = tunnel.info.server_rsd_port;
 +    report_tunnel_progress(progress_callback, TUNNEL_STAGE_TLS_PSK, true);
-
+ 
      let raw = tunnel.into_inner();
 +    report_tunnel_progress(progress_callback, TUNNEL_STAGE_ADAPTER_CONNECT, false);
      let mut adapter = idevice::tcp::adapter::Adapter::new(Box::new(raw), client_ip, server_ip);
      adapter.set_mss(mtu.saturating_sub(60));
      let mut adapter = adapter.to_async_handle();
-@@ -69,7 +95,10 @@ async fn finish_tunnel(
+@@ -69,7 +399,10 @@ async fn finish_tunnel(
          .connect(rsd_port)
          .await
          .map_err(|e| IdeviceError::InternalError(format!("{e}")))?;
@@ -670,20 +978,38 @@ index 58dd1f8..85388e7 100644
 +    report_tunnel_progress(progress_callback, TUNNEL_STAGE_RSD_HANDSHAKE, false);
      let handshake = RsdHandshake::new(rsd_stream).await?;
 +    report_tunnel_progress(progress_callback, TUNNEL_STAGE_RSD_HANDSHAKE, true);
-
+ 
      Ok((adapter, handshake))
  }
-@@ -265,7 +294,7 @@ pub unsafe extern "C" fn tunnel_create_remotexpc(
+@@ -241,7 +574,7 @@ pub unsafe extern "C" fn tunnel_create_remotexpc(
+ 
+     let res = run_sync_local(async {
+         // RSD handshake to discover tunnel service
+-        let rsd_stream = run_global_timeout(|| tokio::net::TcpStream::connect(socket_addr))
++        let rsd_stream = run_global_timeout(|| connect_device(socket_addr))
+             .await
+             .map_err(|e| IdeviceError::InternalError(format!("RSD connect: {e}")))?;
+         let rsd_handshake = RsdHandshake::new(rsd_stream).await?;
+@@ -253,7 +586,7 @@ pub unsafe extern "C" fn tunnel_create_remotexpc(
+ 
+         // Connect to tunnel service via RemoteXPC
+         let ts_addr = std::net::SocketAddr::new(socket_addr.ip(), ts.port);
+-        let ts_stream = run_global_timeout(|| tokio::net::TcpStream::connect(ts_addr))
++        let ts_stream = run_global_timeout(|| connect_device(ts_addr))
+             .await
+             .map_err(|e| IdeviceError::InternalError(format!("tunnel service: {e}")))?;
+         let mut conn = RemoteXpcClient::new(ts_stream).await?;
+@@ -265,7 +598,7 @@ pub unsafe extern "C" fn tunnel_create_remotexpc(
          rpc.connect(rpf, async || get_pin(pin_callback, &ctx))
              .await?;
-
+ 
 -        finish_tunnel(&mut rpc, socket_addr).await
-+        finish_tunnel(&mut rpc, socket_addr, None).await
++        finish_tunnel(&mut rpc, socket_addr, None, None).await
      });
-
+ 
      match res {
-@@ -279,6 +308,41 @@ pub unsafe extern "C" fn tunnel_create_remotexpc(
-
+@@ -279,6 +612,41 @@ pub unsafe extern "C" fn tunnel_create_remotexpc(
+ 
  /// Creates a tunnel over the network via raw RPPairing protocol.
  ///
 +/// This preserves the original ABI and delegates to
@@ -724,7 +1050,7 @@ index 58dd1f8..85388e7 100644
  /// Use this when connecting to a device discovered via `_remotepairing._tcp`.
  /// The connection goes: direct TCP → RPPairing (JSON) → tunnel.
  ///
-@@ -289,11 +353,19 @@ pub unsafe extern "C" fn tunnel_create_remotexpc(
+@@ -289,11 +657,19 @@ pub unsafe extern "C" fn tunnel_create_remotexpc(
  /// generated.
  ///
  ///
@@ -747,7 +1073,7 @@ index 58dd1f8..85388e7 100644
      addr: *const idevice_sockaddr,
      addr_len: idevice_socklen_t,
      hostname: *const c_char,
-@@ -302,6 +374,7 @@ pub unsafe extern "C" fn tunnel_create_rppairing(
+@@ -302,6 +678,7 @@ pub unsafe extern "C" fn tunnel_create_rppairing(
      pin_context: *mut c_void,
      out_adapter: *mut *mut AdapterHandle,
      out_handshake: *mut *mut RsdHandshakeHandle,
@@ -755,7 +1081,7 @@ index 58dd1f8..85388e7 100644
  ) -> *mut IdeviceFfiError {
      if addr.is_null()
          || hostname.is_null()
-@@ -324,17 +397,24 @@ pub unsafe extern "C" fn tunnel_create_rppairing(
+@@ -324,17 +701,51 @@ pub unsafe extern "C" fn tunnel_create_rppairing(
      let ctx = PinCtx(pin_context);
  
      let res = run_sync_local(async {
@@ -771,26 +1097,62 @@ index 58dd1f8..85388e7 100644
 -
 -        finish_tunnel(&mut rpc, socket_addr).await
 +        run_global_timeout(|| async {
-+            // Connect directly and use raw RPPairing protocol
-+            report_tunnel_progress(progress_callback, TUNNEL_STAGE_PAIRING_TCP, false);
-+            let stream = tokio::net::TcpStream::connect(socket_addr)
-+                .await
-+                .map_err(|e| IdeviceError::InternalError(format!("connect: {e}")))?;
-+            report_tunnel_progress(progress_callback, TUNNEL_STAGE_PAIRING_TCP, true);
-+            let conn = RpPairingSocket::new(stream);
++            // Direct TCP for third-party loopback tunnels; on iOS, loopback
++            // targets try the VPN-free local-loopback strategies in turn and
++            // keep the first strategy that completes the handshake and tunnel.
++            let strategy_count = connect_strategy_count(socket_addr);
++            // On iOS local-loopback targets, try the interface-sourced
++            // strategies first (the path ldprobe proved) and leave plain
++            // 127.0.0.1 as the last fallback for older systems.
++            let strategy_order: Vec<usize> = if strategy_count > 1 {
++                (1..strategy_count).chain(std::iter::once(0)).collect()
++            } else {
++                vec![0]
++            };
++            let mut failures: Vec<String> = Vec::new();
++            for strategy in strategy_order {
++                report_tunnel_progress(progress_callback, TUNNEL_STAGE_PAIRING_TCP, false);
++                let stream = match connect_device_strategy(socket_addr, strategy).await {
++                    Ok(stream) => stream,
++                    Err(error) => {
++                        failures.push(format!("s{strategy} connect: {error}"));
++                        continue;
++                    }
++                };
++                report_tunnel_progress(progress_callback, TUNNEL_STAGE_PAIRING_TCP, true);
++                let conn = RpPairingSocket::new(stream);
 +
-+            let mut rpc = RemotePairingClient::new(conn, &host);
-+            report_tunnel_progress(progress_callback, TUNNEL_STAGE_PAIRING_VERIFY, false);
-+            rpc.connect(rpf, async || get_pin(pin_callback, &ctx))
-+                .await?;
-+            report_tunnel_progress(progress_callback, TUNNEL_STAGE_PAIRING_VERIFY, true);
++                let mut rpc = RemotePairingClient::new(conn, &host);
++                report_tunnel_progress(progress_callback, TUNNEL_STAGE_PAIRING_VERIFY, false);
++                if let Err(error) = rpc.connect(rpf, async || get_pin(pin_callback, &ctx)).await {
++                    failures.push(format!("s{strategy} handshake: {error:?}"));
++                    continue;
++                }
++                report_tunnel_progress(progress_callback, TUNNEL_STAGE_PAIRING_VERIFY, true);
 +
-+            finish_tunnel(&mut rpc, socket_addr, progress_callback).await
++                match finish_tunnel(&mut rpc, socket_addr, progress_callback, Some(strategy)).await {
++                    Ok(tunnel) => return Ok(tunnel),
++                    Err(error) => failures.push(format!("s{strategy} tunnel: {error:?}")),
++                }
++            }
++            Err(IdeviceError::InternalError(format!(
++                "no connection to the loopback service worked [{}]",
++                failures.join("; ")
++            )))
 +        })
 +        .await
      });
  
      match res {
+@@ -394,7 +805,7 @@ pub unsafe extern "C" fn rppairing_pair_network(
+     let ctx = PinCtx(pin_context);
+ 
+     let res = run_sync_local(async {
+-        let stream = run_global_timeout(|| tokio::net::TcpStream::connect(socket_addr))
++        let stream = run_global_timeout(|| connect_device(socket_addr))
+             .await
+             .map_err(|e| IdeviceError::InternalError(format!("connect: {e}")))?;
+         let conn = RpPairingSocket::new(stream);
 diff --git a/idevice/src/remote_pairing/rp_pairing_file.rs b/idevice/src/remote_pairing/rp_pairing_file.rs
 index 1ac87c4..2df389a 100644
 --- a/idevice/src/remote_pairing/rp_pairing_file.rs

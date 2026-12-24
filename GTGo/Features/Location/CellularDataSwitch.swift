@@ -26,7 +26,7 @@ enum CellularDataSwitch {
     // Inside LiveContainer the guest scheme is not registered system-wide, so
     // the return trip must ride the host's livecontainer-launch deep link.
     private static var successURL: String {
-        LoopbackVPNLink.isLiveContainer ? LoopbackVPNLink.callbackSchemeValue : "gtgo://cellular"
+        LiveContainerBridge.callbackSchemeValue
     }
 
     @MainActor

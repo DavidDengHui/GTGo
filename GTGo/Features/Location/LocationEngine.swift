@@ -4,9 +4,10 @@ import idevice
 #endif
 
 // Derived in part from Locus / Aurora Location, MIT licensed.
-// Connects to the device's own developer service through an external loopback
-// VPN (StosVPN / LocalDevVPN) at 10.7.0.1:49152, then drives DVT location
-// simulation over RemotePairing + RSD.
+// Connects to the device's own developer service through the selected loopback
+// mode: local loopback (127.0.0.1 via idevice's iOS local-loopback transport) or
+// third-party loopback VPN (10.7.0.1:49152), then drives DVT location simulation
+// over RemotePairing + RSD.
 #if !targetEnvironment(simulator)
 enum LocationEngine {
     private static let queue = DispatchQueue(label: "com.ddh.blink.dvt", qos: .userInitiated)

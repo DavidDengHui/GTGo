@@ -3,14 +3,20 @@ import Network
 
 enum NetworkStatus {
     static let tunnelIP = "10.7.0.1"
+    static let localHost = "127.0.0.1"
     static let tunnelPort: UInt16 = 49152
-    // remotepairingd resets pair-verify from on-device sources, and a loopback
-    // TCP accept is a false positive; only the VPN-swapped peer path works. The
-    // peer route is overridden by iOS on cellular (LocalDevVPN issue #31).
-    static let candidateHosts = [tunnelIP]
 
-    // The default path (NWPathMonitor()) is NOT the right source: once a VPN
-    // tunnel is up it may become the default or go stale, so
+    /// 三方回环使用外部 VPN 提供的 10.7.0.1；本地回环直连 127.0.0.1，
+    /// 由 idevice 的本机回环传输层在 iOS 侧完成 Interface 绑定与来源伪装。
+    static var candidateHosts: [String] {
+        switch LoopbackMode.current {
+        case .local: return [localHost]
+        case .thirdParty: return [tunnelIP]
+        }
+    }
+
+    // The default path (NWPathMonitor()) is NOT the right source: once a
+    // third-party loopback VPN is up it may become the default or go stale, so
     // usesInterfaceType(.wifi/.cellular) misreports. Interface-scoped monitors
     // report each interface family independently.
     private static func makeMonitor(_ type: NWInterface.InterfaceType, _ label: String) -> NWPathMonitor {
@@ -89,16 +95,33 @@ enum NetworkStatus {
     }
 
     static func probe(timeout: TimeInterval = 3) async -> ProbeResult {
-        var lastDetail = "tcp=timeout"
-        let perHost = max(0.8, timeout / Double(candidateHosts.count))
-        for host in candidateHosts {
-            let result = await probe(host: host, timeout: perHost)
-            if result.reachable {
-                return ProbeResult(reachable: true, detail: "\(result.detail) via \(host)", host: host)
-            }
-            lastDetail = "\(result.detail) via \(host)"
+        switch LoopbackMode.current {
+        case .local:
+            return await probeLocal(timeout: timeout)
+        case .thirdParty:
+            let host = tunnelIP
+            let result = await probe(host: host, timeout: max(0.8, timeout))
+            return ProbeResult(reachable: result.reachable,
+                               detail: "\(result.detail) via \(host)",
+                               host: result.reachable ? host : nil)
         }
-        return ProbeResult(reachable: false, detail: lastDetail, host: nil)
+    }
+
+    private static func probeLocal(timeout: TimeInterval) async -> ProbeResult {
+        let result = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: LocalLoopback.probe(port: tunnelPort,
+                                                                   timeout: min(max(0.6, timeout), 2.0)))
+            }
+        }
+        switch result {
+        case .connected:
+            return ProbeResult(reachable: true, detail: "local-loopback=ready", host: localHost)
+        case .noInterface:
+            return ProbeResult(reachable: false, detail: "local-loopback=no-interface", host: nil)
+        case .failed(let reason):
+            return ProbeResult(reachable: false, detail: "local-loopback=\(reason)", host: nil)
+        }
     }
 
     private static func probe(host: String, timeout: TimeInterval) async -> ProbeResult {

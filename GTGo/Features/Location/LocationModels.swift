@@ -95,15 +95,15 @@ enum FakeLocationError: String, LocalizedError, Sendable {
         case .wifiRequired:
             return "本机配对需要 Wi-Fi。"
         case .tunnelUnavailable:
-            return "无法连接本机服务，请查 VPN。"
+            return "无法连接本机回环服务，请检查回环方式与网络。"
         case .dvtConnectionFailed:
-            return "无法连接，请查开发者模式与 VPN。"
+            return "无法连接定位服务，请检查开发者模式与回环连接。"
         case .developerImageUnavailable:
             return "DDI 未挂载，请用 Xcode 连接。"
         case .locationSimulationFailed:
             return "定位指令没有完成，请重试。"
         case .clearSimulationFailed:
-            return "恢复定位未完成，请查 VPN。"
+            return "恢复定位未完成，请检查回环连接。"
         case .storageFailed:
             return "本地存储读写失败。"
         }
