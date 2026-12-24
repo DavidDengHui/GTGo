@@ -128,6 +128,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "5.2.1-beta.175",
+              "buildVersion": "175",
+              "date": "2026-12-24T06:00:00Z",
+              "size": 2647617,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v5.2.1-beta.175/com.ddh.GTGo.ipa",
+              "localizedDescription": "5.x 位置功能恢复两套逻辑：\n- 本地回环：Wi-Fi/热点本机回环，不依赖外部 VPN；\n- 三方回环：恢复 LocalDevVPN 自动调用、等待回环就绪与恢复/更新后自动断开，保留手动检测与安装入口；\n- 6.x 独立测试分支 gtgo-side 保持固定本地回环。\n最低系统 iOS 15.0；Siri 快捷指令需 iOS 16+；本机配对需 iOS 27+。"
+            },
+            {
               "version": "5.2.0-beta.172",
               "buildVersion": "172",
               "date": "2026-12-24T03:35:00Z",

@@ -21,6 +21,7 @@ final class BlinkModel: ObservableObject {
     @Published private(set) var tunnelState: TunnelState = .unknown
     @Published private(set) var isPreparingLoopback = false
     @Published private(set) var activityText: String?
+    @Published var showVPNInstallPrompt = false
     @Published var loopbackMode: LoopbackMode {
         didSet {
             guard oldValue != loopbackMode else { return }
@@ -370,6 +371,10 @@ final class BlinkModel: ObservableObject {
         Task { _ = await prepareLoopbackAndWait() }
     }
 
+    func openLocalDevVPNStore() {
+        Task { await LoopbackVPNLink.openAppStore() }
+    }
+
     func handleOpenURL(_ url: URL) {
         // Loopback and cellular flows observe the path themselves; external
         // URLs only bring the app forward, so no network work happens here.
@@ -387,6 +392,9 @@ final class BlinkModel: ObservableObject {
     }
 
     private func prepareLoopbackAndWait() async -> Bool {
+        if loopbackMode == .thirdParty {
+            return await enableLocalDevVPNAndWait()
+        }
         isPreparingLoopback = true
         activityText = "正在检测回环…"
         tunnelState = .checking
@@ -403,6 +411,34 @@ final class BlinkModel: ObservableObject {
         }
         tunnelState = .offline
         errorMessage = loopbackUnavailableMessage
+        return false
+    }
+
+    private func enableLocalDevVPNAndWait() async -> Bool {
+        isPreparingLoopback = true
+        activityText = "正在启用调试组件…"
+        tunnelState = .checking
+        lastProbeDetail = "正在启动 LocalDevVPN…"
+        defer {
+            isPreparingLoopback = false
+            if !isBusy { activityText = nil }
+        }
+        guard await LoopbackVPNLink.enable() else {
+            tunnelState = .offline
+            showVPNInstallPrompt = true
+            return false
+        }
+        for _ in 0..<20 {
+            let probe = await NetworkStatus.probe(timeout: 1.5)
+            lastProbeDetail = probe.detail
+            if probe.reachable {
+                tunnelState = .online
+                return true
+            }
+            try? await compatSleep(Double(700) / 1000.0)
+        }
+        tunnelState = .offline
+        errorMessage = "连接失败，请检查 LocalDevVPN 与 VPN 配置。"
         return false
     }
 
@@ -450,6 +486,25 @@ final class BlinkModel: ObservableObject {
 
     private func ensureLoopbackReady(force: Bool = false) async -> Bool {
         if !force && NetworkStatus.hasTunnelInterface { return true }
+        if loopbackMode == .thirdParty {
+            isPreparingLoopback = true
+            activityText = "正在启用调试组件…"
+            defer {
+                isPreparingLoopback = false
+                if !isBusy { activityText = nil }
+            }
+            guard await LoopbackVPNLink.enable() else {
+                showVPNInstallPrompt = true
+                return false
+            }
+            let ready = await NetworkStatus.waitForCondition(timeout: 30, stable: 2.0) {
+                NetworkStatus.hasTunnelInterface
+            }
+            if !ready {
+                errorMessage = "未检测到调试组件，请检查 LocalDevVPN。"
+            }
+            return ready
+        }
         isPreparingLoopback = true
         activityText = "正在检测回环…"
         defer {
@@ -586,10 +641,18 @@ final class BlinkModel: ObservableObject {
 
     private func disconnectLoopbackSession() {
         Task {
-            // 只释放本 App 的 DVT 会话；三方回环 VPN 与本地回环接口由用户/系统管理。
-            await LocationEngine.disconnect()
-            tunnelState = .unknown
-            lastProbeDetail = ""
+            if loopbackMode == .thirdParty {
+                lastProbeDetail = "正在断开 LocalDevVPN…"
+                guard await LoopbackVPNLink.disable() else { return }
+                await LocationEngine.disconnect()
+                try? await compatSleep(Double(1.2))
+                tunnelState = .offline
+                lastProbeDetail = "已断开 LocalDevVPN"
+            } else {
+                await LocationEngine.disconnect()
+                tunnelState = .unknown
+                lastProbeDetail = ""
+            }
         }
     }
 

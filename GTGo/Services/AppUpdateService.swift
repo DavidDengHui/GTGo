@@ -722,7 +722,7 @@ final class AppUpdateService: ObservableObject {
     }
 
     /// SideStore 全自动安装：先确认 Wi-Fi 与公网可达 Apple ID 服务，再按当前回环方式检查链路；
-    /// 不再自动调用或安装外部回环 App，条件不满足时立即结束遮罩并提示处理。
+    /// 本地回环只检查可用性，三方回环保留自动调用 LocalDevVPN 并等待就绪。
     @MainActor
     private func runSideStoreUpdate(ipaURLString: String, installURL: URL) async {
         beginInstall("正在检查网络…")
@@ -745,7 +745,7 @@ final class AppUpdateService: ObservableObject {
                         downloadURL: ipaURLString, retry: retry)
             return
         }
-        // 2. 回环链路：只检查当前选择的回环方式，不自动拉起或安装外部 VPN。
+        // 2. 回环链路：本地回环检查网卡；三方回环保留 LocalDevVPN 自动启停。
         updateInstallStatus("正在检查回环…")
         switch LoopbackMode.current {
         case .local:
@@ -756,12 +756,42 @@ final class AppUpdateService: ObservableObject {
                 return
             }
         case .thirdParty:
-            let probe = await NetworkStatus.probe(timeout: 2.0)
-            guard probe.reachable else {
-                failInstall(title: "三方回环未连接",
-                            message: "请先连接第三方回环 VPN 后重试。",
-                            downloadURL: ipaURLString, retry: retry)
-                return
+            var probe = await NetworkStatus.probe(timeout: 1.5)
+            if !probe.reachable {
+                updateInstallStatus("正在启动 LocalDevVPN…")
+                guard await LoopbackVPNLink.enable() else {
+                    failInstall(title: "LocalDevVPN 未启动",
+                                message: "请确认已安装并允许 VPN 配置。",
+                                extraTitle: "安装 LocalDevVPN",
+                                extraAction: { Task { @MainActor in await LoopbackVPNLink.openAppStore() } },
+                                downloadURL: ipaURLString, retry: retry)
+                    return
+                }
+                updateInstallStatus("正在等待 VPN 连接…")
+                var ready = false
+                var activeSeconds = 0.0
+                while activeSeconds < 8.0 {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    if !NetworkStatus.hasWiFiAddress {
+                        _ = await LoopbackVPNLink.disable()
+                        failInstall(title: "Wi-Fi 已断开", message: "请重新连接 Wi-Fi 后重试。",
+                                    downloadURL: ipaURLString, retry: retry)
+                        return
+                    }
+                    guard UIApplication.shared.applicationState == .active else { continue }
+                    activeSeconds += 0.5
+                    probe = await NetworkStatus.probe(timeout: 1.0)
+                    if probe.reachable { ready = true; break }
+                }
+                if !ready {
+                    _ = await LoopbackVPNLink.disable()
+                    failInstall(title: "LocalDevVPN 启动失败",
+                                message: "请确认已允许 VPN 配置后重试。",
+                                extraTitle: "安装 LocalDevVPN",
+                                extraAction: { Task { @MainActor in await LoopbackVPNLink.openAppStore() } },
+                                downloadURL: ipaURLString, retry: retry)
+                    return
+                }
             }
         }
         // 3. 条件全部满足 → 发起 SideStore 安装，并记录待收尾标记
@@ -791,7 +821,7 @@ final class AppUpdateService: ObservableObject {
         return false
     }
 
-    /// 从 SideStore 安装返回前台后：释放安装态并软重启自身完成更新。
+    /// 从 SideStore 安装返回前台后：三方回环关闭 LocalDevVPN，随后软重启自身完成更新。
     @MainActor
     func handleForegroundAfterInstallIfNeeded() {
         guard UIApplication.shared.applicationState == .active else { return }
@@ -799,7 +829,12 @@ final class AppUpdateService: ObservableObject {
         UserDefaults.standard.set(false, forKey: Self.sideStorePendingKey)
         endInstall()
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 600_000_000)
+            if LoopbackMode.current == .thirdParty {
+                _ = await LoopbackVPNLink.disable()
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+            } else {
+                try? await Task.sleep(nanoseconds: 600_000_000)
+            }
             AppRouter.shared.relaunch()
         }
     }

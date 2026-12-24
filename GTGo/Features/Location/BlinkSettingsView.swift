@@ -51,13 +51,22 @@ struct BlinkSettingsView: View {
                             .font(.caption)
                             .foregroundStyle(BlinkTheme.danger)
                     }
+                    if model.loopbackMode == .thirdParty {
+                        Button { model.checkLoopback() } label: {
+                            Label("一键连接 LocalDevVPN", systemImage: "arrow.triangle.2.circlepath.circle")
+                        }
+                        .disabled(model.isPreparingLoopback || model.isBusy)
+                        Button { model.openLocalDevVPNStore() } label: {
+                            Label("安装 / 更新 LocalDevVPN（App Store）", systemImage: "arrow.down.circle")
+                        }
+                    }
                     backgroundRow
                 } header: {
                     Text("连接状态")
                 } footer: {
                     Text(model.loopbackMode == .local
                          ? "本地回环不占用系统 VPN。"
-                         : "三方回环由外部 VPN 提供，本 App 不自动开关。")
+                         : "三方回环支持自动启停 LocalDevVPN。")
                 }
 
                 Section {
@@ -120,11 +129,13 @@ struct BlinkSettingsView: View {
                     VStack(alignment: .leading, spacing: 9) {
                         step(1, model.loopbackMode == .local
                              ? "连接 Wi-Fi 或开启个人热点。"
-                             : "先连接第三方回环 VPN。")
+                             : "安装 LocalDevVPN 并允许 VPN。")
                         step(2, "完成配对或导入文件。")
                         step(3, "地图选点后传送到此处。")
                         step(4, "DDI 提示用 StikDebug/Xcode。")
-                        step(5, "恢复后断开回环连接。")
+                        step(5, model.loopbackMode == .local
+                             ? "恢复后无需关闭 Wi-Fi。"
+                             : "恢复后断 VPN，后台需始终。")
                     }
                     .padding(.vertical, 2)
                 } header: {
@@ -274,7 +285,7 @@ struct BlinkSettingsView: View {
             Button { importing = true } label: {
                 Label("导入 RPPairing 文件…", systemImage: "doc.badge.plus")
             }
-            Text("保持 Wi-Fi，到系统配对页输入验证码。")
+            Text("保持 Wi-Fi 与回环连接去系统配对。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

@@ -21,7 +21,7 @@ enum LoopbackMode: String, CaseIterable, Identifiable, Sendable {
     var footer: String {
         switch self {
         case .local: return "无需第三方 VPN，需连接 Wi-Fi 或开启个人热点。"
-        case .thirdParty: return "需先手动连接第三方回环 VPN 的本机通道。"
+        case .thirdParty: return "使用 LocalDevVPN 本机通道，支持自动启停。"
         }
     }
 

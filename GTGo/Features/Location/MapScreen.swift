@@ -60,6 +60,12 @@ struct MapScreen: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
+        .alert("需要 LocalDevVPN", isPresented: $model.showVPNInstallPrompt) {
+            Button("去 App Store 安装") { model.openLocalDevVPNStore() }
+            Button("稍后", role: .cancel) {}
+        } message: {
+            Text("无法唤起 LocalDevVPN，请确认已安装。")
+        }
         .onAppear {
             guard !didAppear else { return }
             didAppear = true
@@ -423,7 +429,9 @@ struct MapScreen: View {
 
     private var bannerTitle: String {
         if let activity = model.activityText { return activity }
-        if model.isPreparingLoopback { return "正在检测回环…" }
+        if model.isPreparingLoopback {
+            return model.loopbackMode == .thirdParty ? "正在连接 LocalDevVPN…" : "正在检测回环…"
+        }
         guard model.pairing.hasPairing else { return "尚未完成设备配对" }
         if cellularRouteBlocked { return "蜂窝数据挡住三方回环路" }
         return model.loopbackMode == .local ? "本地回环不可用" : "三方回环未连接"
@@ -434,10 +442,11 @@ struct MapScreen: View {
         if cellularRouteBlocked {
             return "关闭蜂窝数据后重试"
         }
-        if model.loopbackMode == .local && !LocalLoopback.hasUsableInterface {
-            return "需连接 Wi-Fi 或开启个人热点"
+        if model.loopbackMode == .local {
+            if !LocalLoopback.hasUsableInterface { return "需连接 Wi-Fi 或开启个人热点" }
+            return "点按检测回环"
         }
-        return "点按检测回环"
+        return "点按连接 LocalDevVPN"
     }
 
     private var mapControls: some View {
