@@ -508,6 +508,41 @@ final class SideloadManager: ObservableObject {
         continuation?.resume(throwing: DeveloperPortalError.userCancelled)
     }
 
+    /// 安装成功后首次（每个证书一次）提示信任开发者证书，并尝试跳转 VPN 与设备管理。
+    private func presentTrustGuideIfNeeded(account: SideloadAccount, appName: String) {
+        let key = "sideload.trustGuideShown.\(account.certificateSerial ?? account.appleID)"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        guard let top = Self.topViewController() else { return }
+        let alert = UIAlertController(
+            title: "安装完成，首次使用请信任开发者证书",
+            message: "\(appName) 已安装。首次打开若提示「未受信任的开发者」，请到 设置 → 通用 → VPN 与设备管理 → 开发者 App，选择 \(account.appleID) 并点击「信任」。",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "打开设置", style: .default) { _ in
+            Self.openTrustSettings()
+        })
+        alert.addAction(UIAlertAction(title: "知道了", style: .cancel))
+        top.present(alert, animated: true)
+    }
+
+    private static func openTrustSettings() {
+        let candidates = [
+            "App-prefs:root=General&path=ManagedConfigurationList",
+            "App-prefs:root=General",
+            UIApplication.openSettingsURLString
+        ]
+        func open(at index: Int) {
+            guard index < candidates.count, let url = URL(string: candidates[index]) else { return }
+            UIApplication.shared.open(url, options: [:]) { success in
+                if !success {
+                    DispatchQueue.main.async { open(at: index + 1) }
+                }
+            }
+        }
+        open(at: 0)
+    }
+
     // MARK: - 安装方式选择（覆盖安装 / 全新安装）
 
     private static func topViewController() -> UIViewController? {
@@ -1107,6 +1142,9 @@ final class SideloadManager: ObservableObject {
             }
             statusMessage = doneMessage
             rescheduleNotifications()
+            if !silent {
+                presentTrustGuideIfNeeded(account: account, appName: updated.name)
+            }
             return true
         } catch {
             updated.lastError = friendly(error)

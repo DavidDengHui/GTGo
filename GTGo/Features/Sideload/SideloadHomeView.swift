@@ -29,23 +29,6 @@ struct SideloadHomeView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("侧载")
         .navigationBarTitleDisplayMode(.large)
-        .toolbar {
-            ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Button("续签全部") {
-                    Task { await manager.renewAll(force: true, silent: false) }
-                }
-                .disabled(manager.isBusy)
-                .accessibilityLabel("一键续签全部应用")
-                Button("刷新") {
-                    Task {
-                        await manager.refreshInstalledApps()
-                        await manager.refreshAccountApps()
-                    }
-                }
-                .disabled(manager.isBusy)
-                .accessibilityLabel("刷新本机应用与账户应用")
-            }
-        }
         .onAppear {
             #if DEBUG
             let env = ProcessInfo.processInfo.environment
@@ -259,32 +242,69 @@ struct SideloadHomeView: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(manager.library) { item in
-                    Button {
-                        selectedItemID = item.id
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "shippingbox.fill")
-                                .foregroundStyle(Theme.accent)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.name)
-                                    .foregroundStyle(.primary)
-                                Text("\(item.bundleIdentifier) · \(item.version)")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        Button {
+                            selectedItemID = item.id
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "shippingbox.fill")
+                                    .foregroundStyle(Theme.accent)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.name)
+                                        .foregroundStyle(.primary)
+                                    Text("\(item.bundleIdentifier) · \(item.version)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 8)
                             }
-                            Spacer(minLength: 8)
-                            Text(expiryLabel(item))
-                                .font(.caption)
-                                .foregroundStyle(expiryColor(item))
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        Button {
+                            Task { _ = await manager.renewItem(id: item.id) }
+                        } label: {
+                            if item.expirationDate != nil {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "clock")
+                                        .font(.caption2)
+                                    Text(expiryLabel(item))
+                                        .font(.caption.weight(.semibold))
+                                }
+                                .foregroundStyle(expiryColor(item))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(expiryColor(item).opacity(0.12), in: Capsule())
+                            } else {
+                                Text("安装")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Theme.accent)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(Theme.accent.opacity(0.12), in: Capsule())
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(manager.isBusy)
+                        .accessibilityLabel(item.expirationDate != nil ? "续签 \(item.name)，\(expiryLabel(item))" : "安装 \(item.name)")
                     }
-                    .buttonStyle(.plain)
                 }
+                Button {
+                    Task { await manager.renewAll(force: true, silent: false) }
+                } label: {
+                    HStack {
+                        Spacer()
+                        Label("全部续签", systemImage: "arrow.triangle.2.circlepath")
+                        Spacer()
+                    }
+                }
+                .disabled(manager.isBusy)
+                .accessibilityLabel("全部续签")
             }
         } header: {
             Text("IPA 书库")
         } footer: {
-            Text("点按查看安装、续签与删除；按包内 Info.plist 的真实 Bundle ID 识别；通过本 App 安装的包名统一追加 .GTGoXXXXXX 后缀。")
+            Text("点按应用名称查看详情；右侧有效期按钮可单独续签，未安装项显示「安装」。底部「全部续签」处理全部项；通过本 App 安装的包名统一追加 .GTGoXXXXXX 后缀。")
         }
     }
 
@@ -742,6 +762,13 @@ struct SideloadAppDetailView: View {
                         Text("IPA 信息")
                     }
 
+                    Section {
+                        Text("首次安装后首次打开若提示「未受信任的开发者」，请到 设置 → 通用 → VPN 与设备管理 → 开发者 App，选择对应的 Apple ID 并点击「信任」。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } header: {
+                        Text("信任开发者证书")
+                    }
                     Section {
                         Button {
                             Task {
