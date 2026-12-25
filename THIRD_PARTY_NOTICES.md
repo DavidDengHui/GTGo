@@ -19,3 +19,11 @@
   https://www.gnu.org/licenses/gpl-3.0.txt
 
 原先的 worse_query 沙箱通道（forcequitOS/worse_query，GPL-3.0-or-later）已于 v4.4.0 完整移除。
+
+## LiveContainer / litehook（AGPL-3.0-or-later / MIT）
+子应用运行时（全屏 guest 加载、TweakLoader 注入、LiveProcess 多窗口扩展与多窗口悬浮宿主）参考并移植自 LiveContainer：
+- LiveContainer：https://github.com/LiveContainer/LiveContainer （AGPL-3.0-or-later，许可证见 `GuestRuntime/LICENSE-LiveContainer.txt`）
+- litehook：https://github.com/LiveContainer/litehook （MIT，许可证见 `GuestRuntime/LICENSE-litehook.txt`）
+- 相关文件：`GuestRuntime/Core/LiveContainer/`、`GuestRuntime/Core/litehook/`、`GuestRuntime/Core/codesign/`、`GuestRuntime/Core/LiveContainer/MultitaskSupport/`、`GuestRuntime/TweakLoader/`、`GuestRuntime/LiveProcess/` 及 GTGo 桥接文件 `GuestRuntime/Core/GTGuestRuntime.*`、`GTGuestWindowManager.*`。
+- 移植修改包括：GTGo 宿主入口与重启逻辑、子应用存放路径（Application Support/SubApps/Documents）、GTGo 自建 Apple ID 证书签名（Python 侧 PKCS#12 身份改用系统 `SecPKCS12Import`）、去除外部 LiveContainer App/SideStore 依赖、精简多窗口 UI（浮窗拖动/缩放/最大化/切换全屏）与 App 内深链/快捷指令。
+- 该组件以 AGPL-3.0-or-later 分发；GTGo 源码公开发布于 https://github.com/DavidDengHui/GTGo（含修改后的同源文件），完整许可证文本见 `GuestRuntime/LICENSE-LiveContainer.txt` 与 https://www.gnu.org/licenses/agpl-3.0.txt

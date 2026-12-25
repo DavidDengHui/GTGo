@@ -1,0 +1,25 @@
+#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// 宿主侧的小窗口子应用管理：为已准备好的子应用启动 GTLiveProcess 扩展，
+/// 在 GT Go 界面之上浮动显示可拖动/缩放/最大化的应用窗口。
+@interface GTGuestWindowManager : NSObject
+
++ (instancetype)shared;
+
+- (BOOL)hasActiveWindowForContainer:(NSString *)containerFolderName;
+
+/// 启动或激活小窗口。completion 在主线程回调；失败时返回错误。
+- (void)launchGuestWithDisplayName:(NSString *)displayName
+                  bundleFolderName:(NSString *)bundleFolderName
+               containerFolderName:(NSString *)containerFolderName
+                          homePath:(NSString *)homePath
+                        completion:(void (^)(NSError * _Nullable error))completion;
+
+- (void)closeAllWindows;
+
+@end
+
+NS_ASSUME_NONNULL_END

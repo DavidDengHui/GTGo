@@ -1,0 +1,237 @@
+import Foundation
+import UIKit
+
+@MainActor
+final class SubAppManager: ObservableObject {
+    static let shared = SubAppManager()
+
+    @Published private(set) var apps: [SubAppRecord] = []
+    @Published private(set) var isBusy = false
+    @Published var busyText: String?
+    @Published var errorMessage: String?
+    @Published var statusMessage: String?
+
+    private init() {
+        apps = SubAppStore.load()
+        if let root = try? SubAppStore.rootDirectory() {
+            GTGuestRuntime.prepareHostEnvironment(withHomePath: root.path)
+        }
+        if let guestError = GTGuestRuntime.consumeLastGuestError() {
+            errorMessage = "上次启动子应用失败：\(guestError)"
+        }
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["GT_SUBAPPS_DEMO"] != nil {
+            installDemoRecords()
+        }
+        #endif
+    }
+
+    func refresh() {
+        apps = SubAppStore.load()
+        if let guestError = GTGuestRuntime.consumeLastGuestError() {
+            errorMessage = "上次启动子应用失败：\(guestError)"
+        }
+    }
+
+    func app(bundleID: String) -> SubAppRecord? {
+        let target = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { return nil }
+        return apps.first {
+            $0.bundleIdentifier.caseInsensitiveCompare(target) == .orderedSame
+                || $0.id.uuidString.caseInsensitiveCompare(target) == .orderedSame
+        }
+    }
+
+    /// 从 IPA 书库把指定安装包安装为子应用（保留原始 Bundle ID，不走 Apple ID 重签）。
+    @discardableResult
+    func install(itemIDs: [UUID]) async -> Bool {
+        guard !itemIDs.isEmpty else { return false }
+        guard !isBusy else {
+            errorMessage = "正在处理中，请稍后再试。"
+            return false
+        }
+        isBusy = true
+        busyText = "正在安装子应用…"
+        errorMessage = nil
+        defer {
+            isBusy = false
+            busyText = nil
+        }
+
+        var installedCount = 0
+        var failures: [String] = []
+        let library = SideloadManager.shared.library
+
+        for itemID in itemIDs {
+            guard let item = library.first(where: { $0.id == itemID }) else {
+                failures.append("安装包已不在 IPA 书库中")
+                continue
+            }
+            do {
+                let ipaURL = try SideloadStore.ipaURL(for: item)
+                guard FileManager.default.fileExists(atPath: ipaURL.path) else {
+                    throw SubAppStoreError.invalidInfoPlist
+                }
+                let existing = apps.first {
+                    $0.bundleIdentifier.caseInsensitiveCompare(item.bundleIdentifier) == .orderedSame
+                }
+                let record = try await Task.detached(priority: .userInitiated) {
+                    try SubAppStore.install(ipaURL: ipaURL,
+                                            existing: existing,
+                                            sourceItemID: item.id,
+                                            originalFileName: item.fileName)
+                }.value
+                if let index = apps.firstIndex(where: { $0.id == record.id }) {
+                    apps[index] = record
+                } else {
+                    apps.insert(record, at: 0)
+                }
+                try SubAppStore.save(apps)
+                installedCount += 1
+                statusMessage = "已安装子应用 \(record.name) \(record.versionDisplay)"
+            } catch {
+                let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                failures.append("\(item.name)：\(reason)")
+            }
+        }
+
+        if !failures.isEmpty {
+            errorMessage = "部分子应用安装失败：\n" + failures.joined(separator: "\n")
+        }
+        if installedCount > 0 && failures.isEmpty {
+            statusMessage = "已安装 \(installedCount) 个子应用，原始 Bundle ID 保持不变。"
+        }
+        return failures.isEmpty
+    }
+
+    /// 直接从一个 IPA 文件安装为子应用（供调试或后续文件入口复用）。
+    @discardableResult
+    func install(ipaURL: URL, nameHint: String? = nil) async -> Bool {
+        guard !isBusy else {
+            errorMessage = "正在处理中，请稍后再试。"
+            return false
+        }
+        isBusy = true
+        busyText = "正在安装子应用…"
+        errorMessage = nil
+        defer {
+            isBusy = false
+            busyText = nil
+        }
+        do {
+            let info = try SideloadIPAInspector.inspect(ipaURL)
+            let existing = apps.first {
+                $0.bundleIdentifier.caseInsensitiveCompare(info.bundleIdentifier) == .orderedSame
+            }
+            let record = try await Task.detached(priority: .userInitiated) {
+                try SubAppStore.install(ipaURL: ipaURL,
+                                        existing: existing,
+                                        sourceItemID: nil,
+                                        originalFileName: nameHint ?? ipaURL.lastPathComponent)
+            }.value
+            if let index = apps.firstIndex(where: { $0.id == record.id }) {
+                apps[index] = record
+            } else {
+                apps.insert(record, at: 0)
+            }
+            try SubAppStore.save(apps)
+            statusMessage = "已安装子应用 \(record.name) \(record.versionDisplay)"
+            return true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
+    }
+
+    func delete(_ app: SubAppRecord) {
+        SubAppStore.delete(app)
+        apps.removeAll { $0.id == app.id }
+        try? SubAppStore.save(apps)
+        statusMessage = "已删除子应用 \(app.name)"
+    }
+
+    func launch(_ app: SubAppRecord, mode: SubAppLaunchMode) async {
+        errorMessage = nil
+        let previousLaunch = app.lastLaunchedAt
+        if mode == .fullscreen, let index = apps.firstIndex(where: { $0.id == app.id }) {
+            // 全屏模式会重启进程，先在宿主侧记录启动时间。
+            apps[index].lastLaunchedAt = Date()
+            try? SubAppStore.save(apps)
+        }
+        do {
+            try await SubAppRuntime.shared.launch(app, mode: mode)
+            if mode == .window, let index = apps.firstIndex(where: { $0.id == app.id }) {
+                apps[index].lastLaunchedAt = Date()
+                try? SubAppStore.save(apps)
+            }
+        } catch {
+            if mode == .fullscreen, let index = apps.firstIndex(where: { $0.id == app.id }) {
+                apps[index].lastLaunchedAt = previousLaunch
+                try? SubAppStore.save(apps)
+            }
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    func launch(bundleID: String, mode: SubAppLaunchMode) async {
+        guard let target = app(bundleID: bundleID) else {
+            errorMessage = "未找到子应用：\(bundleID)"
+            return
+        }
+        await launch(target, mode: mode)
+    }
+
+    // MARK: - 深链 / 快捷指令辅助
+
+    nonisolated static func listDeepLink() -> String {
+        "gtgo://subapps"
+    }
+
+    nonisolated static func launchDeepLink(bundleID: String, mode: SubAppLaunchMode) -> String {
+        var components = URLComponents()
+        components.scheme = "gtgo"
+        components.host = "subapp"
+        components.queryItems = [
+            URLQueryItem(name: "bundle-id", value: bundleID),
+            URLQueryItem(name: "mode", value: mode.deepLinkValue)
+        ]
+        return components.string ?? "gtgo://subapps"
+    }
+
+    #if DEBUG
+    private func installDemoRecords() {
+        guard apps.isEmpty else { return }
+        let now = Date()
+        apps = [
+            SubAppRecord(id: UUID(),
+                         bundleIdentifier: "com.example.demo.notes",
+                         name: "示例笔记",
+                         version: "2.4.1",
+                         build: "241",
+                         executableName: "DemoNotes",
+                         bundleFolderName: "DemoNotes-AB12CD.app",
+                         dataFolderName: UUID().uuidString,
+                         installedAt: now,
+                         lastLaunchedAt: nil,
+                         sizeBytes: 18_400_000,
+                         iconRelativePath: nil,
+                         originalIPAFileName: "DemoNotes.ipa",
+                         sourceItemID: nil),
+            SubAppRecord(id: UUID(),
+                         bundleIdentifier: "com.example.demo.reader",
+                         name: "示例阅读器",
+                         version: "1.0.8",
+                         build: "108",
+                         executableName: "DemoReader",
+                         bundleFolderName: "DemoReader-EF34GH.app",
+                         dataFolderName: UUID().uuidString,
+                         installedAt: now.addingTimeInterval(-3600),
+                         lastLaunchedAt: nil,
+                         sizeBytes: 27_900_000,
+                         iconRelativePath: nil,
+                         originalIPAFileName: "DemoReader.ipa",
+                         sourceItemID: nil)
+        ]
+    }
+    #endif
+}

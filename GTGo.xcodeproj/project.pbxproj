@@ -58,6 +58,11 @@
 			path = GTGo;
 			sourceTree = "<group>";
 		};
+		A70000000000000000000001 /* GuestRuntimeCore */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = GuestRuntime/Core;
+			sourceTree = "<group>";
+		};
 		C10000000000000000000004 /* GTGoShare */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = GTGoShare;
@@ -96,6 +101,7 @@
 			children = (
 				A10000000000000000000004 /* GTGo */,
 				C10000000000000000000004 /* GTGoShare */,
+				A70000000000000000000001 /* GuestRuntimeCore */,
 				B20000000000000000000001 /* GTGo/DemoContainer */,
 				B10000000000000000000003 /* GTGoUITests */,
 				A10000000000000000000003 /* Products */,
@@ -131,6 +137,7 @@
 				A10000000000000000000008 /* Frameworks */,
 				A10000000000000000000009 /* Resources */,
 				C1000000000000000000000C /* Embed Foundation Extensions */,
+				A70000000000000000000010 /* Build Guest Runtime Assets */,
 			);
 			buildRules = (
 			);
@@ -139,6 +146,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000004 /* GTGo */,
+				A70000000000000000000001 /* GuestRuntimeCore */,
 			);
 			packageProductDependencies = (
 				A60000000000000000000003 /* SideSign */,
@@ -268,6 +276,29 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A70000000000000000000010 /* Build Guest Runtime Assets */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Guest Runtime Assets";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "\"$SRCROOT/scripts/build_guest_runtime.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		A10000000000000000000007 /* Sources */ = {
@@ -445,7 +476,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Config/GTGo.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 196;
+				CURRENT_PROJECT_VERSION = 197;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Config/Info.plist;
@@ -453,9 +484,12 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "6.11.1-beta.196";
+				MARKETING_VERSION = "6.12.0-beta.197";
 				PRODUCT_BUNDLE_IDENTIFIER = com.ddh.GTGo;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				OTHER_CFLAGS = "-fcommon";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -476,7 +510,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Config/GTGo.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 196;
+				CURRENT_PROJECT_VERSION = 197;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Config/Info.plist;
@@ -484,9 +518,12 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "6.11.1-beta.196";
+				MARKETING_VERSION = "6.12.0-beta.197";
 				PRODUCT_BUNDLE_IDENTIFIER = com.ddh.GTGo;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				OTHER_CFLAGS = "-fcommon";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -546,7 +583,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = Config/GTGoShare.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 196;
+				CURRENT_PROJECT_VERSION = 197;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Config/GTGoShare-Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
@@ -555,7 +592,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = "6.11.1-beta.196";
+				MARKETING_VERSION = "6.12.0-beta.197";
 				PRODUCT_BUNDLE_IDENTIFIER = com.ddh.GTGo.ShareExtension;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -573,7 +610,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = Config/GTGoShare.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 196;
+				CURRENT_PROJECT_VERSION = 197;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Config/GTGoShare-Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
@@ -582,7 +619,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = "6.11.1-beta.196";
+				MARKETING_VERSION = "6.12.0-beta.197";
 				PRODUCT_BUNDLE_IDENTIFIER = com.ddh.GTGo.ShareExtension;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

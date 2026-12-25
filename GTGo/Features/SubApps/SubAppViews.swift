@@ -1,0 +1,386 @@
+import SwiftUI
+import UIKit
+
+struct SubAppIconView: View {
+    let app: SubAppRecord
+    var size: CGFloat = 36
+
+    var body: some View {
+        Group {
+            if let url = SubAppStore.iconURL(for: app), let image = UIImage(contentsOfFile: url.path) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Text(String(app.name.prefix(1)).uppercased())
+                    .font(.system(size: size * 0.42, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.accent)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
+    }
+}
+
+/// 安装 IPA 时选择：独立应用（Apple ID 重签）或子应用（保留原始 Bundle ID，不占签名名额）。
+struct InstallChoiceSheet: View {
+    @ObservedObject var manager: SideloadManager
+    @ObservedObject var subApps: SubAppManager
+    let request: SubAppInstallChoiceRequest
+    @Environment(\.dismiss) private var dismiss
+    @State private var installingSubApp = false
+    @State private var localError: String?
+
+    private var items: [SideloadedIPA] {
+        request.itemIDs.compactMap { id in manager.library.first(where: { $0.id == id }) }
+    }
+
+    var body: some View {
+        CompatNavigationStack {
+            List {
+                Section {
+                    if items.isEmpty {
+                        Text("安装包已不在 IPA 书库中")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(items) { item in
+                            HStack(spacing: 12) {
+                                Image(systemName: "shippingbox.fill")
+                                    .foregroundStyle(Theme.accent)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.name)
+                                    Text("\(item.bundleIdentifier) · \(item.version)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                } header: {
+                    Text("安装包")
+                }
+
+                Section {
+                    Button {
+                        installIndependent()
+                    } label: {
+                        installOption(symbol: "square.and.arrow.down.fill",
+                                      title: "独立应用",
+                                      subtitle: "使用当前 Apple ID 重签并安装到主屏幕，占用 App ID 名额。")
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(installingSubApp || subApps.isBusy)
+
+                    Button {
+                        installSubApp()
+                    } label: {
+                        installOption(symbol: "shippingbox.fill",
+                                      title: "子应用",
+                                      subtitle: "保留原始 Bundle ID，不占用签名/App ID 名额，从 GT Go 启动。")
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(installingSubApp || subApps.isBusy)
+                } header: {
+                    Text("选择安装方式")
+                } footer: {
+                    Text("子应用不修改 IPA 内的 Bundle ID，也不走 Apple ID 签名。")
+                }
+
+                if installingSubApp || subApps.isBusy {
+                    Section {
+                        HStack(spacing: 10) {
+                            ProgressView().controlSize(.small)
+                            Text(subApps.busyText ?? "正在安装子应用…")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                if let localError, !localError.isEmpty {
+                    Section {
+                        Text(localError)
+                            .font(.footnote)
+                            .foregroundStyle(BlinkTheme.danger)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("选择安装方式")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                        .disabled(installingSubApp || subApps.isBusy)
+                }
+            }
+        }
+        .compatSheetDetentsMediumLarge()
+        .compatSheetDragIndicator()
+    }
+
+    private func installOption(symbol: String, title: String, subtitle: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.title3)
+                .foregroundStyle(Theme.accent)
+                .frame(width: 30)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .foregroundStyle(.primary)
+                    .font(.body.weight(.medium))
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .contentShape(Rectangle())
+        .padding(.vertical, 2)
+    }
+
+    private func installIndependent() {
+        guard manager.activeAccount != nil else {
+            localError = "请先在侧载设置中登录 Apple ID。"
+            return
+        }
+        guard PairingStore.hasClassicPairing else {
+            localError = "免 VPN 安装需要经典配对文件，请先在设置 → 设备配对完成配对。"
+            return
+        }
+        localError = nil
+        manager.scheduleAutoInstall(for: request.itemIDs)
+        dismiss()
+    }
+
+    private func installSubApp() {
+        installingSubApp = true
+        localError = nil
+        Task { @MainActor in
+            let ok = await subApps.install(itemIDs: request.itemIDs)
+            installingSubApp = false
+            if ok {
+                dismiss()
+            } else {
+                localError = subApps.errorMessage ?? "子应用安装失败。"
+                subApps.errorMessage = nil
+            }
+        }
+    }
+}
+
+/// 子应用列表、启动方式与深链/快捷指令入口。
+struct SubAppsSheet: View {
+    @ObservedObject var manager: SubAppManager = .shared
+    @ObservedObject var router: AppRouter = .shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var pendingDelete: SubAppRecord?
+    @State private var copiedHint: String?
+
+    var body: some View {
+        CompatNavigationStack {
+            List {
+                Section {
+                    if manager.apps.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("暂无子应用")
+                                .font(.subheadline.weight(.medium))
+                            Text("在侧载页点右上角 + 导入 IPA，然后选择「子应用」。")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 4)
+                    } else {
+                        ForEach(manager.apps) { app in
+                            row(app)
+                        }
+                    }
+                } header: {
+                    Text("子应用")
+                } footer: {
+                    Text("保留原始 Bundle ID，不占用 Apple ID 签名名额；全屏由 GT Go 内置运行时启动，小窗口在 GT Go 内悬浮运行（iOS 16+）。")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Section {
+                    Button {
+                        copy(SubAppManager.listDeepLink(), label: "子应用列表深链")
+                    } label: {
+                        Label("复制子应用列表深链", systemImage: "list.bullet.rectangle")
+                    }
+                    Text("gtgo://subapps")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                    Text("gtgo://subapp?bundle-id=<Bundle ID>&mode=fullscreen|window")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    Text("快捷指令：打开子应用列表 / 启动子应用（可指定 Bundle ID 和全屏或小窗口）。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } header: {
+                    Text("深链与快捷指令")
+                }
+
+                if let copiedHint {
+                    Section {
+                        Text(copiedHint)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.accent)
+                    }
+                }
+
+                if let status = manager.statusMessage, !status.isEmpty {
+                    Section {
+                        Text(status)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("子应用")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+        .compatSheetDetentsLarge()
+        .compatSheetDragIndicator()
+        .overlay {
+            BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
+        }
+        .onAppear {
+            consumePendingLaunch()
+        }
+        .compatOnChange(of: router.pendingSubAppLaunch) { _, _ in
+            consumePendingLaunch()
+        }
+        .alert("无法启动子应用", isPresented: Binding(
+            get: { manager.errorMessage != nil },
+            set: { if !$0 { manager.errorMessage = nil } }
+        )) {
+            Button("好", role: .cancel) { manager.errorMessage = nil }
+        } message: {
+            Text(manager.errorMessage ?? "")
+        }
+        .confirmationDialog(
+            pendingDelete.map { "删除「\($0.name)」？" } ?? "删除子应用？",
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("删除子应用", role: .destructive) {
+                if let app = pendingDelete {
+                    manager.delete(app)
+                    manager.errorMessage = nil
+                }
+                pendingDelete = nil
+            }
+            Button("取消", role: .cancel) { pendingDelete = nil }
+        } message: {
+            Text("同时删除该子应用的数据容器。")
+        }
+    }
+
+    private func row(_ app: SubAppRecord) -> some View {
+        HStack(spacing: 12) {
+            SubAppIconView(app: app, size: 44)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(app.name)
+                    .font(.body)
+                Text("\(app.versionDisplay) · \(app.bundleIdentifier)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                if let last = app.lastLaunchedAt {
+                    Text("上次启动 \(last.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            Spacer(minLength: 8)
+            Menu {
+                Button {
+                    launch(app, mode: .fullscreen)
+                } label: {
+                    Label("全屏启动", systemImage: SubAppLaunchMode.fullscreen.symbol)
+                }
+                Button {
+                    launch(app, mode: .window)
+                } label: {
+                    Label("小窗口启动", systemImage: SubAppLaunchMode.window.symbol)
+                }
+                Divider()
+                Button {
+                    copy(SubAppManager.launchDeepLink(bundleID: app.bundleIdentifier, mode: .fullscreen),
+                         label: "全屏启动深链")
+                } label: {
+                    Label("复制全屏启动深链", systemImage: "link")
+                }
+                Button {
+                    copy(SubAppManager.launchDeepLink(bundleID: app.bundleIdentifier, mode: .window),
+                         label: "小窗口启动深链")
+                } label: {
+                    Label("复制小窗口启动深链", systemImage: "link")
+                }
+                Divider()
+                Button(role: .destructive) {
+                    pendingDelete = app
+                } label: {
+                    Label("删除子应用", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            launch(app, mode: .fullscreen)
+        }
+    }
+
+    private func launch(_ app: SubAppRecord, mode: SubAppLaunchMode) {
+        copiedHint = nil
+        Task { @MainActor in
+            await manager.launch(app, mode: mode)
+            if mode == .window && manager.errorMessage == nil {
+                dismiss()
+            }
+        }
+    }
+
+    private func consumePendingLaunch() {
+        guard let request = router.pendingSubAppLaunch else { return }
+        router.pendingSubAppLaunch = nil
+        Task { @MainActor in
+            await manager.launch(bundleID: request.bundleID, mode: request.mode)
+            if request.mode == .window && manager.errorMessage == nil {
+                dismiss()
+            }
+        }
+    }
+
+    private func copy(_ value: String, label: String) {
+        UIPasteboard.general.string = value
+        copiedHint = "已复制\(label)：\(value)"
+    }
+}

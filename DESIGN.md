@@ -105,6 +105,14 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 子应用（6.12+）
+
+- 安装方式：IPA 导入后选择「独立应用」或「子应用」。独立应用沿用 Apple ID 重签/安装流程；子应用保留 IPA 内原始 `CFBundleIdentifier`，不注册 App ID、不生成描述文件、不占用签名配额。
+- 存储与运行：子应用解包至 `Library/Application Support/SubApps/Documents/Applications`，数据容器在 `.../Documents/Data/Application/<UUID>`；GT Go 内置 LiveContainer 运行时（TweakLoader、guest 引导、GTLiveProcess 扩展、同团队证书签名）加载，不依赖外部 LiveContainer App。
+- 启动：全屏模式重启自身进入 guest；小窗口模式（iOS 16+）通过内置 GTLiveProcess 扩展在独立进程运行，并由 GT Go 悬浮窗口承载（拖动、缩放、最大化、关闭、切换全屏）；iOS 15 仅全屏。
+- 深链与快捷指令：`gtgo://subapps` 进入子应用列表；`gtgo://subapp?bundle-id=<Bundle ID>&mode=fullscreen|window` 启动指定子应用；快捷指令「打开子应用列表」「启动子应用」；可从任意状态直达列表或按 Bundle ID 启动。
+- 安全/证书：真机 guest 加载要求签名证书与 GT Go 同团队（GT Go 侧校验团队；可在需要时通过开发者门户复用/签发证书，不创建 App ID）；模拟器使用临时签名验证。
+
 ## 8. 版本号规范
 
 格式：`主版本.次版本.修订号-beta.构建号`（未指定为正式版时保留 `-beta.构建号` 标记）。

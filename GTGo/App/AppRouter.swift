@@ -31,6 +31,8 @@ enum PendingAction: Equatable {
     case renewSideload(bundleID: String?)
     case sideload
     case sharedFiles
+    case openSubApps
+    case launchSubApp(bundleID: String, mode: SubAppLaunchMode)
 }
 
 @MainActor
@@ -41,6 +43,8 @@ final class AppRouter: ObservableObject {
     @Published var showAccessSetup = false
     @Published var showDevicePairing = false
     @Published var showSharedFiles = false
+    @Published var showSubAppsSheet = false
+    @Published var pendingSubAppLaunch: SubAppLaunchRequest?
     @Published var pending: PendingAction?
     @Published var pendingSearchQuery: String?
     @Published var externalURL: URL?
@@ -70,6 +74,15 @@ final class AppRouter: ObservableObject {
     func goToDevicePairing() {
         navigateToSettingsTab = true
         showDevicePairing = true
+    }
+
+    func openSubAppsList() {
+        showSubAppsSheet = true
+    }
+
+    func requestSubAppLaunch(bundleID: String, mode: SubAppLaunchMode) {
+        pendingSubAppLaunch = SubAppLaunchRequest(bundleID: bundleID, mode: mode)
+        showSubAppsSheet = true
     }
 
     /// Soft relaunch: rebuilds the entire tab tree in place (no process kill,

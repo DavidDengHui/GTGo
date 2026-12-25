@@ -113,6 +113,7 @@ final class SideloadManager: ObservableObject {
     @Published var statusMessage: String?
     @Published var deviceMessage: String = ""
     @Published var twoFactorChallenge: SideloadTwoFactorChallenge?
+    @Published var installChoiceRequest: SubAppInstallChoiceRequest?
 
     @Published var notificationsEnabled: Bool = UserDefaults.standard.object(forKey: SideloadSettingsKeys.notificationsEnabled) as? Bool ?? true {
         didSet {
@@ -509,6 +510,54 @@ final class SideloadManager: ObservableObject {
         }
     }
 
+    /// 子应用运行签名：复用当前账号证书；若尚未签发则到开发者门户创建/复用证书。
+    /// 不创建 App ID，不占用签名名额。返回带临时密码的 P12 数据。
+    func ensureGuestSigningCertificate() async throws -> (data: Data, password: String) {
+        guard let account = activeAccount else {
+            throw SideloadUserError("请先在侧载设置中登录 Apple ID。")
+        }
+        let existingKeyStore: KeyStore? = {
+            guard let file = account.certificateFileName,
+                  let data = SideloadStore.loadCertificate(file) else { return nil }
+            return try? KeyStore(p12Data: data)
+        }()
+        let keyStore: KeyStore
+        if let existingKeyStore {
+            keyStore = existingKeyStore
+        } else {
+            guard let auth = await freshAuthSession(for: account) else {
+                throw SideloadUserError("Apple ID 会话无效，请重新登录。")
+            }
+            let portal = DeveloperPortal()
+            var team = Team(identifier: account.teamIdentifier,
+                            name: account.teamName,
+                            type: TeamType(rawValue: account.teamTypeRaw) ?? .free,
+                            account: auth.account)
+            team.account = auth.account
+            let ensured = try await SideloadSigningService.ensureKeyStore(
+                existing: nil,
+                localCandidates: SideloadStore.localCertificateCandidates(),
+                team: team,
+                session: auth.session,
+                portal: portal
+            )
+            let p12Name = try SideloadStore.saveCertificate(ensured.p12Data, accountID: account.id)
+            if var stored = accounts.first(where: { $0.id == account.id }) {
+                stored.certificateFileName = p12Name
+                stored.certificateSerial = ensured.keyStore.certificate.serialNumberHex
+                stored.certificateName = ensured.keyStore.certificate.commonName
+                stored.certificateExpiry = ensured.keyStore.certificate.notAfter
+                stored.lastError = nil
+                if let idx = accounts.firstIndex(where: { $0.id == stored.id }) { accounts[idx] = stored }
+                try SideloadStore.saveAccounts(accounts)
+            }
+            keyStore = ensured.keyStore
+        }
+        let password = UUID().uuidString
+        let p12 = try keyStore.exportP12(password: password)
+        return (p12, password)
+    }
+
     /// 导出当前账号的 P12 证书到临时文件供分享/备份。
     func exportActiveCertificate() -> URL? {
         guard let account = activeAccount,
@@ -697,6 +746,14 @@ final class SideloadManager: ObservableObject {
             let id = app.bundleIdentifier.lowercased()
             return targets.contains(id) || id.hasPrefix(generatedPrefix)
         }
+    }
+
+    /// 请求选择安装方式（独立应用 / 子应用）。
+    func requestInstallChoice(for itemIDs: [UUID]) {
+        let existing = Set(library.map(\.id))
+        let valid = itemIDs.filter { existing.contains($0) }
+        guard !valid.isEmpty else { return }
+        installChoiceRequest = SubAppInstallChoiceRequest(itemIDs: valid)
     }
 
     /// 导入 IPA 成功后，在已登录 Apple ID 且已配对时自动排队安装；否则给出提示。
@@ -962,8 +1019,7 @@ final class SideloadManager: ObservableObject {
             let item = try SideloadStore.importIPA(from: tempURL, info: info)
             library.insert(item, at: 0)
             try SideloadStore.saveLibrary(library)
-            statusMessage = "已从 \(source.name) 下载 \(item.name) \(item.version) 到 IPA 书库"
-            scheduleAutoInstall(for: [item.id])
+            statusMessage = "已从 \(source.name) 下载 \(item.name) \(item.version) 到 IPA 书库，可在书库中选择安装方式"
             return nil
         } catch {
             return "IPA 下载或读取失败：\(error.localizedDescription)"

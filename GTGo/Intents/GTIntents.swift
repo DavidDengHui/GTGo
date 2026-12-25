@@ -163,6 +163,66 @@ struct RenewSideloadedAppsIntent: AppIntent {
 }
 
 @available(iOS 16.0, *)
+enum SubAppModeIntent: String, AppEnum {
+    case fullscreen
+    case window
+
+    static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "启动方式")
+    static var caseDisplayRepresentations: [SubAppModeIntent: DisplayRepresentation] = [
+        .fullscreen: DisplayRepresentation(title: "全屏"),
+        .window: DisplayRepresentation(title: "小窗口")
+    ]
+
+    var launchMode: SubAppLaunchMode {
+        switch self {
+        case .fullscreen: return .fullscreen
+        case .window: return .window
+        }
+    }
+}
+
+@available(iOS 16.0, *)
+struct OpenSubAppsIntent: AppIntent {
+    static var title: LocalizedStringResource = "打开子应用列表"
+    static var description = IntentDescription("直接打开 GT Go 的子应用列表，可启动已安装的子应用。")
+    static var openAppWhenRun: Bool = true
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        await AppRouter.shared.enqueue(.openSubApps)
+        return .result()
+    }
+}
+
+@available(iOS 16.0, *)
+struct LaunchSubAppIntent: AppIntent {
+    static var title: LocalizedStringResource = "启动子应用"
+    static var description = IntentDescription("启动指定 Bundle ID 的子应用，可指定全屏或小窗口。")
+    static var openAppWhenRun: Bool = true
+
+    @Parameter(title: "子应用 Bundle ID", description: "例如 com.example.app")
+    var bundleID: String
+
+    @Parameter(title: "启动方式")
+    var mode: SubAppModeIntent
+
+    init() {}
+
+    init(bundleID: String, mode: SubAppModeIntent = .fullscreen) {
+        self.bundleID = bundleID
+        self.mode = mode
+    }
+
+    func perform() async throws -> some IntentResult {
+        let id = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let targetMode = mode.launchMode
+        await AppRouter.shared.enqueue(.launchSubApp(bundleID: id, mode: targetMode))
+        return .result()
+    }
+}
+
+@available(iOS 16.0, *)
 struct GTGoShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -193,15 +253,6 @@ struct GTGoShortcuts: AppShortcutsProvider {
             systemImageName: "photo.stack"
         )
         AppShortcut(
-            intent: OpenBrowserIntent(),
-            phrases: [
-                "用\(.applicationName)浏览广铁通目录",
-                "打开\(.applicationName)目录",
-            ],
-            shortTitle: "浏览目录",
-            systemImageName: "folder"
-        )
-        AppShortcut(
             intent: OpenSearchIntent(),
             phrases: [
                 "用\(.applicationName)搜索文件",
@@ -209,15 +260,6 @@ struct GTGoShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "广铁通搜索",
             systemImageName: "magnifyingglass"
-        )
-        AppShortcut(
-            intent: OpenFavoritesIntent(),
-            phrases: [
-                "用\(.applicationName)打开我的收藏",
-                "查看\(.applicationName)的收藏",
-            ],
-            shortTitle: "我的收藏",
-            systemImageName: "star.fill"
         )
         AppShortcut(
             intent: SearchFilesIntent(),
@@ -254,6 +296,24 @@ struct GTGoShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "一键续签",
             systemImageName: "arrow.triangle.2.circlepath"
+        )
+        AppShortcut(
+            intent: OpenSubAppsIntent(),
+            phrases: [
+                "用\(.applicationName)打开子应用",
+                "打开\(.applicationName)子应用列表",
+            ],
+            shortTitle: "子应用列表",
+            systemImageName: "shippingbox.fill"
+        )
+        AppShortcut(
+            intent: LaunchSubAppIntent(),
+            phrases: [
+                "用\(.applicationName)启动子应用",
+                "让\(.applicationName)运行子应用",
+            ],
+            shortTitle: "启动子应用",
+            systemImageName: "play.square.stack.fill"
         )
     }
 }

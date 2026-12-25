@@ -255,8 +255,9 @@ final class SharedInboxStore: ObservableObject {
     }
 
     var pendingActionTitle: String {
+        if !pendingPairingFiles.isEmpty && !pendingInstallIDs.isEmpty { return "导入配对并选择安装方式" }
         if !pendingPairingFiles.isEmpty { return "导入配对文件" }
-        return "立即安装"
+        return "选择安装方式"
     }
 
     func discardPendingPrompt() {
@@ -294,12 +295,8 @@ final class SharedInboxStore: ObservableObject {
         if !pendingInstallIDs.isEmpty {
             let ids = pendingInstallIDs
             let names = pendingInstallNames
-            if SideloadManager.shared.activeAccount != nil, PairingStore.hasClassicPairing {
-                SideloadManager.shared.scheduleAutoInstall(for: ids)
-                messages.append("已开始安装：\(names.joined(separator: "、"))")
-            } else {
-                messages.append("已加入独立应用：\(names.joined(separator: "、"))，登录并配对后可安装")
-            }
+            SideloadManager.shared.requestInstallChoice(for: ids)
+            messages.append("请选择安装方式：\(names.joined(separator: "、"))")
         }
         discardPendingPrompt()
         return messages.joined(separator: "\n")

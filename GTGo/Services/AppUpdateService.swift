@@ -338,6 +338,17 @@ final class AppUpdateService: ObservableObject {
 
     func reset() { state = .idle }
 
+    /// 供本机自续签使用：检查更新源并返回适合当前通道的最新安装包信息。
+    func infoForSelfRenew() async -> UpdateInfo? {
+        await performCheck(manual: true)
+        let useBeta = Self.includeBeta || Self.isTestVersion(Self.currentVersion)
+        if useBeta, let beta = latestBetaUpdate {
+            if let formal = latestFormalUpdate, Self.isNewerInfo(formal, than: beta) { return formal }
+            return beta
+        }
+        return latestFormalUpdate ?? latestBetaUpdate ?? latestUpdate
+    }
+
     /// 切换「采用测试版本」后，按当前记录的最新版本重新评估是否可用。
     func applyChannelFilter(reevaluate _: UpdateInfo) {
         evaluateLatest()

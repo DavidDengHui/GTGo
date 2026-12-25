@@ -263,7 +263,9 @@ struct SettingsDashboardView: View {
                         get: { tabFlags[tab] ?? tab.isEnabled() },
                         set: { newValue in
                             if tab == .sideload && !newValue {
-                                let blockers = SideloadManager.shared.installedGTGoAppNames()
+                                let installedBlockers = SideloadManager.shared.installedGTGoAppNames()
+                                let subAppBlockers = SubAppManager.shared.apps.map(\.name)
+                                let blockers = installedBlockers + subAppBlockers
                                 if !blockers.isEmpty {
                                     blockedSideloadApps = blockers
                                     tabFlags[tab] = true

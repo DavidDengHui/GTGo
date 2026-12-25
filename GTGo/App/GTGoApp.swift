@@ -53,6 +53,8 @@ struct RootView: View {
     @ObservedObject private var quickLaunch = QuickLaunch.shared
     @ObservedObject private var updater = AppUpdateService.shared
     @ObservedObject private var sharedInbox = SharedInboxStore.shared
+    @ObservedObject private var sideload = SideloadManager.shared
+    @ObservedObject private var subApps = SubAppManager.shared
     @State private var didAutoPrompt = false
     @State private var didAutoSyncWeChat = false
     @State private var selectedTab = TabFeatureFlags.firstEnabledTag
@@ -112,13 +114,19 @@ struct RootView: View {
         .sheet(isPresented: $router.showAccessSetup) {
             AccessSetupView()
         }
+        .sheet(item: $sideload.installChoiceRequest) { request in
+            InstallChoiceSheet(manager: sideload, subApps: subApps, request: request)
+        }
+        .sheet(isPresented: $router.showSubAppsSheet) {
+            SubAppsSheet(manager: subApps, router: router)
+        }
         .alert(item: $model.alert) { payload in
             if let actionTitle = payload.actionTitle, let action = payload.action {
                 return Alert(
                     title: Text(payload.title),
                     message: Text(payload.message),
                     primaryButton: .default(Text(actionTitle), action: action),
-                    secondaryButton: .cancel(Text("取消"))
+                    secondaryButton: Alert.Button.cancel(Text("取消"), action: { payload.onCancel?() })
                 )
             }
             return Alert(
@@ -149,6 +157,12 @@ struct RootView: View {
             appearance.apply()
             ShortcutMenuStore.apply()
             promptAccessIfNeeded()
+            if let raw = UserDefaults.standard.string(forKey: "GTGuestPendingDeepLink") {
+                UserDefaults.standard.removeObject(forKey: "GTGuestPendingDeepLink")
+                if let url = URL(string: raw) {
+                    router.handleExternalURL(url)
+                }
+            }
             consumePending()
             updater.autoCheckOnLaunch()
             syncWeChatSessionOnLaunchIfNeeded()
@@ -166,6 +180,42 @@ struct RootView: View {
             if ProcessInfo.processInfo.environment["GT_SHOW_INSTALL_CHOICE"] != nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                     SideloadManager.shared.debugShowInstallChoice()
+                }
+            }
+            if ProcessInfo.processInfo.environment["GT_SHOW_SUBAPPS_SHEET"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    router.openSubAppsList()
+                }
+            }
+            if let raw = ProcessInfo.processInfo.environment["GT_DEBUG_OPEN_URL"], !raw.isEmpty,
+               let url = URL(string: raw) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 9.0) {
+                    router.handleExternalURL(url)
+                }
+            }
+            if ProcessInfo.processInfo.environment["GT_SHOW_INSTALL_METHOD_SHEET"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    if let first = SideloadManager.shared.library.first {
+                        SideloadManager.shared.requestInstallChoice(for: [first.id])
+                    }
+                }
+            }
+            if let path = ProcessInfo.processInfo.environment["GT_SUBAPP_INSTALL_PATH"], !path.isEmpty {
+                Task {
+                    let ok = await SubAppManager.shared.install(ipaURL: URL(fileURLWithPath: path))
+                    NSLog("[GT_SUBAPP] debug install %@: %@", ok ? "ok" : "fail", SubAppManager.shared.errorMessage ?? "")
+                    if ProcessInfo.processInfo.environment["GT_SUBAPP_AUTO_LAUNCH"] != nil,
+                       let app = SubAppManager.shared.apps.first {
+                        let mode: SubAppLaunchMode = ProcessInfo.processInfo.environment["GT_SUBAPP_AUTO_LAUNCH_MODE"] == "window" ? .window : .fullscreen
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                            NSLog("[GT_SUBAPP] debug auto launch %@ mode=%@", app.bundleIdentifier, mode.rawValue)
+                            Task { await SubAppManager.shared.launch(app, mode: mode) }
+                        }
+                    } else {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                            router.openSubAppsList()
+                        }
+                    }
                 }
             }
             applyDebugRouteIfNeeded()
@@ -326,6 +376,24 @@ struct RootView: View {
             AppRouter.shared.goToDevicePairing()
         case "sideload":
             switchToTab(.sideload)
+        case "subapps", "subapp", "runsubapp", "run-subapp":
+            let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            let queryKeys = ["bundle-id", "bundleId", "bundleID", "bundle", "id"]
+            let queryTarget = queryKeys.compactMap { key in
+                components?.queryItems?.first(where: { $0.name.lowercased() == key.lowercased() })?.value
+            }.first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+            let rawPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let reservedPaths: Set<String> = ["open", "launch", "run", "list", ""]
+            let pathTarget = reservedPaths.contains(rawPath.lowercased()) ? nil : rawPath
+            let bundleID = (queryTarget ?? pathTarget ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            switchToTab(.sideload)
+            if bundleID.isEmpty {
+                router.enqueue(.openSubApps)
+            } else {
+                let modeRaw = components?.queryItems?.first(where: { $0.name.lowercased() == "mode" })?.value
+                let mode = SubAppLaunchMode.parse(modeRaw)
+                router.enqueue(.launchSubApp(bundleID: bundleID, mode: mode))
+            }
         case "shared":
             processSharedInboxIfNeeded()
         case "renew", "renewall", "renewsideload":
@@ -359,7 +427,7 @@ struct RootView: View {
         // 位置类动作不依赖文件访问：冷启动时即使沙箱访问尚未解析也立即执行
         if !model.isResolved {
             switch pending {
-            case .openHCMPage, .simulateLocation, .renewSideload:
+            case .openHCMPage, .simulateLocation, .renewSideload, .openSubApps, .launchSubApp:
                 break
             default:
                 return
@@ -409,6 +477,12 @@ struct RootView: View {
         case .sharedFiles:
             switchToTab(.files)
             router.showSharedFiles = true
+        case .openSubApps:
+            switchToTab(.sideload)
+            router.openSubAppsList()
+        case .launchSubApp(let bundleID, let mode):
+            switchToTab(.sideload)
+            router.requestSubAppLaunch(bundleID: bundleID, mode: mode)
         }
     }
 
@@ -428,22 +502,43 @@ struct RootView: View {
             let hasSideload = !summary.importedIPAs.isEmpty || !summary.importedSources.isEmpty
             let hasFiles = !summary.importedFiles.isEmpty
             let hasErrors = !summary.errors.isEmpty
+            let hasPrompt = sharedInbox.hasPendingPrompt
             let actionTitle: String?
             let action: (() -> Void)?
-            if hasSideload {
+            let onCancel: (() -> Void)?
+            if hasPrompt {
+                actionTitle = sharedInbox.pendingActionTitle
+                action = {
+                    Task {
+                        let result = await sharedInbox.confirmPendingPrompt()
+                        if !result.isEmpty {
+                            if sideload.installChoiceRequest != nil {
+                                sideload.statusMessage = result
+                            } else {
+                                model.alert = AlertPayload(title: "操作完成", message: result)
+                            }
+                        }
+                    }
+                }
+                onCancel = { sharedInbox.discardPendingPrompt() }
+            } else if hasSideload {
                 actionTitle = "打开侧载"
                 action = { router.enqueue(.sideload) }
+                onCancel = nil
             } else if hasFiles || hasErrors {
                 actionTitle = "查看共享文件"
                 action = { router.enqueue(.sharedFiles) }
+                onCancel = nil
             } else {
                 actionTitle = nil
                 action = nil
+                onCancel = nil
             }
-            model.alert = AlertPayload(title: hasErrors ? "共享导入部分完成" : "共享导入完成",
+            model.alert = AlertPayload(title: hasErrors ? "共享导入部分完成" : "共享导入",
                                        message: message,
                                        actionTitle: actionTitle,
-                                       action: action)
+                                       action: action,
+                                       onCancel: onCancel)
         }
     }
 

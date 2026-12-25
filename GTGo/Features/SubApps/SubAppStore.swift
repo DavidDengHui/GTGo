@@ -1,0 +1,284 @@
+import Foundation
+import SideSign
+
+/// 子应用本地存储：解包后的 .app 与独立数据容器都放在 Application Support/SubApps，
+/// 不进入系统安装目录，不修改原始 Bundle ID，也不触发 Apple 签名/App ID 配额。
+enum SubAppStore {
+    private static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return encoder
+    }()
+
+    private static let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }()
+
+    static func rootDirectory() throws -> URL {
+        try LocalStore.directory("SubApps")
+    }
+
+    /// 与 LiveContainer 运行时约定一致：<LC_HOME_PATH>/Documents/{Applications,Data,Tweaks,data.json}。
+    static func documentsDirectory() throws -> URL {
+        let url = try rootDirectory().appendingPathComponent("Documents", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete,
+                                                             .posixPermissions: 0o700])
+        return url
+    }
+
+    static func applicationsDirectory() throws -> URL {
+        let url = try documentsDirectory().appendingPathComponent("Applications", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete,
+                                                             .posixPermissions: 0o700])
+        return url
+    }
+
+    static func dataDirectory() throws -> URL {
+        let url = try documentsDirectory().appendingPathComponent("Data/Application", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete,
+                                                             .posixPermissions: 0o700])
+        return url
+    }
+
+    static func tweaksDirectory() throws -> URL {
+        let url = try documentsDirectory().appendingPathComponent("Tweaks", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete,
+                                                             .posixPermissions: 0o700])
+        return url
+    }
+
+    private static func libraryURL() throws -> URL {
+        try rootDirectory().appendingPathComponent("subapps.json")
+    }
+
+    static func load() -> [SubAppRecord] {
+        guard let url = try? libraryURL(),
+              let data = try? Data(contentsOf: url) else { return [] }
+        return (try? decoder.decode([SubAppRecord].self, from: data)) ?? []
+    }
+
+    static func save(_ items: [SubAppRecord]) throws {
+        let data = try encoder.encode(items)
+        try LocalStore.write(data, to: try libraryURL())
+    }
+
+    static func bundleURL(for app: SubAppRecord) -> URL? {
+        guard let dir = try? applicationsDirectory() else { return nil }
+        let url = dir.appendingPathComponent(app.bundleFolderName, isDirectory: true)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    static func dataURL(for app: SubAppRecord) -> URL? {
+        guard let dir = try? dataDirectory() else { return nil }
+        return dir.appendingPathComponent(app.dataFolderName, isDirectory: true)
+    }
+
+    static func iconURL(for app: SubAppRecord) -> URL? {
+        guard let bundle = bundleURL(for: app),
+              let relative = app.iconRelativePath, !relative.isEmpty else { return nil }
+        let url = bundle.appendingPathComponent(relative)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    // MARK: - 安装 / 更新
+
+    /// 解包 IPA 并保存为子应用。已存在同 Bundle ID 的记录时复用原数据容器，只替换 .app。
+    static func install(ipaURL: URL,
+                        existing: SubAppRecord?,
+                        sourceItemID: UUID?,
+                        originalFileName: String?) throws -> SubAppRecord {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("SubAppInstall-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let extractedApp = try fm.unzipAppBundle(at: ipaURL, to: tempRoot)
+        let plistURL = extractedApp.appendingPathComponent("Info.plist")
+        guard let plistData = try? Data(contentsOf: plistURL),
+              let plist = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any] else {
+            throw SubAppStoreError.invalidInfoPlist
+        }
+        guard let bundleID = (plist["CFBundleIdentifier"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !bundleID.isEmpty else {
+            throw SubAppStoreError.missingBundleIdentifier
+        }
+        guard let executable = plist["CFBundleExecutable"] as? String, !executable.isEmpty else {
+            throw SubAppStoreError.missingExecutable
+        }
+        let executableURL = extractedApp.appendingPathComponent(executable)
+        guard fm.fileExists(atPath: executableURL.path) else {
+            throw SubAppStoreError.missingExecutable
+        }
+        guard !bundleID.lowercased().hasPrefix("com.apple.") else {
+            throw SubAppStoreError.systemAppNotAllowed
+        }
+
+        let displayName = (plist["CFBundleDisplayName"] as? String)
+            ?? (plist["CFBundleName"] as? String)
+            ?? executable
+        let version = (plist["CFBundleShortVersionString"] as? String)
+            ?? (plist["CFBundleVersion"] as? String)
+            ?? "1.0"
+        let build = (plist["CFBundleVersion"] as? String) ?? ""
+
+        let applications = try applicationsDirectory()
+        let dataRoot = try dataDirectory()
+        let recordID = existing?.id ?? UUID()
+        let folderName = existing?.bundleFolderName ?? makeBundleFolderName(displayName: displayName, id: recordID)
+        let dataFolderName = existing?.dataFolderName ?? UUID().uuidString
+        let destination = applications.appendingPathComponent(folderName, isDirectory: true)
+
+        if fm.fileExists(atPath: destination.path) {
+            try fm.removeItem(at: destination)
+        }
+        try fm.moveItem(at: extractedApp, to: destination)
+        try? fm.setAttributes([.posixPermissions: NSNumber(value: 0o755),
+                               .protectionKey: FileProtectionType.complete],
+                              ofItemAtPath: destination.appendingPathComponent(executable).path)
+        try? fm.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: destination.path)
+
+        let dataContainer = dataRoot.appendingPathComponent(dataFolderName, isDirectory: true)
+        try ensureDataContainer(at: dataContainer)
+        try writeLCContainerInfo(in: dataContainer, bundleIdentifier: bundleID)
+        let iconRelativePath = resolveIconRelativePath(in: destination, plist: plist)
+        try writeLCAppInfo(in: destination, dataFolderName: dataFolderName)
+
+        var complete: ObjCBool = false
+        let bytes = Int64(gt_measure_directory(destination.path, &complete))
+
+        return SubAppRecord(
+            id: recordID,
+            bundleIdentifier: bundleID,
+            name: displayName,
+            version: version,
+            build: build,
+            executableName: executable,
+            bundleFolderName: folderName,
+            dataFolderName: dataFolderName,
+            installedAt: Date(),
+            lastLaunchedAt: existing?.lastLaunchedAt,
+            sizeBytes: bytes,
+            iconRelativePath: iconRelativePath,
+            originalIPAFileName: originalFileName ?? existing?.originalIPAFileName,
+            sourceItemID: sourceItemID ?? existing?.sourceItemID
+        )
+    }
+
+    static func delete(_ app: SubAppRecord) {
+        let fm = FileManager.default
+        if let bundle = bundleURL(for: app) {
+            try? fm.removeItem(at: bundle)
+        }
+        if let data = dataURL(for: app) {
+            try? fm.removeItem(at: data)
+        }
+    }
+
+    // MARK: - 辅助
+
+    private static func ensureDataContainer(at url: URL) throws {
+        let fm = FileManager.default
+        for sub in ["Documents", "Library/Caches", "Library/Preferences", "tmp"] {
+            try fm.createDirectory(at: url.appendingPathComponent(sub, isDirectory: true),
+                                   withIntermediateDirectories: true)
+        }
+    }
+
+    private static func writeLCContainerInfo(in url: URL, bundleIdentifier: String) throws {
+        let infoURL = url.appendingPathComponent("LCContainerInfo.plist")
+        guard !FileManager.default.fileExists(atPath: infoURL.path) else { return }
+        let info: [String: Any] = [
+            "appIdentifier": bundleIdentifier,
+            "name": url.lastPathComponent,
+            "keychainGroupId": Int.random(in: 0..<128),
+            "isolateAppGroup": false,
+            "spoofIdentifierForVendor": false
+        ]
+        let data = try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0)
+        try data.write(to: infoURL, options: [.atomic])
+    }
+
+    /// 参考 LiveContainer：应用目录名带 .app 后缀；目录名与真实 Bundle ID 无关。
+    private static func makeBundleFolderName(displayName: String, id: UUID) -> String {
+        let allowed = displayName.unicodeScalars.filter { scalar in
+            CharacterSet.alphanumerics.contains(scalar) || scalar == "-" || scalar == "_"
+        }
+        var base = String(String.UnicodeScalarView(allowed))
+        if base.count > 40 { base = String(base.prefix(40)) }
+        if base.isEmpty { base = "SubApp" }
+        let short = id.uuidString.replacingOccurrences(of: "-", with: "").prefix(6)
+        return "\(base)-\(short).app"
+    }
+
+    /// 只写 LiveContainer 约定元数据，不改 Info.plist 的 CFBundleIdentifier。
+    private static func writeLCAppInfo(in bundleURL: URL, dataFolderName: String) throws {
+        let url = bundleURL.appendingPathComponent("LCAppInfo.plist")
+        var info = (NSDictionary(contentsOf: url) as? [String: Any]) ?? [:]
+        info["LCDataUUID"] = dataFolderName
+        info["LCContainers"] = [["folderName": dataFolderName]]
+        info["doUseLCBundleId"] = false
+        info["doSymlinkInbox"] = false
+        let data = try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0)
+        try data.write(to: url, options: [.atomic])
+    }
+
+    private static func resolveIconRelativePath(in bundleURL: URL, plist: [String: Any]) -> String? {
+        var names = Set<String>()
+        func collectIcons(_ key: String) {
+            guard let icons = plist[key] as? [String: Any],
+                  let primary = icons["CFBundlePrimaryIcon"] as? [String: Any],
+                  let files = primary["CFBundleIconFiles"] as? [String] else { return }
+            names.formUnion(files)
+        }
+        collectIcons("CFBundleIcons")
+        collectIcons("CFBundleIcons~ipad")
+        if let files = plist["CFBundleIconFiles"] as? [String] { names.formUnion(files) }
+        if let file = plist["CFBundleIconFile"] as? String, !file.isEmpty { names.insert(file) }
+
+        let fm = FileManager.default
+        guard let contents = try? fm.contentsOfDirectory(at: bundleURL,
+                                                         includingPropertiesForKeys: [.fileSizeKey],
+                                                         options: [.skipsHiddenFiles]) else { return nil }
+        let lowerNames = names.map { $0.lowercased() }
+        let candidates = contents.filter { url in
+            let ext = url.pathExtension.lowercased()
+            guard ext == "png" || ext == "jpg" || ext == "jpeg" else { return false }
+            let base = url.deletingPathExtension().lastPathComponent.lowercased()
+            if lowerNames.isEmpty {
+                return base.contains("appicon") || base.contains("icon")
+            }
+            return lowerNames.contains { name in
+                base == name || base.hasPrefix(name + "@") || base.hasPrefix(name + ".")
+            }
+        }
+        let best = candidates.max { lhs, rhs in
+            let ls = (try? lhs.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            let rs = (try? rhs.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            return ls < rs
+        }
+        return best?.lastPathComponent
+    }
+}
+
+enum SubAppStoreError: LocalizedError {
+    case invalidInfoPlist
+    case missingBundleIdentifier
+    case missingExecutable
+    case systemAppNotAllowed
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidInfoPlist: return "IPA 内缺少有效的 Info.plist。"
+        case .missingBundleIdentifier: return "IPA 内缺少 Bundle ID。"
+        case .missingExecutable: return "IPA 内缺少可执行文件。"
+        case .systemAppNotAllowed: return "不允许把系统应用安装为子应用。"
+        }
+    }
+}

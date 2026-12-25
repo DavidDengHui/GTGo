@@ -4,7 +4,8 @@ import UniformTypeIdentifiers
 
 struct SideloadHomeView: View {
     @ObservedObject private var manager = SideloadManager.shared
-    @EnvironmentObject private var appModel: AppModel
+    @ObservedObject private var subApps = SubAppManager.shared
+    @ObservedObject private var router = AppRouter.shared
     @State private var showLogin = false
     @State private var showImporter = false
     @State private var showLinkImport = false
@@ -16,6 +17,7 @@ struct SideloadHomeView: View {
     var body: some View {
         List {
             librarySection
+            subAppsSection
             appToolsSection
             sourcesSection
             if let status = manager.statusMessage, !status.isEmpty {
@@ -72,6 +74,9 @@ struct SideloadHomeView: View {
             if env["GT_SHOW_SOURCES"] != nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { showSources = true }
             }
+            if env["GT_SHOW_SUBAPPS"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { router.openSubAppsList() }
+            }
             if let sourceURL = env["GT_SOURCE_ADD_URL"], !sourceURL.isEmpty {
                 Task {
                     _ = try? await manager.addSource(url: sourceURL)
@@ -109,14 +114,13 @@ struct SideloadHomeView: View {
                       allowedContentTypes: [.data]) { result in
             switch result {
             case .success(let url):
-                Task {
+                Task { @MainActor in
                     let idsBefore = Set(manager.library.map(\.id))
                     let ok = await manager.importIPA(from: url, autoInstall: false)
                     guard ok, let item = manager.library.first(where: { !idsBefore.contains($0.id) }) else { return }
-                    appModel.alert = AlertPayload(title: "识别到安装包",
-                                                  message: "是否安装「\(item.name)」？",
-                                                  actionTitle: "安装",
-                                                  action: { manager.scheduleAutoInstall(for: [item.id]) })
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        manager.requestInstallChoice(for: [item.id])
+                    }
                 }
             case .failure(let error):
                 manager.errorMessage = "导入失败：\(error.localizedDescription)"
@@ -202,7 +206,11 @@ struct SideloadHomeView: View {
                         }
                         .buttonStyle(.plain)
                         Button {
-                            Task { _ = await manager.renewItem(id: item.id) }
+                            if item.expirationDate != nil {
+                                Task { _ = await manager.renewItem(id: item.id) }
+                            } else {
+                                manager.requestInstallChoice(for: [item.id])
+                            }
                         } label: {
                             if manager.activeInstallItemID == item.id {
                                 HStack(spacing: 4) {
@@ -256,6 +264,74 @@ struct SideloadHomeView: View {
             Text("独立应用")
         } footer: {
             Text("右上角 + 安装 IPA；长按 + 可从 URL 安装。")
+        }
+    }
+
+    private var subAppsSection: some View {
+        Section {
+            if subApps.apps.isEmpty {
+                Text("暂无子应用")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(subApps.apps) { app in
+                    HStack(spacing: 12) {
+                        SubAppIconView(app: app, size: 38)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(app.name)
+                                .foregroundStyle(.primary)
+                            Text("\(app.versionDisplay) · \(app.bundleIdentifier)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 8)
+                        Menu {
+                            Button {
+                                router.requestSubAppLaunch(bundleID: app.bundleIdentifier, mode: .fullscreen)
+                            } label: {
+                                Label("全屏启动", systemImage: SubAppLaunchMode.fullscreen.symbol)
+                            }
+                            Button {
+                                router.requestSubAppLaunch(bundleID: app.bundleIdentifier, mode: .window)
+                            } label: {
+                                Label("小窗口启动", systemImage: SubAppLaunchMode.window.symbol)
+                            }
+                        } label: {
+                            Image(systemName: "play.circle.fill")
+                                .font(.title2)
+                                .foregroundStyle(Theme.accent)
+                                .frame(width: 36, height: 36)
+                                .contentShape(Rectangle())
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        router.requestSubAppLaunch(bundleID: app.bundleIdentifier, mode: .fullscreen)
+                    }
+                }
+            }
+            Button {
+                router.openSubAppsList()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "shippingbox.and.arrow.backward.fill")
+                        .foregroundStyle(Theme.accent)
+                    Text(subApps.apps.isEmpty ? "查看子应用" : "管理子应用（\(subApps.apps.count)）")
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } header: {
+            Text("子应用")
+        } footer: {
+            Text("保留原始 Bundle ID，不占 Apple ID 签名名额；支持全屏/小窗口、深链与快捷指令。")
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -877,8 +953,10 @@ struct SideloadAppDetailView: View {
                     }
                     Section {
                         Button {
-                            Task {
-                                if await manager.renewItem(id: item.id) { dismiss() }
+                            let targetID = item.id
+                            dismiss()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                                manager.requestInstallChoice(for: [targetID])
                             }
                         } label: {
                             HStack(spacing: 8) {
@@ -903,7 +981,7 @@ struct SideloadAppDetailView: View {
                         if let error = item.lastError {
                             Text(error).foregroundStyle(BlinkTheme.danger)
                         } else {
-                            Text("优先使用原始 Bundle ID，冲突时才追加 .GTGo 尾缀。")
+                            Text("可选独立应用（原 Bundle ID 优先，冲突才加尾缀）或子应用（不改 Bundle ID、不占名额）。")
                         }
                     }
                 }
@@ -925,7 +1003,6 @@ struct SideloadAppDetailView: View {
 
 struct IPAURLImportSheet: View {
     @ObservedObject var manager: SideloadManager
-    @EnvironmentObject private var appModel: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var link = ""
     @State private var localError: String?
@@ -956,13 +1033,13 @@ struct IPAURLImportSheet: View {
                             if let message = await manager.importIPAFromLink(link, autoInstall: false) {
                                 localError = message
                             } else {
-                                if let item = manager.library.first(where: { !idsBefore.contains($0.id) }) {
-                                    appModel.alert = AlertPayload(title: "识别到安装包",
-                                                                  message: "是否安装「\(item.name)」？",
-                                                                  actionTitle: "安装",
-                                                                  action: { manager.scheduleAutoInstall(for: [item.id]) })
-                                }
+                                let itemID = manager.library.first(where: { !idsBefore.contains($0.id) })?.id
                                 dismiss()
+                                if let itemID {
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                                        manager.requestInstallChoice(for: [itemID])
+                                    }
+                                }
                             }
                         }
                     } label: {
@@ -1490,7 +1567,7 @@ struct SideloadSourceAppDetailView: View {
                 alertMessage = error
             } else {
                 alertTitle = "已加入 IPA 书库"
-                alertMessage = "\(app.name) \(version.displayVersion) 已下载并校验，可在侧载页的 IPA 书库中重签名安装。"
+                alertMessage = "\(app.name) \(version.displayVersion) 已下载并校验，可在侧载页的 IPA 书库中选择独立应用或子应用安装。"
             }
         }
     }

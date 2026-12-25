@@ -1,0 +1,78 @@
+import Foundation
+
+/// 子应用启动方式：全屏或小窗口。
+enum SubAppLaunchMode: String, CaseIterable, Codable, Identifiable, Sendable {
+    case fullscreen
+    case window
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .fullscreen: return "全屏"
+        case .window: return "小窗口"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .fullscreen: return "arrow.up.left.and.arrow.down.right"
+        case .window: return "rectangle.on.rectangle"
+        }
+    }
+
+    var deepLinkValue: String {
+        switch self {
+        case .fullscreen: return "fullscreen"
+        case .window: return "window"
+        }
+    }
+
+    static func parse(_ raw: String?) -> SubAppLaunchMode {
+        switch (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "window", "small", "smallwindow", "floating", "小窗口", "小窗":
+            return .window
+        default:
+            return .fullscreen
+        }
+    }
+}
+
+/// 已安装的子应用。安装时保留 IPA 内原始 Bundle ID，不经过 Apple ID 重签，也不占用 App ID 名额。
+struct SubAppRecord: Codable, Identifiable, Hashable, Sendable {
+    let id: UUID
+    var bundleIdentifier: String
+    var name: String
+    var version: String
+    var build: String
+    var executableName: String
+    /// 位于 SubApps/Applications 下的 .app 目录名。
+    var bundleFolderName: String
+    /// 位于 SubApps/Data/Application 下的数据容器目录名（UUID）。
+    var dataFolderName: String
+    var installedAt: Date
+    var lastLaunchedAt: Date?
+    var sizeBytes: Int64
+    var iconRelativePath: String?
+    var originalIPAFileName: String?
+    var sourceItemID: UUID?
+
+    var bundlePathComponent: String { bundleFolderName }
+    var containerPathComponent: String { dataFolderName }
+
+    var versionDisplay: String {
+        build.isEmpty || build == version ? version : "\(version) (\(build))"
+    }
+}
+
+/// 直接启动请求（深链、快捷指令或列表点击）。
+struct SubAppLaunchRequest: Identifiable, Equatable, Sendable {
+    let id = UUID()
+    let bundleID: String
+    let mode: SubAppLaunchMode
+}
+
+struct SubAppInstallChoiceRequest: Identifiable, Sendable {
+    let id = UUID()
+    let itemIDs: [UUID]
+}

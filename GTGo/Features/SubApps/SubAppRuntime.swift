@@ -1,0 +1,125 @@
+import Foundation
+import UIKit
+import SideSign
+
+enum SubAppRuntimeError: LocalizedError {
+    case bundleMissing(String)
+    case signingAccountRequired
+    case signingCertificateMissing
+    case signingTeamMismatch(host: String, account: String)
+    case preparationFailed(String)
+    case relaunchFailed
+    case windowRequiresiOS16
+
+    var errorDescription: String? {
+        switch self {
+        case .bundleMissing(let name):
+            return "子应用「\(name)」的安装文件已丢失，请重新安装。"
+        case .signingAccountRequired:
+            return "iOS 26 及以上运行子应用需要签名证书，请先在侧载中登录 Apple ID 或导入证书。"
+        case .signingCertificateMissing:
+            return "没有可用的本机签名证书，请先在侧载中登录 Apple ID 并导入或签发证书。"
+        case .signingTeamMismatch(let host, let account):
+            return "当前 Apple ID 团队（\(account)）与 GT Go 的签名团队（\(host)）不一致，子应用需要与宿主同团队的证书；请使用签名 GT Go 的同一账号登录，或导入同团队 P12 证书。"
+        case .preparationFailed(let reason):
+            return "子应用准备失败：\(reason)"
+        case .relaunchFailed:
+            return "无法重启进入子应用。"
+        case .windowRequiresiOS16:
+            return "小窗口需要 iOS 16 及以上；请改用全屏启动。"
+        }
+    }
+}
+
+/// 子应用运行入口：真正在 GT Go 进程内通过 LiveContainer 运行时加载子应用，
+/// 不依赖外部 LiveContainer App。
+@MainActor
+final class SubAppRuntime {
+    static let shared = SubAppRuntime()
+
+    /// 全屏运行：宿主准备子应用（TweakLoader 注入 + 证书签名），写入启动状态后重启自身进入 guest。
+    /// 小窗口运行：由 LiveProcess 扩展在后代进程中运行（多窗口运行时接入中）。
+    func launch(_ app: SubAppRecord, mode: SubAppLaunchMode) async throws {
+        guard let bundleURL = SubAppStore.bundleURL(for: app) else {
+            throw SubAppRuntimeError.bundleMissing(app.name)
+        }
+        let certificate = try await signingMaterial()
+        try await prepareGuestBundle(at: bundleURL, certificate: certificate)
+        if let certificate {
+            GTGuestRuntime.setGuestCertificatePassword(certificate.password)
+        }
+        let homePath = try SubAppStore.rootDirectory().path
+        GTGuestRuntime.prepareHostEnvironment(withHomePath: homePath)
+        switch mode {
+        case .fullscreen:
+            GTGuestRuntime.relaunchIntoGuest(withBundleName: app.bundleFolderName,
+                                             containerFolderName: app.dataFolderName,
+                                             homePath: homePath,
+                                             launchURL: nil)
+        case .window:
+            try await launchSmallWindow(app: app, homePath: homePath)
+        }
+    }
+
+    private func launchSmallWindow(app: SubAppRecord, homePath: String) async throws {
+        guard #available(iOS 16.0, *) else {
+            throw SubAppRuntimeError.windowRequiresiOS16
+        }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            GTGuestWindowManager.shared().launchGuest(withDisplayName: app.name,
+                                                      bundleFolderName: app.bundleFolderName,
+                                                      containerFolderName: app.dataFolderName,
+                                                      homePath: homePath) { error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
+    }
+
+    private func prepareGuestBundle(at bundleURL: URL,
+                                    certificate: (data: Data, password: String)?) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            GTGuestRuntime.prepareGuestBundle(atPath: bundleURL.path,
+                                              certificateData: certificate?.data,
+                                              password: certificate?.password) { success, error in
+                if success {
+                    continuation.resume()
+                } else {
+                    continuation.resume(throwing: SubAppRuntimeError.preparationFailed(error ?? "未知错误"))
+                }
+            }
+        }
+    }
+
+    /// 获取用于 guest 签名的证书。模拟器不需要签名；真机要求与 GT Go 同团队证书。
+    private func signingMaterial() async throws -> (data: Data, password: String)? {
+        #if DEBUG
+        let env = ProcessInfo.processInfo.environment
+        if let path = env["GT_GUEST_CERT_PATH"], !path.isEmpty,
+           let data = FileManager.default.contents(atPath: path) {
+            return (data, env["GT_GUEST_CERT_PASSWORD"] ?? "")
+        }
+        #endif
+        #if targetEnvironment(simulator)
+        return nil
+        #else
+        guard let account = SideloadManager.shared.activeAccount else {
+            throw SubAppRuntimeError.signingAccountRequired
+        }
+        let hostInfo = SelfAppProfile.current()
+        if let hostTeam = hostInfo.teamIdentifier, !hostTeam.isEmpty,
+           hostTeam.caseInsensitiveCompare(account.teamIdentifier) != .orderedSame {
+            throw SubAppRuntimeError.signingTeamMismatch(host: hostTeam, account: account.teamIdentifier)
+        }
+        do {
+            return try await SideloadManager.shared.ensureGuestSigningCertificate()
+        } catch {
+            let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            throw SubAppRuntimeError.preparationFailed("签名证书准备失败：\(reason)")
+        }
+        #endif
+    }
+}

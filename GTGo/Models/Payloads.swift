@@ -15,6 +15,7 @@ struct AlertPayload: Identifiable {
     var message: String
     var actionTitle: String?
     var action: (() -> Void)?
+    var onCancel: (() -> Void)? = nil
 }
 
 struct SharePayload: Identifiable {
