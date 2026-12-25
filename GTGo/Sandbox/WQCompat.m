@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <errno.h>
 #include <stdarg.h>
+#import <objc/message.h>
 
 void wq_log(NSString *format, ...)
 {
@@ -118,4 +119,65 @@ NSArray<NSString *> *wq_enumerate(NSString *dir, int64_t maxInode, id cancellati
     }
     if (progress) progress(paths.count, paths.count, 0);
     return paths;
+}
+
+
+NSDictionary<NSString *, id> *gt_ls_proxy_info(NSString *bundleID)
+{
+    if (!bundleID.length) return nil;
+    Class cls = NSClassFromString(@"LSApplicationProxy");
+    SEL factory = NSSelectorFromString(@"applicationProxyForIdentifier:");
+    if (!cls || ![cls respondsToSelector:factory]) return nil;
+    id proxy = nil;
+    @try {
+        proxy = ((id (*)(id, SEL, id))objc_msgSend)(cls, factory, bundleID);
+    } @catch (NSException *exception) {
+        (void)exception;
+        return nil;
+    }
+    if (!proxy) return nil;
+
+    NSMutableDictionary<NSString *, id> *info = [NSMutableDictionary dictionary];
+    NSArray<NSString *> *stringSelectors = @[
+        @"localizedName", @"shortVersionString", @"bundleVersion", @"signerIdentity",
+        @"applicationType", @"teamIdentifier", @"applicationIdentifier"
+    ];
+    for (NSString *name in stringSelectors) {
+        SEL sel = NSSelectorFromString(name);
+        if (![proxy respondsToSelector:sel]) continue;
+        @try {
+            id value = ((id (*)(id, SEL))objc_msgSend)(proxy, sel);
+            if ([value isKindOfClass:NSString.class] && [(NSString *)value length]) {
+                info[name] = value;
+            }
+        } @catch (NSException *exception) {
+            (void)exception;
+        }
+    }
+    NSArray<NSString *> *boolSelectors = @[
+        @"profileValidated", @"isAppStoreVendable", @"isFreeAppleID",
+        @"isPlaceholder", @"isDeletable", @"isSystemPlaceholder"
+    ];
+    for (NSString *name in boolSelectors) {
+        SEL sel = NSSelectorFromString(name);
+        if (![proxy respondsToSelector:sel]) continue;
+        @try {
+            BOOL value = ((BOOL (*)(id, SEL))objc_msgSend)(proxy, sel);
+            info[name] = @(value);
+        } @catch (NSException *exception) {
+            (void)exception;
+        }
+    }
+    SEL entitlementsSel = NSSelectorFromString(@"entitlements");
+    if ([proxy respondsToSelector:entitlementsSel]) {
+        @try {
+            id value = ((id (*)(id, SEL))objc_msgSend)(proxy, entitlementsSel);
+            if ([value isKindOfClass:NSDictionary.class]) {
+                info[@"entitlements"] = value;
+            }
+        } @catch (NSException *exception) {
+            (void)exception;
+        }
+    }
+    return info.count ? info : nil;
 }

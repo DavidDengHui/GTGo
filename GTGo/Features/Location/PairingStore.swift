@@ -98,6 +98,39 @@ enum PairingStore {
         #endif
     }
 
+    static func backupURL() throws -> URL {
+        try LocalStore.directory("Pairing").appendingPathComponent("rp_pairing_file.backup.plist")
+    }
+
+    static func hasBackup() -> Bool {
+        guard let url = try? backupURL() else { return false }
+        let kind = PairingFileKind.of(path: url.path)
+        return kind.isUsable
+    }
+
+    /// 导入新配对文件前保留上一份可用配对，供失败或不识别时还原。
+    static func backupCurrent() {
+        guard exists(), let source = try? fileURL(), let backup = try? backupURL() else { return }
+        let kind = PairingFileKind.of(path: source.path)
+        guard kind.isUsable else { return }
+        if let data = try? Data(contentsOf: source) {
+            try? LocalStore.write(data, to: backup)
+        }
+    }
+
+    @discardableResult
+    static func restoreBackup() -> Bool {
+        guard let backup = try? backupURL(), let data = try? Data(contentsOf: backup) else { return false }
+        let kind = PairingFileKind.of(data: data)
+        guard kind.isUsable else { return false }
+        do {
+            try LocalStore.write(data, to: fileURL())
+            return true
+        } catch {
+            return false
+        }
+    }
+
     static func save(_ data: Data) throws {
         try LocalStore.write(data, to: fileURL())
     }

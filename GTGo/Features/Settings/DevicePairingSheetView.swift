@@ -79,6 +79,9 @@ struct DevicePairingSheetView: View {
         .compatOnChange(of: pairing.hasPairing) { _, _ in
             onChanged?()
         }
+        .onAppear {
+            pairing.refresh()
+        }
         .onDisappear {
             pairing.refresh()
             onChanged?()
@@ -124,6 +127,15 @@ struct DevicePairingSheetView: View {
             Button { importing = true } label: {
                 Label("导入/替换配对文件…", systemImage: "doc.badge.plus")
             }
+            if pairing.hasBackup {
+                Button {
+                    pairing.restoreBackup()
+                    onChanged?()
+                    importError = nil
+                } label: {
+                    Label("还原上次配对备份", systemImage: "arrow.uturn.backward")
+                }
+            }
             Button("删除并重新配对", role: .destructive) { confirmForget = true }
         } else {
             Button { pairing.startAutomatic() } label: {
@@ -131,6 +143,14 @@ struct DevicePairingSheetView: View {
             }
             Button { importing = true } label: {
                 Label("导入配对文件…", systemImage: "doc.badge.plus")
+            }
+            if pairing.hasBackup {
+                Button {
+                    pairing.restoreBackup()
+                    onChanged?()
+                } label: {
+                    Label("还原上次配对备份", systemImage: "arrow.uturn.backward")
+                }
             }
             Button { pairing.startClassicPairing() } label: {
                 Label("尝试本机经典配对（需系统信任）", systemImage: "person.badge.key")

@@ -226,6 +226,7 @@ final class SideloadManager: ObservableObject {
     private var installChoiceContinuation: CheckedContinuation<SideloadInstallMode?, Never>?
     private var activeInstalledAppsScanID: UUID?
     private var activeAppCacheScanID: UUID?
+    private var didAttemptAutoSelfRenew = false
     private var autoInstallQueue: [UUID] = []
     private var autoInstallWorkerRunning = false
     private var isDemoMode: Bool {
@@ -403,6 +404,13 @@ final class SideloadManager: ObservableObject {
         if !unique.isEmpty {
             _ = await renewItems(ids: unique, silent: true, title: "正在自动续签…")
         }
+        if !didAttemptAutoSelfRenew,
+           SelfAppProfile.current().bundleIdentifier?.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame,
+           let expiry = SelfAppProfile.current().expirationDate,
+           expiry <= Date().addingTimeInterval(Double(renewLeadDays) * 24 * 3600) {
+            didAttemptAutoSelfRenew = true
+            _ = await renewSelf(silent: true)
+        }
     }
 
     func handleBackground() {
@@ -501,6 +509,39 @@ final class SideloadManager: ObservableObject {
         }
     }
 
+    /// 导出当前账号的 P12 证书到临时文件供分享/备份。
+    func exportActiveCertificate() -> URL? {
+        guard let account = activeAccount,
+              let file = account.certificateFileName,
+              let data = SideloadStore.loadCertificate(file) else { return nil }
+        let safeID = account.appleID.replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: ":", with: "_")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("GTGo-\(safeID).p12")
+        do {
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    /// 导入 P12 证书（无密码）；保存到本机证书目录供后续登录/续签复用。
+    func importCertificate(from url: URL) -> String? {
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url), !data.isEmpty else {
+            return "无法读取证书文件。"
+        }
+        do {
+            let keyStore = try KeyStore(p12Data: data)
+            _ = try SideloadStore.importCertificate(data)
+            statusMessage = "已导入证书 \(keyStore.certificate.commonName ?? "P12")"
+            return nil
+        } catch {
+            return "证书无效（需为无密码 P12）：\(error.localizedDescription)"
+        }
+    }
+
     /// 退出当前 Apple ID；保留本地证书文件供下次登录复用，避免反复占满设备证书额度。
     func logout() {
         cancelTwoFactor()
@@ -562,9 +603,10 @@ final class SideloadManager: ObservableObject {
         top.present(alert, animated: true)
     }
 
-    private static func openTrustSettings() {
+    static func openTrustSettings() {
         let candidates = [
             "App-prefs:root=General&path=ManagedConfigurationList",
+            "App-prefs:root=General&path=VPN",
             "App-prefs:root=General",
             UIApplication.openSettingsURLString
         ]
@@ -716,7 +758,7 @@ final class SideloadManager: ObservableObject {
     }
 
     /// 从 http(s) 链接下载 IPA，按包内 Info.plist 的真实 Bundle ID 识别并入库。
-    func importIPAFromLink(_ raw: String) async -> String? {
+    func importIPAFromLink(_ raw: String, autoInstall: Bool = true) async -> String? {
         guard !isBusy else { return "正在处理中，请稍后再试。" }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed),
@@ -746,7 +788,7 @@ final class SideloadManager: ObservableObject {
             library.insert(item, at: 0)
             try SideloadStore.saveLibrary(library)
             statusMessage = "已导入 \(item.name)（\(item.bundleIdentifier)）"
-            scheduleAutoInstall(for: [item.id])
+            if autoInstall { scheduleAutoInstall(for: [item.id]) }
             return nil
         } catch {
             return "IPA 无效或下载失败：\(error.localizedDescription)"
@@ -1392,26 +1434,43 @@ final class SideloadManager: ObservableObject {
         var shortVersion = ""
         var buildVersion = ""
         var hasITunesMetadata = false
-        let metadataURL = folderURL.appendingPathComponent("iTunesMetadata.plist")
-        if let data = try? Data(contentsOf: metadataURL),
-           let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] {
+        var metadataCandidates: [URL] = [folderURL.appendingPathComponent("iTunesMetadata.plist")]
+        if let bundlePath, !bundlePath.isEmpty {
+            let bundleURL = URL(fileURLWithPath: bundlePath, isDirectory: true)
+            metadataCandidates.append(bundleURL.deletingLastPathComponent().appendingPathComponent("iTunesMetadata.plist"))
+            metadataCandidates.append(bundleURL.appendingPathComponent("iTunesMetadata.plist"))
+        }
+        for metadataURL in metadataCandidates {
+            guard let plist = readPlist(at: metadataURL) else { continue }
             hasITunesMetadata = true
             if let itemName = plist["itemName"] as? String, !itemName.isEmpty {
                 name = itemName
             } else if let displayName = plist["CFBundleDisplayName"] as? String, !displayName.isEmpty {
                 name = displayName
             }
-            if let version = (plist["bundleShortVersionString"] as? String)
+            if shortVersion.isEmpty,
+               let version = (plist["bundleShortVersionString"] as? String)
                 ?? (plist["CFBundleShortVersionString"] as? String), !version.isEmpty {
                 shortVersion = version
             }
-            if let build = (plist["bundleVersion"] as? String) ?? (plist["CFBundleVersion"] as? String), !build.isEmpty {
+            if buildVersion.isEmpty,
+               let build = (plist["bundleVersion"] as? String) ?? (plist["CFBundleVersion"] as? String), !build.isEmpty {
                 buildVersion = build
             }
+            break
+        }
+        let proxy = gt_ls_proxy_info(bundleID) as? [String: Any]
+        if let proxyName = proxy?["localizedName"] as? String, !proxyName.isEmpty, name == bundleID {
+            name = proxyName
+        }
+        if shortVersion.isEmpty, let version = proxy?["shortVersionString"] as? String, !version.isEmpty {
+            shortVersion = version
+        }
+        if buildVersion.isEmpty, let version = proxy?["bundleVersion"] as? String, !version.isEmpty {
+            buildVersion = version
         }
         if let bundlePath, !bundlePath.isEmpty {
-            // 不逐个为应用包申请 hotd0g 授权：已安装应用的包目录通常拒绝读取，
-            // LaunchServices 已提供名称；这里只做无授权的快速尝试。
+            // LaunchServices 已提供名称；只做无授权的 Info.plist 快速尝试。
             let infoURL = URL(fileURLWithPath: bundlePath).appendingPathComponent("Info.plist")
             if let data = try? Data(contentsOf: infoURL),
                let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] {
@@ -1431,14 +1490,33 @@ final class SideloadManager: ObservableObject {
         }
         if name.isEmpty { name = bundleID }
         let attrs = try? FileManager.default.attributesOfItem(atPath: container)
+        let signerIdentity = (proxy?["signerIdentity"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let signer = (signerIdentity ?? "").lowercased()
+        let isEnterpriseSigner = signer.contains("enterprise")
+            || signer.contains("provisionsalldevices")
+        let profileValidated = proxy?["profileValidated"] as? Bool ?? false
+        let isAppStoreVendable = proxy?["isAppStoreVendable"] as? Bool ?? false
+        let entitlements = proxy?["entitlements"] as? [String: Any]
+        let getTaskAllow = entitlements?["get-task-allow"] as? Bool ?? false
+        let bundleLooksUserApp = (bundlePath ?? "").contains("/Bundle/Application/")
         var channel: InstalledAppChannel = .appStore
         if forceLeftover {
             channel = .leftover
+        } else if isEnterpriseSigner {
+            channel = .enterprise
+        } else if isAppStoreVendable || signer.contains("application store")
+                    || signer.contains("apple iphone os application signing") {
+            channel = .appStore
+        } else if getTaskAllow || signer.contains("developer") || signer.contains("development") {
+            channel = .sideload
+        } else if profileValidated {
+            channel = .enterprise
         } else if hasITunesMetadata {
             channel = .appStore
-        } else if let bundlePath, bundlePath.contains("/Bundle/Application/") {
-            channel = .sideload
+        } else if bundleLooksUserApp {
+            channel = embeddedProfileChannel(bundlePath: bundlePath ?? "") ?? .sideload
         }
+        let appType = (proxy?["applicationType"] as? String) ?? (forceLeftover ? "Leftover" : "User")
         return InstalledDeviceApp(
             bundleIdentifier: bundleID,
             name: name,
@@ -1446,15 +1524,49 @@ final class SideloadManager: ObservableObject {
             shortVersion: shortVersion,
             path: bundlePath ?? "",
             container: container,
-            applicationType: forceLeftover ? "Leftover" : "User",
+            applicationType: forceLeftover ? "Leftover" : appType,
             channel: channel,
-            signerIdentity: nil,
+            signerIdentity: signerIdentity,
             installDate: attrs?[.creationDate] as? Date,
             lastUsedDate: attrs?[.modificationDate] as? Date,
             usageBytes: nil,
             ownerAppleID: nil,
             isLeftoverData: forceLeftover
         )
+    }
+
+    private nonisolated static func readPlist(at url: URL) -> [String: Any]? {
+        let path = url.path
+        if let data = try? Data(contentsOf: url),
+           let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] {
+            return plist
+        }
+        let sandbox = SandboxEscape.shared()
+        _ = sandbox.grantAccess(path)
+        _ = sandbox.grantAccess(url.deletingLastPathComponent().path)
+        if let data = try? Data(contentsOf: url),
+           let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] {
+            return plist
+        }
+        return nil
+    }
+
+    private nonisolated static func embeddedProfileChannel(bundlePath: String) -> InstalledAppChannel? {
+        let url = URL(fileURLWithPath: bundlePath).appendingPathComponent("embedded.mobileprovision")
+        let sandbox = SandboxEscape.shared()
+        var data = try? Data(contentsOf: url)
+        if data == nil {
+            _ = sandbox.grantAccess(url.path)
+            data = try? Data(contentsOf: url)
+        }
+        guard let data, let text = String(data: data, encoding: .isoLatin1)?.lowercased() else { return nil }
+        if text.contains("provisionsalldevices") {
+            return .enterprise
+        }
+        if text.contains("get-task-allow") || text.contains("provisioneddevices") {
+            return .sideload
+        }
+        return nil
     }
 
     private nonisolated static func measureInstalledAppSizes(
@@ -1864,19 +1976,34 @@ final class SideloadManager: ObservableObject {
         team.account = auth.account
         do {
             let apps = try await portal.fetchAppIDs(for: team, session: auth.session)
-            let profiles = (try? await portal.listProvisioningProfiles(includeTeamProfiles: true,
+            var profiles = (try? await portal.listProvisioningProfiles(includeTeamProfiles: true,
                                                                        for: team,
                                                                        session: auth.session)) ?? []
-            var profilesByBundle: [String: [Date]] = [:]
-            for profile in profiles {
-                guard let bundle = profile.bundleIdentifier else { continue }
-                profilesByBundle[bundle.lowercased(), default: []].append(profile.dateExpire)
+            let personalProfiles = (try? await portal.listProvisioningProfiles(includeTeamProfiles: false,
+                                                                               for: team,
+                                                                               session: auth.session)) ?? []
+            for profile in personalProfiles where !profiles.contains(where: { $0.id == profile.id }) {
+                profiles.append(profile)
             }
-            let installed = Set(installedApps.filter { !$0.isLeftoverData }.map { $0.bundleIdentifier.lowercased() })
+            let localApps = installedApps
+            let installed = await Task.detached(priority: .utility) {
+                Self.accountInstalledBundleIDs(localApps: localApps)
+            }.value
             let libraryIDs = Set(library.map { $0.bundleIdentifier.lowercased() })
             accountApps = apps.map { app in
                 let key = app.bundleIdentifier.lowercased()
-                let dates = profilesByBundle[key] ?? []
+                let dates = profiles.filter { profile in
+                    if let bundle = profile.bundleIdentifier, !bundle.isEmpty {
+                        return bundle.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
+                    }
+                    if let appId = profile.appId?.appIdId, !appId.isEmpty {
+                        return appId == app.identifier
+                    }
+                    if let nameId = profile.appId?.identifier, !nameId.isEmpty {
+                        return nameId.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
+                    }
+                    return profile.name.localizedCaseInsensitiveContains(app.bundleIdentifier)
+                }.map(\.dateExpire)
                 return SideloadAccountApp(id: app.identifier,
                                           name: app.name,
                                           bundleIdentifier: app.bundleIdentifier,
@@ -1899,9 +2026,20 @@ final class SideloadManager: ObservableObject {
         }
     }
 
+    private nonisolated static func accountInstalledBundleIDs(localApps: [InstalledDeviceApp]) -> Set<String> {
+        var ids = Set(localApps.filter { !$0.isLeftoverData }.map { $0.bundleIdentifier.lowercased() })
+        wq_load_display_names()
+        for path in wq_ls_container_paths(nil) ?? [] {
+            if let bundleID = wq_bundle_id_for_container(path), !bundleID.isEmpty {
+                ids.insert(bundleID.lowercased())
+            }
+        }
+        return ids
+    }
+
     private func updateAccountAppFlags() {
         guard !accountApps.isEmpty else { return }
-        let installed = Set(installedApps.filter { !$0.isLeftoverData }.map { $0.bundleIdentifier.lowercased() })
+        let installed = Self.accountInstalledBundleIDs(localApps: installedApps)
         let libraryIDs = Set(library.map { $0.bundleIdentifier.lowercased() })
         accountApps = accountApps.map { app in
             let key = app.bundleIdentifier.lowercased()
@@ -1940,6 +2078,142 @@ final class SideloadManager: ObservableObject {
             return true
         } catch {
             errorMessage = friendly(error)
+            return false
+        }
+    }
+
+    // MARK: - 本机 GT Go 自续签
+
+    /// 使用当前 Apple ID 从官方 appcast 下载 GT Go IPA，重签并覆盖安装本机。
+    func renewSelf(silent: Bool = false) async -> Bool {
+        guard !isBusy else { return false }
+        #if DEBUG
+        if isDemoMode {
+            statusMessage = "演示：已续签本机 GT Go"
+            return true
+        }
+        #endif
+        guard !AppEnvironment.isLiveContainer else {
+            if !silent { errorMessage = "LiveContainer 内由宿主负责续签，请安装独立版 GT Go 后使用自续签。" }
+            return false
+        }
+        let profile = SelfAppProfile.current()
+        guard let baseID = profile.bundleIdentifier,
+              baseID.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame,
+              Bundle.main.bundleIdentifier?.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame else {
+            if !silent { errorMessage = "当前 GT Go 不是原始包名 com.ddh.GTGo，请卸载后重新安装独立版再使用自续签。" }
+            return false
+        }
+        guard let account = activeAccount else {
+            if !silent { errorMessage = "请先在侧载设置登录 Apple ID。" }
+            return false
+        }
+        if let team = profile.teamIdentifier, !team.isEmpty,
+           team.caseInsensitiveCompare(account.teamIdentifier) != .orderedSame {
+            if !silent { errorMessage = "当前 GT Go 由团队 \(team) 签名，请先切换到对应 Apple ID 账号。" }
+            return false
+        }
+        guard PairingStore.hasClassicPairing else {
+            if !silent { errorMessage = "自续签需要经典配对文件，请在设备配对中导入。" }
+            return false
+        }
+        isBusy = true
+        busyText = "正在准备本机续签…"
+        errorMessage = nil
+        defer {
+            isBusy = false
+            busyText = nil
+            SideloadDeviceEngine.closeCachedTunnel()
+        }
+        do {
+            guard let auth = await freshAuthSession(for: account) else {
+                throw SideloadUserError("Apple ID 会话无效，请重新登录。")
+            }
+            let portal = DeveloperPortal()
+            var team = Team(identifier: account.teamIdentifier,
+                            name: account.teamName,
+                            type: TeamType(rawValue: account.teamTypeRaw) ?? .free,
+                            account: auth.account)
+            team.account = auth.account
+            let existingKeyStore: KeyStore? = {
+                guard let file = account.certificateFileName,
+                      let data = SideloadStore.loadCertificate(file) else { return nil }
+                return try? KeyStore(p12Data: data)
+            }()
+            let ensured = try await SideloadSigningService.ensureKeyStore(
+                existing: existingKeyStore,
+                localCandidates: SideloadStore.localCertificateCandidates(),
+                team: team,
+                session: auth.session,
+                portal: portal
+            )
+            let p12Name = try SideloadStore.saveCertificate(ensured.p12Data, accountID: account.id)
+            if var stored = accounts.first(where: { $0.id == account.id }) {
+                stored.certificateFileName = p12Name
+                stored.certificateSerial = ensured.keyStore.certificate.serialNumberHex
+                stored.certificateName = ensured.keyStore.certificate.commonName
+                stored.certificateExpiry = ensured.keyStore.certificate.notAfter
+                stored.lastError = nil
+                if let idx = accounts.firstIndex(where: { $0.id == stored.id }) { accounts[idx] = stored }
+                try SideloadStore.saveAccounts(accounts)
+            }
+
+            busyText = "正在获取 GT Go 安装包…"
+            guard let info = await AppUpdateService.shared.infoForSelfRenew(),
+                  let rawURL = info.url, !rawURL.isEmpty,
+                  let downloadURL = URL(string: AppUpdateService.shared.proxiedDownloadURL(rawURL)) else {
+                throw SideloadUserError("无法获取 GT Go 安装包地址。")
+            }
+            var request = URLRequest(url: downloadURL)
+            request.timeoutInterval = 120
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            let (tempURL, response) = try await URLSession.shared.download(for: request)
+            defer { try? FileManager.default.removeItem(at: tempURL) }
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                throw SideloadUserError("下载 GT Go 失败：HTTP \(http.statusCode)")
+            }
+            busyText = "正在解析 GT Go 安装包…"
+            let ipaInfo = try SideloadIPAInspector.inspect(tempURL)
+            guard ipaInfo.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame else {
+                throw SideloadUserError("下载的安装包不是通广铁（\(ipaInfo.bundleIdentifier)）。")
+            }
+            let item = SideloadedIPA(id: UUID(),
+                                     name: "通广铁",
+                                     bundleIdentifier: ipaInfo.bundleIdentifier,
+                                     version: ipaInfo.version,
+                                     fileName: "",
+                                     extensionBundleIdentifiers: ipaInfo.extensionBundleIdentifiers,
+                                     importedAt: Date(),
+                                     accountID: account.id,
+                                     expirationDate: nil,
+                                     lastRenewedAt: nil,
+                                     lastError: nil,
+                                     certificateSerial: ensured.keyStore.certificate.serialNumberHex,
+                                     profileName: nil)
+            let pairingPath = try PairingStore.fileURL().path
+            let udid = try await SideloadDeviceEngine.fetchUDID(pairingPath: pairingPath)
+            _ = try await SideloadSigningService.resignAndInstall(
+                item: item,
+                ipaURL: tempURL,
+                keyStore: ensured.keyStore,
+                team: team,
+                session: auth.session,
+                portal: portal,
+                deviceUDID: udid,
+                deviceName: UIDevice.current.name,
+                pairingPath: pairingPath,
+                matchedInstalledBundleIDs: ["com.ddh.GTGo"],
+                overwriteTargetBundleID: "com.ddh.GTGo",
+                installMode: .overwrite,
+                explicitInstallChoice: false,
+                progress: { [weak self] text in
+                    Task { @MainActor in self?.busyText = "正在续签本机 GT Go：\(text)" }
+                }
+            )
+            statusMessage = "本机 GT Go 已续签，重新打开应用后生效。"
+            return true
+        } catch {
+            if !silent { errorMessage = friendly(error) }
             return false
         }
     }

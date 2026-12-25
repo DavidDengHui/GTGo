@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct SideloadHomeView: View {
     @ObservedObject private var manager = SideloadManager.shared
+    @EnvironmentObject private var appModel: AppModel
     @State private var showLogin = false
     @State private var showImporter = false
     @State private var showLinkImport = false
@@ -14,7 +15,6 @@ struct SideloadHomeView: View {
 
     var body: some View {
         List {
-            accountSection
             librarySection
             appToolsSection
             sourcesSection
@@ -29,6 +29,28 @@ struct SideloadHomeView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("侧载")
         .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button {
+                    showImporter = true
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("安装 IPA")
+                .contextMenu {
+                    Button {
+                        showImporter = true
+                    } label: {
+                        Label("从文件安装", systemImage: "doc.badge.plus")
+                    }
+                    Button {
+                        showLinkImport = true
+                    } label: {
+                        Label("从 URL 安装", systemImage: "link.badge.plus")
+                    }
+                }
+            }
+        }
         .onAppear {
             #if DEBUG
             let env = ProcessInfo.processInfo.environment
@@ -87,7 +109,15 @@ struct SideloadHomeView: View {
                       allowedContentTypes: [.data]) { result in
             switch result {
             case .success(let url):
-                Task { _ = await manager.importIPA(from: url) }
+                Task {
+                    let idsBefore = Set(manager.library.map(\.id))
+                    let ok = await manager.importIPA(from: url, autoInstall: false)
+                    guard ok, let item = manager.library.first(where: { !idsBefore.contains($0.id) }) else { return }
+                    appModel.alert = AlertPayload(title: "识别到安装包",
+                                                  message: "是否安装「\(item.name)」？",
+                                                  actionTitle: "安装",
+                                                  action: { manager.scheduleAutoInstall(for: [item.id]) })
+                }
             case .failure(let error):
                 manager.errorMessage = "导入失败：\(error.localizedDescription)"
             }
@@ -126,70 +156,6 @@ struct SideloadHomeView: View {
         }
     }
 
-    private var accountSection: some View {
-        Section {
-            if let account = manager.activeAccount {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(account.displayName)
-                        .font(.headline)
-                    Text(account.appleID)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("团队：\(account.teamName)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    if let expiry = account.certificateExpiry {
-                        Text("证书有效期至 \(expiry.formatted(date: .abbreviated, time: .omitted))")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    Text("Anisette：\(manager.anisetteMode.title)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                if manager.accounts.count > 1 {
-                    Menu {
-                        ForEach(manager.accounts) { account in
-                            Button {
-                                manager.switchAccount(to: account.id)
-                            } label: {
-                                Label(account.appleID + (account.id == manager.activeAccount?.id ? " ✓" : ""),
-                                      systemImage: account.id == manager.activeAccount?.id ? "checkmark.circle.fill" : "person.circle")
-                            }
-                        }
-                        Divider()
-                        Button {
-                            showLogin = true
-                        } label: {
-                            Label("登录另一个 Apple ID", systemImage: "person.badge.plus")
-                        }
-                    } label: {
-                        Label("切换 / 添加 Apple ID（\(manager.accounts.count)）", systemImage: "person.2")
-                    }
-                } else {
-                    Button {
-                        showLogin = true
-                    } label: {
-                        Label("登录另一个 Apple ID", systemImage: "person.badge.plus")
-                    }
-                }
-                Button("退出当前账号", role: .destructive) {
-                    manager.logout()
-                }
-            } else {
-                Button {
-                    showLogin = true
-                } label: {
-                    Label("登录 Apple ID", systemImage: "person.crop.circle.badge.plus")
-                }
-            }
-        } header: {
-            Text("Apple ID")
-        } footer: {
-            Text(manager.activeAccount == nil ? "登录后用于续签与重签名安装。" : "密码不会保存在本机。")
-        }
-    }
-
     private var accountAppsSubtitle: String {
         if manager.activeAccount == nil { return "登录 Apple ID 后查看账户下签发的全部应用 ID" }
         if manager.isLoadingAccountApps { return "正在查询账户应用…" }
@@ -210,18 +176,8 @@ struct SideloadHomeView: View {
 
     private var librarySection: some View {
         Section {
-            Button {
-                showImporter = true
-            } label: {
-                Label("从文件导入 IPA", systemImage: "doc.badge.plus")
-            }
-            Button {
-                showLinkImport = true
-            } label: {
-                Label("从链接导入 IPA", systemImage: "link.badge.plus")
-            }
             if manager.library.isEmpty {
-                Text("暂无 IPA 文件")
+                Text("暂无独立应用")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
@@ -297,9 +253,9 @@ struct SideloadHomeView: View {
                 .accessibilityLabel("全部续签")
             }
         } header: {
-            Text("IPA 书库")
+            Text("独立应用")
         } footer: {
-            Text("点按应用名称查看详情；右侧有效期按钮可单独续签，未安装项显示「安装」。底部「全部续签」处理全部项；通过本 App 安装的包名统一追加 .GTGoXXXXXX 后缀。")
+            Text("右上角 + 安装 IPA；长按 + 可从 URL 安装。")
         }
     }
 
@@ -331,7 +287,7 @@ struct SideloadHomeView: View {
         } header: {
             Text("软件源")
         } footer: {
-            Text("支持 AltStore / SideStore 的 JSON 软件源，下载的 IPA 会校验包内真实 Bundle ID 后加入书库。")
+            Text("支持 AltStore / SideStore JSON 软件源。")
         }
     }
 
@@ -393,7 +349,7 @@ struct SideloadHomeView: View {
         } header: {
             Text("应用管理")
         } footer: {
-            Text("账户应用展示当前 Apple Developer 账户签发的全部 App ID；本机应用列表由本机快速扫描生成，支持多选卸载与缓存清理；卸载已安装应用需要经典配对文件。")
+            Text("账户应用查看 App ID；本机应用支持多选卸载与缓存清理。")
         }
     }
 
@@ -514,31 +470,171 @@ struct SideloadSettingsSection: View {
     }
 }
 
+private struct ExportedCertificate: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+struct SideloadAccountSettingsSection: View {
+    @ObservedObject var manager: SideloadManager
+    @State private var showLogin = false
+    @State private var showCertificateImporter = false
+    @State private var exportedCertificate: ExportedCertificate?
+    @State private var certificateAlert: String?
+
+    var body: some View {
+        Section {
+            if let account = manager.activeAccount {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(account.displayName)
+                        .font(.headline)
+                    Text(account.appleID)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text("团队：\(account.teamName)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let expiry = account.certificateExpiry {
+                        Text("证书有效期至 \(expiry.formatted(date: .abbreviated, time: .omitted))")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if manager.accounts.count > 1 {
+                    Menu {
+                        ForEach(manager.accounts) { item in
+                            Button {
+                                manager.switchAccount(to: item.id)
+                            } label: {
+                                Label(item.appleID + (item.id == account.id ? " ✓" : ""),
+                                      systemImage: item.id == account.id ? "checkmark.circle.fill" : "person.circle")
+                            }
+                        }
+                        Divider()
+                        Button {
+                            showLogin = true
+                        } label: {
+                            Label("登录另一个 Apple ID", systemImage: "person.badge.plus")
+                        }
+                    } label: {
+                        Label("切换 / 添加 Apple ID（\(manager.accounts.count)）", systemImage: "person.2")
+                    }
+                } else {
+                    Button {
+                        showLogin = true
+                    } label: {
+                        Label("登录另一个 Apple ID", systemImage: "person.badge.plus")
+                    }
+                }
+                if account.certificateFileName != nil {
+                    Button {
+                        if let url = manager.exportActiveCertificate() {
+                            exportedCertificate = ExportedCertificate(url: url)
+                        } else {
+                            certificateAlert = "当前没有可导出的证书文件。"
+                        }
+                    } label: {
+                        Label("导出当前证书", systemImage: "square.and.arrow.up")
+                    }
+                }
+                Button("退出当前账号", role: .destructive) {
+                    manager.logout()
+                }
+            } else {
+                Button {
+                    showLogin = true
+                } label: {
+                    Label("登录 Apple ID", systemImage: "person.crop.circle.badge.plus")
+                }
+            }
+            Button {
+                showCertificateImporter = true
+            } label: {
+                Label("导入证书 P12", systemImage: "square.and.arrow.down")
+            }
+        } header: {
+            Text("Apple ID")
+        } footer: {
+            Text("证书可导出备份，重新登录后自动复用。")
+        }
+        .sheet(isPresented: $showLogin) {
+            SideloadLoginView(manager: manager)
+        }
+        .sheet(item: $exportedCertificate) { item in
+            ShareSheet(items: [item.url])
+        }
+        .fileImporter(isPresented: $showCertificateImporter,
+                      allowedContentTypes: [.data]) { result in
+            switch result {
+            case .success(let url):
+                if let error = manager.importCertificate(from: url) {
+                    certificateAlert = error
+                } else {
+                    certificateAlert = "证书已导入，下次登录时会自动复用。"
+                }
+            case .failure(let error):
+                certificateAlert = "导入失败：\(error.localizedDescription)"
+            }
+        }
+        .alert("证书", isPresented: Binding(
+            get: { certificateAlert != nil },
+            set: { if !$0 { certificateAlert = nil } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(certificateAlert ?? "")
+        }
+    }
+}
+
 struct SideloadSettingsView: View {
     @ObservedObject private var manager = SideloadManager.shared
+    @State private var selfRenewMessage: String?
 
     var body: some View {
         List {
-            Section {
-                if let account = manager.activeAccount {
-                    CompatLabeledContent("Apple ID", value: account.appleID)
-                    CompatLabeledContent("团队", value: account.teamName)
-                    if let expiry = account.certificateExpiry {
-                        CompatLabeledContent("证书有效期", value: expiry.formatted(date: .abbreviated, time: .omitted))
-                    }
-                } else {
-                    Text("尚未登录 Apple ID")
-                        .foregroundStyle(.secondary)
-                }
-            } header: {
-                Text("账户")
-            }
+            SideloadAccountSettingsSection(manager: manager)
+            selfRenewSection
             SideloadSettingsSection(manager: manager)
             SideloadAnisetteSection(manager: manager)
         }
         .listStyle(.insetGrouped)
         .navigationTitle("侧载设置")
         .navigationBarTitleDisplayMode(.inline)
+        .alert("本机续签", isPresented: Binding(
+            get: { selfRenewMessage != nil },
+            set: { if !$0 { selfRenewMessage = nil } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(selfRenewMessage ?? "")
+        }
+    }
+
+    @ViewBuilder
+    private var selfRenewSection: some View {
+        let profile = SelfAppProfile.current()
+        Section {
+            if let expiry = profile.expirationDate {
+                CompatLabeledContent("到期时间", value: expiry.formatted(date: .abbreviated, time: .shortened))
+            }
+            if let team = profile.teamIdentifier {
+                CompatLabeledContent("签名团队", value: team)
+            }
+            Button {
+                Task {
+                    let ok = await manager.renewSelf()
+                    selfRenewMessage = ok ? (manager.statusMessage ?? "已续签，重新打开应用后生效。") : (manager.errorMessage ?? "续签失败。")
+                }
+            } label: {
+                Label(manager.isBusy ? "正在续签…" : "续签本机 GT Go", systemImage: "arrow.triangle.2.circlepath")
+            }
+            .disabled(manager.isBusy)
+        } header: {
+            Text("本机续签")
+        } footer: {
+            Text("使用当前 Apple ID 重签并覆盖安装本机 GT Go；需经典配对文件。")
+        }
     }
 }
 
@@ -610,7 +706,7 @@ struct SideloadLoginView: View {
                         .autocorrectionDisabled()
                     SecureField("密码", text: $password)
                 } footer: {
-                    Text("仅保存会话与证书；失败会自动切换线路并清理临时状态，直接重试即可。")
+                    Text("仅保存会话与证书，不保存密码。")
                 }
                 Section {
                     Button {
@@ -768,9 +864,14 @@ struct SideloadAppDetailView: View {
                     }
 
                     Section {
-                        Text("首次安装后首次打开若提示「未受信任的开发者」，请到 设置 → 通用 → VPN 与设备管理 → 开发者 App，选择对应的 Apple ID 并点击「信任」。")
+                        Text("首次打开需在 设置 → 通用 → VPN 与设备管理 中信任开发者证书。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                        Button {
+                            SideloadManager.openTrustSettings()
+                        } label: {
+                            Label("打开信任设置", systemImage: "gear")
+                        }
                     } header: {
                         Text("信任开发者证书")
                     }
@@ -785,7 +886,8 @@ struct SideloadAppDetailView: View {
                                     ProgressView()
                                         .controlSize(.small)
                                 }
-                                Label("安装", systemImage: "arrow.down.circle")
+                                Label(item.expirationDate != nil ? "重新安装" : "安装",
+                                      systemImage: item.expirationDate != nil ? "arrow.clockwise.circle" : "arrow.down.circle")
                             }
                         }
                         .disabled(manager.isBusy)
@@ -800,10 +902,8 @@ struct SideloadAppDetailView: View {
                     } footer: {
                         if let error = item.lastError {
                             Text(error).foregroundStyle(BlinkTheme.danger)
-                        } else if item.signedBundleIdentifier != nil {
-                            Text("通过本 App 安装的包名统一带 .GTGoXXXXXX 后缀，方便辨认；续签会沿用该包名。")
                         } else {
-                            Text("使用当前 Apple ID 与设备配对安装；通过本 App 安装会自动在包名末尾追加 .GTGoXXXXXX 后缀，后续续签沿用。")
+                            Text("优先使用原始 Bundle ID，冲突时才追加 .GTGo 尾缀。")
                         }
                     }
                 }
@@ -825,6 +925,7 @@ struct SideloadAppDetailView: View {
 
 struct IPAURLImportSheet: View {
     @ObservedObject var manager: SideloadManager
+    @EnvironmentObject private var appModel: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var link = ""
     @State private var localError: String?
@@ -851,9 +952,16 @@ struct IPAURLImportSheet: View {
                     Button {
                         Task {
                             localError = nil
-                            if let message = await manager.importIPAFromLink(link) {
+                            let idsBefore = Set(manager.library.map(\.id))
+                            if let message = await manager.importIPAFromLink(link, autoInstall: false) {
                                 localError = message
                             } else {
+                                if let item = manager.library.first(where: { !idsBefore.contains($0.id) }) {
+                                    appModel.alert = AlertPayload(title: "识别到安装包",
+                                                                  message: "是否安装「\(item.name)」？",
+                                                                  actionTitle: "安装",
+                                                                  action: { manager.scheduleAutoInstall(for: [item.id]) })
+                                }
                                 dismiss()
                             }
                         }
@@ -998,7 +1106,7 @@ struct SideloadSourcesSheet: View {
                 } header: {
                     Text("已添加（\(manager.sources.count)）")
                 } footer: {
-                    Text("左滑软件源可刷新或删除；点按进入应用列表，选择版本下载到 IPA 书库。")
+                    Text("左滑刷新或删除；点按查看应用。")
                 }
             }
             .listStyle(.insetGrouped)
@@ -1348,7 +1456,7 @@ struct SideloadSourceAppDetailView: View {
             } header: {
                 Text("版本（\(app.versions.count)）")
             } footer: {
-                Text("下载后会校验包内真实 Bundle ID 与软件源声明一致，再加入 IPA 书库；可在侧载页重签名安装。")
+                Text("校验包内 Bundle ID 后加入独立应用。")
             }
         }
         .listStyle(.insetGrouped)
@@ -1445,7 +1553,7 @@ struct AccountAppsSheet: View {
                 } header: {
                     Text("账户应用（\(manager.accountApps.count)）")
                 } footer: {
-                    Text("来自 Apple Developer 账户的 App ID（主应用与扩展各占一个），包含未安装到本机的应用。免费账号最多 10 个 App ID，约一周后过期；相同包名会复用已有 App ID，不重复占用。")
+                    Text("免费账号最多 10 个 App ID，约 7 天过期；同包名会复用。")
                 }
             }
             .listStyle(.insetGrouped)
@@ -1463,7 +1571,7 @@ struct AccountAppsSheet: View {
                 }
             }
             .task {
-                if manager.activeAccount != nil && manager.accountApps.isEmpty && !manager.isLoadingAccountApps {
+                if manager.activeAccount != nil && !manager.isLoadingAccountApps {
                     await manager.refreshAccountApps()
                 }
             }
@@ -1489,8 +1597,32 @@ struct AccountAppsSheet: View {
     }
 }
 
+private struct AppIconView: View {
+    let image: UIImage?
+    let name: String
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Text(String(name.prefix(1)).uppercased())
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.accent)
+            }
+        }
+        .frame(width: 36, height: 36)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
 struct InstalledAppsSheet: View {
     @ObservedObject var manager: SideloadManager
+    @StateObject private var iconStore = AppIconStore.shared
     @Environment(\.dismiss) private var dismiss
 
     private enum ViewMode: String, CaseIterable, Identifiable {
@@ -1561,6 +1693,11 @@ struct InstalledAppsSheet: View {
 
         var id: String { rawValue }
         var title: String { rawValue }
+    }
+
+    private var iconRequestKey: String {
+        let ids = mode == .apps ? filteredApps.map(\.bundleIdentifier) : filteredCacheItems.map(\.bundleIdentifier)
+        return ids.joined(separator: ",")
     }
 
     private var ownerOptions: [String] {
@@ -1772,24 +1909,6 @@ struct InstalledAppsSheet: View {
                             .foregroundStyle(Theme.accent)
                             .accessibilityLabel("切换为\(sortDescending ? "升序" : "降序")")
                         }
-                    } else {
-                        HStack {
-                            Button("全选") {
-                                cacheSelection = Set(manager.appCacheItems.map(\.id))
-                            }
-                            .disabled(manager.appCacheItems.isEmpty || manager.appCacheScanning || manager.appCacheCleaning)
-                            Button("全不选") {
-                                cacheSelection.removeAll()
-                            }
-                            .disabled(cacheSelection.isEmpty || manager.appCacheScanning || manager.appCacheCleaning)
-                            Spacer()
-                            Button(role: .destructive) {
-                                pendingCacheClean = true
-                            } label: {
-                                Label("清理缓存（\(cacheSelection.count)）", systemImage: "trash")
-                            }
-                            .disabled(cacheSelection.isEmpty || manager.appCacheScanning || manager.appCacheCleaning)
-                        }
                     }
                 }
 
@@ -1810,11 +1929,6 @@ struct InstalledAppsSheet: View {
                             if !isSelecting { selectedAppIDs.removeAll() }
                         }
                         .disabled(filteredApps.isEmpty || manager.installedAppsScanning)
-                    } else {
-                        Button("全选") {
-                            cacheSelection = Set(manager.appCacheItems.map(\.id))
-                        }
-                        .disabled(manager.appCacheItems.isEmpty || manager.appCacheScanning || manager.appCacheCleaning)
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -1835,6 +1949,9 @@ struct InstalledAppsSheet: View {
                     await manager.refreshInstalledApps()
                 }
             }
+            .task(id: iconRequestKey) {
+                iconStore.load(bundleIDs: iconRequestKey.isEmpty ? [] : iconRequestKey.components(separatedBy: ","))
+            }
             .refreshable {
                 if mode == .apps {
                     await manager.refreshInstalledApps()
@@ -1846,10 +1963,9 @@ struct InstalledAppsSheet: View {
                 isSelecting = false
                 selectedAppIDs.removeAll()
                 if newValue == .cache {
+                    cacheSelection.removeAll()
                     if manager.appCacheItems.isEmpty {
                         Task { await refreshCachesThenSelect() }
-                    } else {
-                        cacheSelection = Set(manager.appCacheItems.map(\.id))
                     }
                 } else {
                     cacheSelection.removeAll()
@@ -1858,11 +1974,7 @@ struct InstalledAppsSheet: View {
                     }
                 }
             }
-            .compatOnChange(of: manager.appCacheItems) { _, items in
-                if mode == .cache, !manager.appCacheScanning, !manager.appCacheCleaning {
-                    cacheSelection = Set(items.map(\.id))
-                }
-            }
+
             .sheet(item: $browsingApp) { app in
                 AppDataBrowserView(app: app)
             }
@@ -1884,7 +1996,7 @@ struct InstalledAppsSheet: View {
                 }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("将清空所选应用的 Library/Caches 与 tmp 文件夹，应用之后会按需重新生成缓存；操作无法恢复。")
+                Text("清空所选应用的 Library/Caches 与 tmp。")
             }
             .confirmationDialog("删除残留数据？",
                                 isPresented: Binding(
@@ -1968,11 +2080,7 @@ struct InstalledAppsSheet: View {
                             }
                         } label: {
                             HStack(spacing: 12) {
-                                Text(String(app.name.prefix(1)).uppercased())
-                                    .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 32, height: 32)
-                                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                AppIconView(image: iconStore.icon(for: app.bundleIdentifier), name: app.name)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(app.name)
                                         .foregroundStyle(.primary)
@@ -2037,7 +2145,7 @@ struct InstalledAppsSheet: View {
         } header: {
             Text(isSelecting ? "已选择（\(selectedAppIDs.count)）" : "应用（\(filteredApps.count)）")
         } footer: {
-            Text("点击应用查看其数据文件夹；选择后可多选卸载。卸载由系统执行，会移除应用及其数据容器（Keychain/共享组数据可能保留）。已卸载但保留数据的应用会标为「残留数据」，可在此查看或删除。")
+            Text("点按查看数据；右上「选择」可多选卸载。")
         }
     }
 
@@ -2057,6 +2165,29 @@ struct InstalledAppsSheet: View {
             .padding(.vertical, 2)
         }
         Section {
+            HStack(spacing: 12) {
+                Button {
+                    cacheSelection = Set(manager.appCacheItems.map(\.id))
+                } label: {
+                    Label("全选", systemImage: "checkmark.circle")
+                }
+                .disabled(manager.appCacheItems.isEmpty || manager.appCacheScanning || manager.appCacheCleaning)
+                Spacer()
+                Button {
+                    cacheSelection.removeAll()
+                } label: {
+                    Label("全不选", systemImage: "circle")
+                }
+                .disabled(cacheSelection.isEmpty || manager.appCacheScanning || manager.appCacheCleaning)
+            }
+            Button(role: .destructive) {
+                pendingCacheClean = true
+            } label: {
+                Label("清理已选缓存（\(cacheSelection.count)）", systemImage: "trash")
+            }
+            .disabled(cacheSelection.isEmpty || manager.appCacheScanning || manager.appCacheCleaning)
+        }
+        Section {
             if filteredCacheItems.isEmpty {
                 Text(manager.appCacheScanning ? "正在统计缓存…" : (trimmedQuery.isEmpty ? "暂无缓存可清理" : "没有匹配的应用"))
                     .font(.footnote)
@@ -2066,11 +2197,7 @@ struct InstalledAppsSheet: View {
                     HStack(spacing: 12) {
                         Image(systemName: cacheSelection.contains(item.id) ? "checkmark.circle.fill" : "circle")
                             .foregroundStyle(cacheSelection.contains(item.id) ? Theme.accent : .secondary)
-                        Text(String(item.name.prefix(1)).uppercased())
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 32, height: 32)
-                            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        AppIconView(image: iconStore.icon(for: item.bundleIdentifier), name: item.name)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.name)
                             Text("缓存 \(sizeText(item.cacheBytes)) · 临时文件 \(sizeText(item.tempBytes))")
@@ -2094,7 +2221,7 @@ struct InstalledAppsSheet: View {
         } header: {
             Text("应用缓存（\(filteredCacheItems.count)）")
         } footer: {
-            Text("清理会清空所选应用的 Library/Caches 与 tmp；应用会按需重新生成缓存，部分离线内容可能需要重新下载，操作无法恢复。")
+            Text("清空所选应用的 Library/Caches 与 tmp，应用会按需重新生成。")
         }
     }
 
@@ -2118,8 +2245,8 @@ struct InstalledAppsSheet: View {
     }
 
     private func refreshCachesThenSelect() async {
+        cacheSelection.removeAll()
         await manager.refreshAppCaches()
-        cacheSelection = Set(manager.appCacheItems.map(\.id))
     }
 
     private func uninstallSingle(_ app: InstalledDeviceApp) async {
@@ -2156,7 +2283,7 @@ struct InstalledAppsSheet: View {
         guard !items.isEmpty else { return }
         Task {
             let result = await manager.cleanCaches(items)
-            cacheSelection = Set(manager.appCacheItems.map(\.id))
+            cacheSelection.removeAll()
             operationTitle = result.failed.isEmpty ? "清理完成" : "部分缓存未清理"
             var text = "已释放 \(sizeText(result.freed))"
             if !result.failed.isEmpty {

@@ -201,6 +201,17 @@ final class PairingService: ObservableObject {
         status = "配对文件已删除"
     }
 
+    var hasBackup: Bool { PairingStore.hasBackup() }
+
+    func restoreBackup() {
+        guard PairingStore.restoreBackup() else {
+            status = "没有可还原的配对备份。"
+            return
+        }
+        refresh()
+        status = hasPairing ? "已还原上次配对备份。" : "配对备份无效。"
+    }
+
     func importFile(_ url: URL) throws {
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
@@ -255,6 +266,7 @@ final class PairingService: ObservableObject {
             }
         }
         do {
+            PairingStore.backupCurrent()
             try PairingStore.save(data)
         } catch {
             status = FakeLocationError.pairingSaveFailed.localizedDescription

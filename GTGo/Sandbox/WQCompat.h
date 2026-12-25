@@ -32,4 +32,9 @@ NSArray<NSString *> *_Nullable wq_enumerate(NSString *dir, int64_t maxInode,
                                              id _Nullable cancellation,
                                              void (^ _Nullable progress)(int64_t done, int64_t total, NSUInteger fraction));
 
+/// Guarded LaunchServices private API lookup for app channel/version metadata.
+/// Returns localizedName, shortVersionString, bundleVersion, signerIdentity,
+/// applicationType, profileValidated, entitlements, etc. when available.
+NSDictionary<NSString *, id> *_Nullable gt_ls_proxy_info(NSString *bundleID);
+
 NS_ASSUME_NONNULL_END

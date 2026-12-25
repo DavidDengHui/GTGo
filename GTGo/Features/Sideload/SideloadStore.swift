@@ -167,6 +167,14 @@ enum SideloadStore {
         return fileName
     }
 
+    /// 导入外部 P12 证书，保存在本机证书目录；重新登录时按远程证书序列号复用。
+    static func importCertificate(_ data: Data) throws -> String {
+        let fileName = "imported-\(UUID().uuidString).p12"
+        let url = try certificateDirectory().appendingPathComponent(fileName)
+        try LocalStore.write(data, to: url)
+        return fileName
+    }
+
     static func loadCertificate(_ fileName: String) -> Data? {
         guard let dir = try? certificateDirectory() else { return nil }
         return try? Data(contentsOf: dir.appendingPathComponent(fileName))
