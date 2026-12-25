@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.7.3-beta.186",
+              "buildVersion": "186",
+              "date": "2026-12-25T04:55:00Z",
+              "size": 6122998,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.7.3-beta.186/GTGo-beta-6.7.3-186.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.7.3-beta.186/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 明确安装语义：全新安装使用新的单节 .GTGoXXXXXX 包名安装为独立新应用，系统新建空数据容器、不继承任何旧数据；原安装保持不变；\n- 覆盖安装优先复用被覆盖安装的原包名或已记录的 .GTGoXXXXXX 包名，直接覆盖并保留原数据；仅当原包名被占用（9401）必须改名时，安装成功后移除被覆盖旧版；\n- 保持尾缀单节精简格式 .GTGoXXXXXX（GTGo + 6 位小写字母/数字短码）；\n- 自身更新链接区分渠道：仅 SideStore 远程安装使用 com.ddh.GTGo.ipa（sidestoreUrl），其他渠道与直接下载统一使用带版本号的 GTGo-beta-6.7.3-186.ipa；发布同时上传两个资产；\n- 保留 6.7.2/6.7.1/6.7.0 的替换包名、中文应用名 App ID 修复、系统分享导入、续签设置去重与提前 1–7 天选择。\n最低系统 iOS 15.0；真实 Apple 账号安装/并存/卸载与系统分享扩展 App Group 权限待真机验收。"
+            },
+            {
               "version": "6.7.2-beta.185",
               "buildVersion": "185",
               "date": "2026-12-25T04:20:00Z",

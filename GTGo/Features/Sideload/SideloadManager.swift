@@ -540,8 +540,8 @@ final class SideloadManager: ObservableObject {
             let installedName = installed.name.isEmpty ? installed.bundleIdentifier : installed.name
             var lines = [
                 "检测到已安装相同应用：\(installedName)（\(installed.bundleIdentifier)）" + (matchCount > 1 ? "，共 \(matchCount) 个相关安装" : "") + "。",
-                "覆盖安装：覆盖当前安装；同包名直接升级并保留数据；若原包名被占用需要替换为 .GTGo 包名，会在安装成功后移除被覆盖的旧版本（原数据无法迁移）。",
-                "全新安装：保留已安装版本及其数据不动，自动生成新的 .GTGo 包名并行安装一份全新应用。"
+                "覆盖安装：优先使用原安装的包名（含已记录的 .GTGoXXXXXX 包名）直接覆盖并保留原数据；若原包名被其他账号占用而必须改用新的 .GTGoXXXXXX 包名，会在安装成功后移除被覆盖的旧版本（原数据无法迁移）。",
+                "全新安装：生成新的 .GTGoXXXXXX 包名安装为独立新应用，系统会创建全新的空数据容器，不继承旧数据；原安装保持不变。"
             ]
             if matchCount > 1 { lines.insert("将同时处理检测到的多个安装版本。", at: 1) }
             let alert = UIAlertController(title: "已安装相同应用", message: lines.joined(separator: "\n"), preferredStyle: .alert)

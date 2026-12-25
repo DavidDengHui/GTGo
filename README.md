@@ -52,7 +52,7 @@
   - 系统分享支持（Share Extension「通广铁」）：从「文件」等 App 分享 IPA 自动进入 IPA 书库，分享 AltStore 格式 JSON 自动加入为本机软件源（支持 `versions` / `releaseTracks`），其他文件自动保存到文件页「共享文件」并复用文件浏览器继续操作；
   - 支持多 Apple ID 登录、切换与退出当前账号；退出后保留本地证书文件，重新登录时优先复用远端仍存在的证书，证书数量达上限时自动撤销本机以前创建的 `GTGo-` 旧证书后重试；
   - 修复中文应用名创建 App ID 时 `appIdName` 非法导致安装失败（App ID 名称统一规范为 ASCII 安全字符）；续签设置仅保留在「设置 → 侧载设置」，侧载主页不再重复展示；提前续签支持 1–7 天；
-  - 修复 Bundle ID 已被其他开发者账号占用（Apple 9401）导致安装失败：自动生成单节尾缀的唯一替换主包名（格式 `<原包名>.GTGoXXXXXX`，GTGo + 6 位小写字母/数字短码，如 `com.dragon.read.GTGoabcde1`，不追加多节），同步改写主应用与扩展 Info.plist 后再签名安装并持久化替换包名；后续续签沿用；安装前检测到设备已安装相同应用时弹窗选择「覆盖安装」（同包名保留数据升级；替换包名时安装成功后移除被覆盖旧版）或「全新安装」（保留原安装及数据不动，自动生成不与已安装包名冲突的新 `.GTGo` 包名并行安装）；详情页显示实际安装 Bundle ID；
+  - 修复 Bundle ID 已被其他开发者账号占用（Apple 9401）导致安装失败：自动生成单节尾缀的唯一替换主包名（格式 `<原包名>.GTGoXXXXXX`，GTGo + 6 位小写字母/数字短码，如 `com.dragon.read.GTGoabcde1`，不追加多节），同步改写主应用与扩展 Info.plist 后再签名安装并持久化替换包名；后续续签沿用；安装前检测到设备已安装相同应用时弹窗选择「覆盖安装」（优先复用原安装包名直接覆盖并保留原数据；仅当原包名被占用必须改名时安装成功后移除被覆盖旧版）或「全新安装」（生成新的 `.GTGoXXXXXX` 包名安装为独立新应用，系统新建空数据容器、不继承旧数据；原安装保持不变）；详情页显示实际安装 Bundle ID；
   - 双重认证验证按钮独立为大按钮行，位于「取消登录」上方；
   - Apple ID 登录（SideSign / Apple Developer Portal，远程 Anisette；仅保存会话与证书，不保存密码）；
   - 自动创建/复用开发证书与设备描述文件，支持主应用与 `.appex` 扩展的 Bundle ID/描述文件；
@@ -104,6 +104,8 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 根目录 `appcast.json` 是唯一的 AltStore / SideStore 源文件：`apps[].versions` 收录全部历史版本，`apps[].releaseTracks` 将正式版（`stable`）与测试版（`nightly`）分开，SideStore 默认显示最新正式版，开启测试版更新后可查看测试版；旧版 `GT Files`（`com.ddh.GTFiles`）以独立应用条目收录 `1.0.0` 正式版。`tools_hub` 工具站评论区只引用该文件的 raw 地址；应用内更新检查 5.x 默认读取 `main` 分支 appcast、6.x 默认读取 `gtgo-side` 分支 appcast，两分支 `nightly` 轨道合并全部 5.x / 6.x 测试版并按版本号排序，确保测试版更新可发现 6 系列。
 
+自身更新下载链接按渠道区分：`downloadURL` 指向带版本号文件名资产（如 `GTGo-beta-6.7.3-186.ipa`），供 LiveContainer / AltStore / 直接下载使用；`sidestoreUrl` 指向 `com.ddh.GTGo.ipa`（纯 Bundle ID 文件名），仅 SideStore 远程安装使用（SideStore 会按 URL 文件名校验 Bundle ID）。每个 Release 同时上传带版本号 IPA 与 `com.ddh.GTGo.ipa`（内容相同）。
+
 ## 技术参考
 
 - hotd0g 沙箱逃逸：[lostfnm/hotd0g](https://github.com/lostfnm/hotd0g)
@@ -113,4 +115,4 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.7.2-beta.185（Build 185，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.7.3-beta.186（Build 186，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。

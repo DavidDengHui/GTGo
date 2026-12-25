@@ -386,6 +386,16 @@ final class AppUpdateService: ObservableObject {
         return url.deletingLastPathComponent().appendingPathComponent(filename).absoluteString
     }
 
+    /// 根据 appcast 地址解析两类下载链接：
+    /// - general：带版本号文件名的资产，用于 LiveContainer / AltStore / 直接下载；
+    /// - sideStore：仅 SideStore 远程安装使用（优先 appcast 的 sidestoreUrl，否则使用 <bundleID>.ipa）。
+    func updateDownloadURLs(rawURL: String) -> (general: String, sideStore: String) {
+        let versionedRaw = versionedDownloadURL(base: rawURL)
+        let general = proxiedDownloadURL(versionedRaw)
+        let sideStore = sideStoreDownloadURL(base: versionedRaw, proxied: general)
+        return (general, sideStore)
+    }
+
     /// 安装/下载用的 IPA 地址：GitHub 链接统一拼上竞速胜出的反代前缀
     /// （缺失时回退 gh-proxy.org），避免直连 GitHub 超时；非 GitHub 链接原样返回。
     func proxiedDownloadURL(_ raw: String) -> String {
@@ -601,14 +611,13 @@ final class AppUpdateService: ObservableObject {
     /// 发现多个时弹窗让用户选择用哪个安装；均不可用时打开 IPA 下载链接。
     @MainActor
     func install(ipaURLString rawURL: String) {
-        // 下载与 LiveContainer / AltStore 安装使用带具体版本号的资产；SideStore 远端校验要求纯 bundleID 文件名
-        let versionedRaw = versionedDownloadURL(base: rawURL)
-        let ipaURLString = proxiedDownloadURL(versionedRaw)
+        // 通用下载（LiveContainer / AltStore / 直接下载）始终使用带版本号文件名的资产；
+        // 只有 SideStore 远程安装才使用 <bundleID>.ipa 的 ID 名链接（其会按文件名校验 bundle ID）。
+        let urls = updateDownloadURLs(rawURL: rawURL)
+        let ipaURLString = urls.general
+        let sideStoreIPA = urls.sideStore
         guard let ipa = URL(string: ipaURLString) else { return }
         let encoded = ipaURLString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ipaURLString
-        // SideStore 远程安装会把 URL 文件名（去扩展名）当作期望的 bundleIdentifier 校验，
-        // 因此给它的是同内容、文件名为 <bundleID>.ipa 的地址。
-        let sideStoreIPA = sideStoreDownloadURL(base: versionedRaw, proxied: ipaURLString)
         let sideStoreEncoded = sideStoreIPA.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? sideStoreIPA
         var channels: [(title: String, url: URL, kind: InstallKind, ipa: String)] = []
         if let url = URL(string: "livecontainer://install?url=" + encoded), UIApplication.shared.canOpenURL(url) {
