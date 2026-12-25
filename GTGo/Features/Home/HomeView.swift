@@ -143,7 +143,7 @@ struct HomeView: View {
             favoritesSection
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("文件")
+        .navigationTitle("广铁通2.0")
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 if accounts.count > 1 {

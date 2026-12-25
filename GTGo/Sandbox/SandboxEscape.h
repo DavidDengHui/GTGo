@@ -25,6 +25,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// left behind by uninstalled apps). Each item has "bundleID" and "path" keys.
 - (NSArray<NSDictionary<NSString *, NSString *> *> *)dataContainers;
 
+/// Same as dataContainers, reporting progress after each container is identified.
+/// The block is called on the calling thread; done reaches total at the end.
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)dataContainersWithProgress:
+    (nullable void (^)(NSUInteger done, NSUInteger total))progress
+    NS_SWIFT_NAME(dataContainersWithProgress(_:));
+
 /// Grant sandbox read-write access to the given path via hotd0g.
 - (BOOL)grantAccess:(nonnull NSString *)path;
 

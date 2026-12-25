@@ -297,6 +297,11 @@ static NSString *GTReadMetadataIdentifier(NSString *containerPath) {
 }
 
 - (NSArray<NSDictionary<NSString *, NSString *> *> *)dataContainers {
+    return [self dataContainersWithProgress:nil];
+}
+
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)dataContainersWithProgress:
+    (void (^)(NSUInteger done, NSUInteger total))progress {
     NSMutableArray<NSString *> *paths = [NSMutableArray array];
     NSArray<NSString *> *directNames = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:kContainerParent error:nil];
     for (NSString *name in directNames) {
@@ -306,23 +311,34 @@ static NSString *GTReadMetadataIdentifier(NSString *containerPath) {
         NSArray<NSString *> *listed = wq_hotdog_list_dir(kContainerParent);
         if (listed) [paths addObjectsFromArray:listed];
     }
-    NSMutableArray<NSDictionary<NSString *, NSString *> *> *result = [NSMutableArray array];
+    NSMutableArray<NSString *> *unique = [NSMutableArray array];
     NSMutableSet<NSString *> *seen = [NSMutableSet set];
     for (NSString *path in paths) {
         NSString *key = GTNormalizePath(path);
         if (!key.length || [seen containsObject:key]) continue;
         [seen addObject:key];
-        NSString *ident = GTReadContainerIdentifier(path);
-        if (!ident.length) {
-            NSString *meta = [path stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"];
-            if (GTHotdogGrant(path) || GTHotdogGrant(meta)) {
-                GTHotdogGrant(meta);
-                ident = GTReadMetadataIdentifier(path);
+        [unique addObject:path];
+    }
+    NSUInteger total = unique.count;
+    if (progress) progress(0, total);
+    NSMutableArray<NSDictionary<NSString *, NSString *> *> *result = [NSMutableArray array];
+    NSUInteger index = 0;
+    for (NSString *path in unique) {
+        @autoreleasepool {
+            NSString *ident = GTReadContainerIdentifier(path);
+            if (!ident.length) {
+                NSString *meta = [path stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"];
+                if (GTHotdogGrant(path) || GTHotdogGrant(meta)) {
+                    GTHotdogGrant(meta);
+                    ident = GTReadMetadataIdentifier(path);
+                }
+            }
+            if (ident.length) {
+                [result addObject:@{@"bundleID": ident, @"path": path}];
             }
         }
-        if (ident.length) {
-            [result addObject:@{@"bundleID": ident, @"path": path}];
-        }
+        index++;
+        if (progress) progress(index, total);
     }
     return result;
 }

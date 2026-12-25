@@ -95,6 +95,15 @@ final class SideloadManager: ObservableObject {
     @Published private(set) var sourceLoadingIDs: Set<UUID> = []
     @Published private(set) var sourceErrors: [UUID: String] = [:]
     @Published private(set) var installedApps: [InstalledDeviceApp] = []
+    @Published private(set) var installedAppsScanning = false
+    @Published private(set) var installedAppsProgress: Double = 0
+    @Published private(set) var installedAppsStatus = ""
+    @Published private(set) var installedAppsLastScannedAt: Date?
+    @Published private(set) var appCacheItems: [AppCacheItem] = []
+    @Published private(set) var appCacheScanning = false
+    @Published private(set) var appCacheCleaning = false
+    @Published private(set) var appCacheProgress: Double = 0
+    @Published private(set) var appCacheStatus = ""
     @Published private(set) var accountApps: [SideloadAccountApp] = []
     @Published private(set) var isLoadingAccountApps = false
     @Published private(set) var isBusy = false
@@ -215,6 +224,8 @@ final class SideloadManager: ObservableObject {
     private let defaults = UserDefaults.standard
     private var twoFactorContinuation: CheckedContinuation<TwoFactorResponse, Error>?
     private var installChoiceContinuation: CheckedContinuation<SideloadInstallMode?, Never>?
+    private var activeInstalledAppsScanID: UUID?
+    private var activeAppCacheScanID: UUID?
     private var autoInstallQueue: [UUID] = []
     private var autoInstallWorkerRunning = false
     private var isDemoMode: Bool {
@@ -338,6 +349,10 @@ final class SideloadManager: ObservableObject {
         library = SideloadStore.loadLibrary()
         sources = SideloadStore.loadSources()
         seedDefaultSourcesIfNeeded()
+        if let cache = SideloadStore.loadInstalledAppsCache() {
+            installedApps = cache.apps
+            installedAppsLastScannedAt = cache.generatedAt
+        }
         if let id = activeAccountID, accounts.contains(where: { $0.id == id }) {
             // keep current selection
         } else {
@@ -1202,37 +1217,263 @@ final class SideloadManager: ObservableObject {
         if isDemoMode {
             installedApps = Self.demoInstalledApps
             deviceMessage = ""
+            installedAppsLastScannedAt = Date()
             return
         }
         #endif
+        guard !installedAppsScanning else { return }
+        installedAppsScanning = true
+        installedAppsProgress = 0.02
+        installedAppsStatus = "正在读取应用列表…"
+        deviceMessage = ""
+        let scanID = UUID()
+        activeInstalledAppsScanID = scanID
+        let report: @Sendable (String, Double) -> Void = { [weak self] status, progress in
+            Task { @MainActor in
+                guard let self, self.installedAppsScanning, self.activeInstalledAppsScanID == scanID else { return }
+                self.installedAppsStatus = status
+                self.installedAppsProgress = max(self.installedAppsProgress, min(1, progress))
+            }
+        }
+        let base = await Task.detached(priority: .userInitiated) {
+            Self.scanInstalledAppsFast(report: report)
+        }.value
+        guard activeInstalledAppsScanID == scanID else { return }
+        var apps = applyInstalledAppMetadata(base.apps)
+        if apps.isEmpty {
+            deviceMessage = base.error ?? "未读取到用户应用"
+            if installedApps.isEmpty {
+                installedApps = []
+            } else {
+                deviceMessage = "暂未读取到应用列表，当前显示上次扫描结果"
+            }
+        } else {
+            installedApps = apps
+            let measured = await Task.detached(priority: .utility) {
+                Self.measureInstalledAppSizes(apps: apps, report: report)
+            }.value
+            guard activeInstalledAppsScanID == scanID else { return }
+            apps = installedApps.map { app in
+                var updated = app
+                if let bytes = measured[app.bundleIdentifier] {
+                    updated.usageBytes = bytes
+                }
+                return updated
+            }
+            installedApps = applyInstalledAppMetadata(apps)
+        }
+        let now = Date()
+        installedAppsLastScannedAt = now
+        if !installedApps.isEmpty {
+            try? SideloadStore.saveInstalledAppsCache(installedApps, generatedAt: now)
+        }
+        updateAccountAppFlags()
+        installedAppsScanning = false
+        installedAppsStatus = ""
+        installedAppsProgress = 0
+        activeInstalledAppsScanID = nil
+    }
 
-        guard PairingStore.hasClassicPairing else {
-            installedApps = []
-            deviceMessage = "请在设置→设备配对导入经典配对文件"
-            return
+    /// 本地快速扫描：数据容器走 hotd0g，名称与安装状态走 LaunchServices 数据库
+    /// （原理与 WQ Files 一致），不再等待设备安装服务。
+    private nonisolated static func scanInstalledAppsFast(
+        report: @escaping @Sendable (String, Double) -> Void
+    ) -> (apps: [InstalledDeviceApp], error: String?) {
+        let sandbox = SandboxEscape.shared()
+        report("正在扫描应用容器…", 0.03)
+        let entries = sandbox.dataContainersWithProgress { done, total in
+            let ratio = total > 0 ? Double(done) / Double(total) : 1
+            report("正在扫描应用容器 \(done)/\(total)…", 0.03 + 0.32 * ratio)
         }
-        guard LocalLoopback.hasUsableInterface else {
-            installedApps = []
-            deviceMessage = "需连接 Wi-Fi 或个人热点"
-            return
+        var containerByPath: [String: String] = [:]
+        for entry in entries {
+            let path = normalizeContainerPath(entry["path"] ?? "")
+            let bundleID = entry["bundleID"] ?? ""
+            if !path.isEmpty, !bundleID.isEmpty { containerByPath[path] = bundleID }
         }
-        deviceMessage = "正在读取应用列表…"
-        do {
-            let pairingPath = try PairingStore.fileURL().path
-            let snapshot = try await SideloadDeviceEngine.fetchInstalledAppsSnapshot(pairingPath: pairingPath)
-            let enriched = await Task.detached(priority: .utility) {
-                Self.enrichInstalledAppsMetrics(snapshot.apps)
-            }.value
-            let leftovers = await Task.detached(priority: .utility) {
-                Self.scanLeftoverDataApps(allBundleIDs: snapshot.allBundleIdentifiers)
-            }.value
-            installedApps = applyInstalledAppMetadata(enriched + leftovers)
-            deviceMessage = installedApps.isEmpty ? "未读取到用户应用" : ""
-            updateAccountAppFlags()
-        } catch {
-            installedApps = []
-            deviceMessage = friendly(error)
+        report("正在读取应用名称…", 0.37)
+        if !wq_display_names_loaded() {
+            wq_display_names_reset_miss()
         }
+        wq_load_display_names()
+        let lsPaths = (wq_ls_container_paths(nil) ?? []).map(normalizeContainerPath)
+        let lsAvailable = !lsPaths.isEmpty
+        var installedEntries: [(bundleID: String, container: String, bundlePath: String?)] = []
+        var installedIDs = Set<String>()
+        if lsAvailable {
+            for path in lsPaths {
+                guard let bundleID = wq_bundle_id_for_container(path) ?? containerByPath[path],
+                      !bundleID.isEmpty else { continue }
+                guard let bundlePath = wq_bundle_path_for_id(bundleID) else { continue }
+                let lowerPath = bundlePath.lowercased()
+                if lowerPath.hasSuffix(".appex") || bundlePath.contains("/PlugIns/") { continue }
+                if bundlePath.hasPrefix("/Applications/") || bundlePath.hasPrefix("/System/") { continue }
+                if !bundlePath.hasPrefix("/private/var/containers/Bundle/Application/")
+                    && !bundlePath.hasPrefix("/var/containers/Bundle/Application/") {
+                    continue
+                }
+                if installedIDs.insert(bundleID.lowercased()).inserted {
+                    installedEntries.append((bundleID, path, bundlePath))
+                }
+            }
+        }
+        if !lsAvailable {
+            // 旧系统拿不到 LaunchServices 数据库时，退回数据容器列表，不再卡在设备安装服务。
+            for (path, bundleID) in containerByPath {
+                if installedIDs.insert(bundleID.lowercased()).inserted {
+                    installedEntries.append((bundleID, path, nil))
+                }
+            }
+        }
+        var leftoverEntries: [(bundleID: String, container: String)] = []
+        for (path, bundleID) in containerByPath {
+            if installedIDs.contains(bundleID.lowercased()) { continue }
+            if lsAvailable {
+                if let bundlePath = wq_bundle_path_for_id(bundleID) {
+                    let lowerPath = bundlePath.lowercased()
+                    if lowerPath.hasSuffix(".appex") || bundlePath.contains("/PlugIns/") { continue }
+                    if bundlePath.hasPrefix("/Applications/") || bundlePath.hasPrefix("/System/") { continue }
+                    if bundlePath.hasPrefix("/private/var/containers/Bundle/Application/")
+                        || bundlePath.hasPrefix("/var/containers/Bundle/Application/") {
+                        if installedIDs.insert(bundleID.lowercased()).inserted {
+                            installedEntries.append((bundleID, path, bundlePath))
+                        }
+                        continue
+                    }
+                }
+                if bundleID.lowercased().hasPrefix("com.apple.") { continue }
+            }
+            leftoverEntries.append((bundleID, path))
+        }
+        report("正在整理应用列表…", 0.44)
+        var apps: [InstalledDeviceApp] = []
+        let total = max(installedEntries.count + leftoverEntries.count, 1)
+        for (index, entry) in installedEntries.enumerated() {
+            apps.append(makeInstalledApp(bundleID: entry.bundleID,
+                                         container: entry.container,
+                                         bundlePath: entry.bundlePath,
+                                         forceLeftover: false))
+            if index % 8 == 0 || index == installedEntries.count - 1 {
+                report("正在整理应用列表 \(index + 1)/\(total)…", 0.44 + 0.12 * Double(index + 1) / Double(total))
+            }
+        }
+        for (offset, entry) in leftoverEntries.enumerated() {
+            let index = installedEntries.count + offset
+            apps.append(makeInstalledApp(bundleID: entry.bundleID,
+                                         container: entry.container,
+                                         bundlePath: nil,
+                                         forceLeftover: true))
+            if index % 8 == 0 || index == installedEntries.count + leftoverEntries.count - 1 {
+                report("正在整理应用列表 \(index + 1)/\(total)…", 0.44 + 0.12 * Double(index + 1) / Double(total))
+            }
+        }
+        apps.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let error: String? = (entries.isEmpty && !lsAvailable)
+            ? "未检测到可读取的应用容器，请确认 hotd0g 载体与权限后重试"
+            : nil
+        return (apps, error)
+    }
+
+    private nonisolated static func normalizeContainerPath(_ raw: String) -> String {
+        var path = raw
+        if path.hasSuffix("/") { path.removeLast() }
+        if path.hasPrefix("/var/") { path = "/private" + path }
+        return path
+    }
+
+    private nonisolated static func makeInstalledApp(bundleID: String,
+                                                     container: String,
+                                                     bundlePath: String?,
+                                                     forceLeftover: Bool) -> InstalledDeviceApp {
+        let sandbox = SandboxEscape.shared()
+        if !container.isEmpty { _ = sandbox.grantAccess(container) }
+        let folderURL = URL(fileURLWithPath: container, isDirectory: true)
+        var name = bundleID
+        var shortVersion = ""
+        var buildVersion = ""
+        var hasITunesMetadata = false
+        let metadataURL = folderURL.appendingPathComponent("iTunesMetadata.plist")
+        if let data = try? Data(contentsOf: metadataURL),
+           let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] {
+            hasITunesMetadata = true
+            if let itemName = plist["itemName"] as? String, !itemName.isEmpty {
+                name = itemName
+            } else if let displayName = plist["CFBundleDisplayName"] as? String, !displayName.isEmpty {
+                name = displayName
+            }
+            if let version = (plist["bundleShortVersionString"] as? String)
+                ?? (plist["CFBundleShortVersionString"] as? String), !version.isEmpty {
+                shortVersion = version
+            }
+            if let build = (plist["bundleVersion"] as? String) ?? (plist["CFBundleVersion"] as? String), !build.isEmpty {
+                buildVersion = build
+            }
+        }
+        if let bundlePath, !bundlePath.isEmpty {
+            // 不逐个为应用包申请 hotd0g 授权：已安装应用的包目录通常拒绝读取，
+            // LaunchServices 已提供名称；这里只做无授权的快速尝试。
+            let infoURL = URL(fileURLWithPath: bundlePath).appendingPathComponent("Info.plist")
+            if let data = try? Data(contentsOf: infoURL),
+               let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] {
+                if let displayName = (plist["CFBundleDisplayName"] as? String) ?? (plist["CFBundleName"] as? String), !displayName.isEmpty {
+                    if name == bundleID { name = displayName }
+                }
+                if shortVersion.isEmpty, let version = plist["CFBundleShortVersionString"] as? String {
+                    shortVersion = version
+                }
+                if buildVersion.isEmpty, let build = plist["CFBundleVersion"] as? String {
+                    buildVersion = build
+                }
+            }
+        }
+        if let display = wq_display_name(bundleID)?.trimmingCharacters(in: .whitespacesAndNewlines), !display.isEmpty {
+            name = display
+        }
+        if name.isEmpty { name = bundleID }
+        let attrs = try? FileManager.default.attributesOfItem(atPath: container)
+        var channel: InstalledAppChannel = .appStore
+        if forceLeftover {
+            channel = .leftover
+        } else if hasITunesMetadata {
+            channel = .appStore
+        } else if let bundlePath, bundlePath.contains("/Bundle/Application/") {
+            channel = .sideload
+        }
+        return InstalledDeviceApp(
+            bundleIdentifier: bundleID,
+            name: name,
+            version: buildVersion.isEmpty ? shortVersion : buildVersion,
+            shortVersion: shortVersion,
+            path: bundlePath ?? "",
+            container: container,
+            applicationType: forceLeftover ? "Leftover" : "User",
+            channel: channel,
+            signerIdentity: nil,
+            installDate: attrs?[.creationDate] as? Date,
+            lastUsedDate: attrs?[.modificationDate] as? Date,
+            usageBytes: nil,
+            ownerAppleID: nil,
+            isLeftoverData: forceLeftover
+        )
+    }
+
+    private nonisolated static func measureInstalledAppSizes(
+        apps: [InstalledDeviceApp],
+        report: @escaping @Sendable (String, Double) -> Void
+    ) -> [String: Int64] {
+        var sizes: [String: Int64] = [:]
+        let total = max(apps.count, 1)
+        for (index, app) in apps.enumerated() {
+            if !app.container.isEmpty {
+                _ = SandboxEscape.shared().grantAccess(app.container)
+                var complete: ObjCBool = true
+                let bytes = gt_measure_directory(app.container, &complete)
+                sizes[app.bundleIdentifier] = Int64(bytes)
+            }
+            report("正在统计应用大小 \(index + 1)/\(apps.count)…",
+                   0.56 + 0.42 * Double(index + 1) / Double(total))
+        }
+        return sizes
     }
 
     /// 查找已卸载应用仍保留的数据容器。系统应用（含隐藏应用）的数据容器会被排除。
@@ -1350,6 +1591,231 @@ final class SideloadManager: ObservableObject {
         }
     }
 
+    // MARK: - 缓存清理（原理同 WQ Files）
+
+    func refreshAppCaches() async {
+        #if DEBUG
+        if isDemoMode {
+            appCacheItems = [
+                AppCacheItem(bundleIdentifier: "com.example.demoapp", name: "示例应用", container: "",
+                             cacheBytes: 118_000_000, tempBytes: 12_000_000),
+                AppCacheItem(bundleIdentifier: "com.example.sidestore", name: "示例侧载应用", container: "",
+                             cacheBytes: 64_000_000, tempBytes: 4_000_000)
+            ]
+            return
+        }
+        #endif
+        guard !appCacheScanning, !appCacheCleaning else { return }
+        if installedApps.isEmpty { await refreshInstalledApps() }
+        guard !installedApps.isEmpty else {
+            appCacheItems = []
+            return
+        }
+        appCacheScanning = true
+        appCacheProgress = 0.02
+        appCacheStatus = "正在扫描缓存…"
+        appCacheItems = []
+        let scanID = UUID()
+        activeAppCacheScanID = scanID
+        let ownID = Bundle.main.bundleIdentifier?.lowercased()
+        let targets = installedApps.filter {
+            !$0.isLeftoverData && !$0.container.isEmpty
+                && $0.bundleIdentifier.lowercased() != ownID
+        }
+        let report: @Sendable (String, Double) -> Void = { [weak self] status, progress in
+            Task { @MainActor in
+                guard let self, self.appCacheScanning, self.activeAppCacheScanID == scanID else { return }
+                self.appCacheStatus = status
+                self.appCacheProgress = max(self.appCacheProgress, min(1, progress))
+            }
+        }
+        let items = await Task.detached(priority: .utility) {
+            Self.scanAppCaches(targets: targets, report: report)
+        }.value
+        guard activeAppCacheScanID == scanID else { return }
+        appCacheItems = items
+        appCacheScanning = false
+        appCacheProgress = 0
+        appCacheStatus = ""
+        activeAppCacheScanID = nil
+    }
+
+    private nonisolated static func scanAppCaches(
+        targets: [InstalledDeviceApp],
+        report: @escaping @Sendable (String, Double) -> Void
+    ) -> [AppCacheItem] {
+        let sandbox = SandboxEscape.shared()
+        var items: [AppCacheItem] = []
+        let total = max(targets.count, 1)
+        for (index, app) in targets.enumerated() {
+            _ = sandbox.grantAccess(app.container)
+            let caches = (app.container as NSString).appendingPathComponent("Library/Caches")
+            let temp = (app.container as NSString).appendingPathComponent("tmp")
+            var cacheComplete: ObjCBool = true
+            var tempComplete: ObjCBool = true
+            let cacheBytes = gt_measure_directory(caches, &cacheComplete)
+            let tempBytes = gt_measure_directory(temp, &tempComplete)
+            if cacheBytes + tempBytes > 0 {
+                items.append(AppCacheItem(bundleIdentifier: app.bundleIdentifier,
+                                          name: app.name,
+                                          container: app.container,
+                                          cacheBytes: Int64(cacheBytes),
+                                          tempBytes: Int64(tempBytes),
+                                          limited: !cacheComplete.boolValue || !tempComplete.boolValue))
+            }
+            report("正在统计缓存 \(index + 1)/\(targets.count)…",
+                   0.03 + 0.95 * Double(index + 1) / Double(total))
+        }
+        return items.sorted { $0.totalBytes > $1.totalBytes }
+    }
+
+    func cleanCaches(_ items: [AppCacheItem]) async -> (freed: Int64, failed: [String]) {
+        guard !appCacheCleaning, !appCacheScanning, !items.isEmpty else { return (0, []) }
+        #if DEBUG
+        if isDemoMode {
+            let freed = items.reduce(Int64(0)) { $0 + $1.totalBytes }
+            let ids = Set(items.map(\.id))
+            appCacheItems.removeAll { ids.contains($0.id) }
+            return (freed, [])
+        }
+        #endif
+        appCacheCleaning = true
+        appCacheProgress = 0.02
+        appCacheStatus = "正在清理缓存…"
+        let report: @Sendable (String, Double) -> Void = { [weak self] status, progress in
+            Task { @MainActor in
+                guard let self, self.appCacheCleaning else { return }
+                self.appCacheStatus = status
+                self.appCacheProgress = max(self.appCacheProgress, min(1, progress))
+            }
+        }
+        let result = await Task.detached(priority: .userInitiated) {
+            Self.purgeAppCaches(items, report: report)
+        }.value
+        let ids = Set(items.map(\.id))
+        appCacheItems.removeAll { ids.contains($0.id) }
+        appCacheItems.append(contentsOf: result.remaining)
+        appCacheItems.sort { $0.totalBytes > $1.totalBytes }
+        appCacheCleaning = false
+        appCacheProgress = 0
+        appCacheStatus = ""
+        if result.freed > 0 {
+            statusMessage = "已清理缓存 \(ByteCountFormatter.string(fromByteCount: result.freed, countStyle: .file))"
+        }
+        return (result.freed, result.failed)
+    }
+
+    private nonisolated static func purgeAppCaches(
+        _ items: [AppCacheItem],
+        report: @escaping @Sendable (String, Double) -> Void
+    ) -> (freed: Int64, failed: [String], remaining: [AppCacheItem]) {
+        let sandbox = SandboxEscape.shared()
+        var freed: UInt64 = 0
+        var failed: [String] = []
+        var remaining: [AppCacheItem] = []
+        let total = max(items.count, 1)
+        for (index, item) in items.enumerated() {
+            _ = sandbox.grantAccess(item.container)
+            let caches = (item.container as NSString).appendingPathComponent("Library/Caches")
+            let temp = (item.container as NSString).appendingPathComponent("tmp")
+            var cacheComplete: ObjCBool = true
+            var tempComplete: ObjCBool = true
+            freed += gt_purge_directory(caches, &cacheComplete)
+            freed += gt_purge_directory(temp, &tempComplete)
+            var remCacheComplete: ObjCBool = true
+            var remTempComplete: ObjCBool = true
+            let cacheBytes = gt_measure_directory(caches, &remCacheComplete)
+            let tempBytes = gt_measure_directory(temp, &remTempComplete)
+            if !cacheComplete.boolValue || !tempComplete.boolValue || cacheBytes + tempBytes > 0 {
+                failed.append(item.name)
+            }
+            if cacheBytes + tempBytes > 0 {
+                remaining.append(AppCacheItem(bundleIdentifier: item.bundleIdentifier,
+                                              name: item.name,
+                                              container: item.container,
+                                              cacheBytes: Int64(cacheBytes),
+                                              tempBytes: Int64(tempBytes),
+                                              limited: !remCacheComplete.boolValue || !remTempComplete.boolValue))
+            }
+            report("正在清理 \(index + 1)/\(items.count)：\(item.name)",
+                   0.03 + 0.95 * Double(index + 1) / Double(total))
+        }
+        return (Int64(freed), failed, remaining)
+    }
+
+    /// 批量卸载：残留数据直接删容器；已安装应用通过一次设备隧道顺序卸载。
+    func uninstall(apps: [InstalledDeviceApp]) async -> (removed: Int, failed: [String]) {
+        guard !isBusy, !apps.isEmpty else { return (0, apps.map(\.name)) }
+        isBusy = true
+        busyText = "正在卸载所选应用…"
+        errorMessage = nil
+        defer {
+            isBusy = false
+            busyText = nil
+        }
+        #if DEBUG
+        if isDemoMode {
+            let ids = Set(apps.map(\.bundleIdentifier))
+            installedApps.removeAll { ids.contains($0.bundleIdentifier) }
+            return (apps.count, [])
+        }
+        #endif
+        let leftovers = apps.filter { $0.isLeftoverData }
+        let installed = apps.filter { !$0.isLeftoverData }
+        var removed = 0
+        var failed: [String] = []
+        if !leftovers.isEmpty {
+            let targets = leftovers.map { ($0.bundleIdentifier, $0.container) }
+            let results = await Task.detached(priority: .userInitiated) { () -> [String: Bool] in
+                let sandbox = SandboxEscape.shared()
+                var map: [String: Bool] = [:]
+                for (bundleID, path) in targets {
+                    guard !path.isEmpty else { map[bundleID] = false; continue }
+                    _ = sandbox.grantAccess(path)
+                    do {
+                        try FileManager.default.removeItem(atPath: path)
+                        map[bundleID] = true
+                    } catch {
+                        map[bundleID] = false
+                    }
+                }
+                return map
+            }.value
+            for app in leftovers {
+                if results[app.bundleIdentifier] == true {
+                    removed += 1
+                    installedApps.removeAll { $0.bundleIdentifier == app.bundleIdentifier && $0.isLeftoverData }
+                } else {
+                    failed.append(app.name)
+                }
+            }
+        }
+        if !installed.isEmpty {
+            guard PairingStore.hasClassicPairing else {
+                errorMessage = "卸载已安装应用需要经典配对文件，请先在设置→设备配对导入。"
+                failed.append(contentsOf: installed.map(\.name))
+                return (removed, failed)
+            }
+            do {
+                let pairingPath = try PairingStore.fileURL().path
+                let ids = installed.map(\.bundleIdentifier)
+                try await SideloadDeviceEngine.uninstall(bundleIDs: ids, pairingPath: pairingPath) { [weak self] text in
+                    Task { @MainActor in self?.busyText = text }
+                }
+                removed += ids.count
+                let idSet = Set(ids)
+                installedApps.removeAll { idSet.contains($0.bundleIdentifier) }
+                updateAccountAppFlags()
+                try? SideloadStore.saveInstalledAppsCache(installedApps)
+                statusMessage = "已卸载 \(removed) 个应用"
+            } catch {
+                errorMessage = friendly(error)
+                failed.append(contentsOf: installed.map(\.name))
+            }
+        }
+        return (removed, failed)
+    }
+
     /// 删除已卸载应用残留的数据容器。
     func deleteLeftoverData(for app: InstalledDeviceApp) async -> Bool {
         guard app.isLeftoverData, !app.container.isEmpty else { return false }
@@ -1384,12 +1850,12 @@ final class SideloadManager: ObservableObject {
             accountApps = []
             return
         }
+        isLoadingAccountApps = true
+        defer { isLoadingAccountApps = false }
         guard let auth = await freshAuthSession(for: account) else {
             accountApps = []
             return
         }
-        isLoadingAccountApps = true
-        defer { isLoadingAccountApps = false }
         let portal = DeveloperPortal()
         var team = Team(identifier: account.teamIdentifier,
                         name: account.teamName,
@@ -1468,6 +1934,8 @@ final class SideloadManager: ObservableObject {
             let pairingPath = try PairingStore.fileURL().path
             try await SideloadDeviceEngine.uninstall(bundleID: bundleID, pairingPath: pairingPath)
             installedApps.removeAll { $0.bundleIdentifier == bundleID }
+            updateAccountAppFlags()
+            try? SideloadStore.saveInstalledAppsCache(installedApps)
             statusMessage = "已卸载 \(bundleID)"
             return true
         } catch {

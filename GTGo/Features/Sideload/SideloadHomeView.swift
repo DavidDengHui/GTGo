@@ -8,16 +8,16 @@ struct SideloadHomeView: View {
     @State private var showImporter = false
     @State private var showLinkImport = false
     @State private var showInstalledApps = false
+    @State private var showAccountApps = false
     @State private var showSources = false
     @State private var selectedItemID: UUID?
 
     var body: some View {
         List {
             accountSection
-            accountAppsSection
             librarySection
+            appToolsSection
             sourcesSection
-            installedSection
             if let status = manager.statusMessage, !status.isEmpty {
                 Section {
                     Text(status)
@@ -44,13 +44,19 @@ struct SideloadHomeView: View {
             if env["GT_SHOW_INSTALLED_APPS"] != nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { showInstalledApps = true }
             }
+            if env["GT_SHOW_ACCOUNT_APPS"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { showAccountApps = true }
+            }
             if env["GT_SHOW_SOURCES"] != nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { showSources = true }
             }
             if let sourceURL = env["GT_SOURCE_ADD_URL"], !sourceURL.isEmpty {
                 Task {
                     _ = try? await manager.addSource(url: sourceURL)
-                    if env["GT_SHOW_SOURCES"] != nil {
+                    if env["GT_SHOW_ACCOUNT_APPS"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { showAccountApps = true }
+            }
+            if env["GT_SHOW_SOURCES"] != nil {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { showSources = true }
                     }
                 }
@@ -76,7 +82,6 @@ struct SideloadHomeView: View {
                 }
             }
             #endif
-            Task { await manager.refreshInstalledApps() }
         }
         .fileImporter(isPresented: $showImporter,
                       allowedContentTypes: [.data]) { result in
@@ -92,6 +97,9 @@ struct SideloadHomeView: View {
         }
         .sheet(isPresented: $showLinkImport) {
             IPAURLImportSheet(manager: manager)
+        }
+        .sheet(isPresented: $showAccountApps) {
+            AccountAppsSheet(manager: manager)
         }
         .sheet(isPresented: $showInstalledApps) {
             InstalledAppsSheet(manager: manager)
@@ -182,46 +190,22 @@ struct SideloadHomeView: View {
         }
     }
 
-    private var accountAppsSection: some View {
-        Section {
-            if manager.isLoadingAccountApps {
-                HStack(spacing: 8) {
-                    ProgressView()
-                    Text("正在查询账户应用…")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            } else if manager.accountApps.isEmpty {
-                Text(manager.activeAccount == nil ? "登录后查询账户应用" : "暂无账户应用数据")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(manager.accountApps) { app in
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(app.name)
-                            Text("\(app.bundleIdentifier) · 描述文件 \(app.profileCount)")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 8)
-                        Text(app.isInstalled ? "已安装" : (app.isInLibrary ? "书库" : "未安装"))
-                            .font(.caption)
-                            .foregroundStyle(app.isInstalled ? BlinkTheme.success : .secondary)
-                    }
-                }
-            }
-            Button {
-                Task { await manager.refreshAccountApps() }
-            } label: {
-                Label("刷新账户应用", systemImage: "arrow.clockwise")
-            }
-            .disabled(manager.activeAccount == nil || manager.isLoadingAccountApps)
-        } header: {
-            Text("账户应用（\(manager.accountApps.count)）")
-        } footer: {
-            Text("来自 Apple Developer 账户的 App ID（主应用与扩展各占一个），包含未安装到本机的应用。免费账号最多 10 个 App ID，约一周后过期；相同包名会复用已有 App ID，不重复占用。")
+    private var accountAppsSubtitle: String {
+        if manager.activeAccount == nil { return "登录 Apple ID 后查看账户下签发的全部应用 ID" }
+        if manager.isLoadingAccountApps { return "正在查询账户应用…" }
+        if manager.accountApps.isEmpty { return "查看账户下签发的全部 App ID 与描述文件" }
+        return "已加载 \(manager.accountApps.count) 个 App ID，查看详情与描述文件"
+    }
+
+    private var installedAppsSubtitle: String {
+        if manager.installedAppsScanning { return "正在扫描应用列表…" }
+        if manager.installedApps.isEmpty { return "查看已安装应用、残留数据，支持多选卸载与清理缓存" }
+        let leftovers = manager.installedApps.filter { $0.isLeftoverData }.count
+        let installed = manager.installedApps.count - leftovers
+        if leftovers > 0 {
+            return "已安装 \(installed) 个，残留数据 \(leftovers) 个，支持多选卸载与清理缓存"
         }
+        return "已安装 \(installed) 个，支持多选卸载与清理缓存"
     }
 
     private var librarySection: some View {
@@ -351,40 +335,19 @@ struct SideloadHomeView: View {
         }
     }
 
-    private var installedSummaryText: String {
-        if manager.installedApps.isEmpty { return "打开应用抽屉并刷新列表" }
-        let leftovers = manager.installedApps.filter { $0.isLeftoverData }.count
-        let installedCount = manager.installedApps.count - leftovers
-        if leftovers > 0 {
-            return "已安装 \(installedCount) 个，残留数据 \(leftovers) 个，可搜索、筛选、续签或卸载"
-        }
-        return "已安装 \(installedCount) 个，可搜索、筛选、续签或卸载"
-    }
-
-    private var installedSection: some View {
+    private var appToolsSection: some View {
         Section {
-            if !PairingStore.hasClassicPairing {
-                Button {
-                    AppRouter.shared.goToDevicePairing()
-                } label: {
-                    Label("打开设备配对", systemImage: "link.badge.plus")
-                }
-            }
-            if !manager.deviceMessage.isEmpty {
-                Text(manager.deviceMessage)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
             Button {
-                showInstalledApps = true
+                showAccountApps = true
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "square.grid.2x2.fill")
+                    Image(systemName: "person.text.rectangle.fill")
                         .foregroundStyle(Theme.accent)
+                        .frame(width: 24)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("查看本机应用")
+                        Text("查看账户应用")
                             .foregroundStyle(.primary)
-                        Text(installedSummaryText)
+                        Text(accountAppsSubtitle)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -396,10 +359,41 @@ struct SideloadHomeView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+
+            Button {
+                showInstalledApps = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "square.grid.2x2.fill")
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 24)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("查看本机应用")
+                            .foregroundStyle(.primary)
+                        Text(installedAppsSubtitle)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if !PairingStore.hasClassicPairing {
+                Button {
+                    AppRouter.shared.goToDevicePairing()
+                } label: {
+                    Label("打开设备配对", systemImage: "link.badge.plus")
+                }
+            }
         } header: {
-            Text("本机应用")
+            Text("应用管理")
         } footer: {
-            Text("与位置共用经典配对，通过 Wi-Fi/热点本机直连操作，不占用 VPN。")
+            Text("账户应用展示当前 Apple Developer 账户签发的全部 App ID；本机应用列表由本机快速扫描生成，支持多选卸载与缓存清理；卸载已安装应用需要经典配对文件。")
         }
     }
 
@@ -1394,9 +1388,125 @@ struct SideloadSourceAppDetailView: View {
     }
 }
 
+struct AccountAppsSheet: View {
+    @ObservedObject var manager: SideloadManager
+    @Environment(\.dismiss) private var dismiss
+
+    private static let expiryFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    var body: some View {
+        CompatNavigationStack {
+            List {
+                Section {
+                    if manager.activeAccount == nil {
+                        Text("请先登录 Apple ID")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else if manager.isLoadingAccountApps {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("正在查询账户应用…")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    } else if manager.accountApps.isEmpty {
+                        Text("暂无账户应用数据")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Button {
+                            Task { await manager.refreshAccountApps() }
+                        } label: {
+                            Label("查询账户应用", systemImage: "arrow.clockwise")
+                        }
+                    } else {
+                        ForEach(manager.accountApps) { app in
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(app.name)
+                                    Text(app.bundleIdentifier)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                    Text(profileSummary(for: app))
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
+                                }
+                                Spacer(minLength: 8)
+                                Text(app.isInstalled ? "已安装" : (app.isInLibrary ? "书库" : "未安装"))
+                                    .font(.caption)
+                                    .foregroundStyle(app.isInstalled ? BlinkTheme.success : .secondary)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("账户应用（\(manager.accountApps.count)）")
+                } footer: {
+                    Text("来自 Apple Developer 账户的 App ID（主应用与扩展各占一个），包含未安装到本机的应用。免费账号最多 10 个 App ID，约一周后过期；相同包名会复用已有 App ID，不重复占用。")
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("账户应用")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("完成") { dismiss() }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("刷新") {
+                        Task { await manager.refreshAccountApps() }
+                    }
+                    .disabled(manager.activeAccount == nil || manager.isLoadingAccountApps)
+                }
+            }
+            .task {
+                if manager.activeAccount != nil && manager.accountApps.isEmpty && !manager.isLoadingAccountApps {
+                    await manager.refreshAccountApps()
+                }
+            }
+            .alert("操作未完成", isPresented: Binding(
+                get: { manager.errorMessage != nil },
+                set: { if !$0 { manager.errorMessage = nil } }
+            )) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(manager.errorMessage ?? "")
+            }
+        }
+        .compatSheetDetentsLarge()
+        .compatSheetDragIndicator()
+    }
+
+    private func profileSummary(for app: SideloadAccountApp) -> String {
+        guard app.profileCount > 0 else { return "暂无有效描述文件" }
+        if let expiry = app.latestExpiration {
+            return "描述文件 \(app.profileCount) 个 · 到期 \(Self.expiryFormatter.string(from: expiry))"
+        }
+        return "描述文件 \(app.profileCount) 个"
+    }
+}
+
 struct InstalledAppsSheet: View {
     @ObservedObject var manager: SideloadManager
     @Environment(\.dismiss) private var dismiss
+
+    private enum ViewMode: String, CaseIterable, Identifiable {
+        case apps = "应用"
+        case cache = "缓存清理"
+        var id: String { rawValue }
+    }
+
+    @State private var mode: ViewMode = {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["GT_SHOW_CACHE_CLEANER"] != nil {
+            return .cache
+        }
+        #endif
+        return .apps
+    }()
     @State private var query = ""
     @State private var channelFilter: ChannelFilter = {
         #if DEBUG
@@ -1411,6 +1521,17 @@ struct InstalledAppsSheet: View {
     @State private var sortDescending = true
     @State private var browsingApp: InstalledDeviceApp?
     @State private var pendingLeftoverDeletion: InstalledDeviceApp?
+
+    @State private var isSelecting = false
+    @State private var selectedAppIDs = Set<String>()
+    @State private var pendingBatchUninstall = false
+
+    @State private var cacheSelection = Set<String>()
+    @State private var pendingCacheClean = false
+
+    @State private var operationTitle = ""
+    @State private var operationMessage = ""
+    @State private var showOperationAlert = false
 
     enum ChannelFilter: String, CaseIterable, Identifiable {
         case all = "全部"
@@ -1452,13 +1573,16 @@ struct InstalledAppsSheet: View {
         return set.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
     private var isFiltering: Bool {
-        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || channelFilter != .all || ownerFilter != "all"
+        !trimmedQuery.isEmpty || channelFilter != .all || ownerFilter != "all"
     }
 
     private var filteredApps: [InstalledDeviceApp] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let trimmed = trimmedQuery
         let filtered = manager.installedApps.filter { app in
             if let channel = channelFilter.channel, app.channel != channel { return false }
             if ownerFilter != "all" {
@@ -1474,6 +1598,32 @@ struct InstalledAppsSheet: View {
                 || app.bundleIdentifier.lowercased().contains(trimmed)
         }
         return filtered.sorted(by: sortComparator)
+    }
+
+    private var filteredCacheItems: [AppCacheItem] {
+        let trimmed = trimmedQuery
+        let filtered = manager.appCacheItems.filter { item in
+            guard !trimmed.isEmpty else { return true }
+            return item.name.lowercased().contains(trimmed)
+                || item.bundleIdentifier.lowercased().contains(trimmed)
+        }
+        return filtered.sorted { $0.totalBytes > $1.totalBytes }
+    }
+
+    private var selectedApps: [InstalledDeviceApp] {
+        manager.installedApps.filter { selectedAppIDs.contains($0.id) }
+    }
+
+    private var selectedCacheItems: [AppCacheItem] {
+        manager.appCacheItems.filter { cacheSelection.contains($0.id) }
+    }
+
+    private var totalCacheBytes: Int64 {
+        manager.appCacheItems.reduce(Int64(0)) { $0 + $1.totalBytes }
+    }
+
+    private var selectedCacheBytes: Int64 {
+        selectedCacheItems.reduce(Int64(0)) { $0 + $1.totalBytes }
     }
 
     private func sortComparator(_ lhs: InstalledDeviceApp, _ rhs: InstalledDeviceApp) -> Bool {
@@ -1507,9 +1657,7 @@ struct InstalledAppsSheet: View {
         return ownerFilter
     }
 
-    private var sortDirectionLabel: String {
-        sortDescending ? "降序" : "升序"
-    }
+    private var sortDirectionLabel: String { sortDescending ? "降序" : "升序" }
 
     private func sizeText(_ bytes: Int64?) -> String {
         guard let bytes else { return "未知" }
@@ -1532,10 +1680,32 @@ struct InstalledAppsSheet: View {
         CompatNavigationStack {
             List {
                 Section {
+                    Picker("界面", selection: $mode) {
+                        ForEach(ViewMode.allCases) { item in
+                            Text(item.rawValue).tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                if mode == .apps && manager.installedAppsScanning {
+                    Section {
+                        scanProgressView(status: manager.installedAppsStatus,
+                                         progress: manager.installedAppsProgress)
+                    }
+                }
+                if mode == .cache && (manager.appCacheScanning || manager.appCacheCleaning) {
+                    Section {
+                        scanProgressView(status: manager.appCacheStatus,
+                                         progress: manager.appCacheProgress)
+                    }
+                }
+
+                Section {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass")
                             .foregroundStyle(.secondary)
-                        TextField("搜索应用名称或 Bundle ID", text: $query)
+                        TextField(mode == .apps ? "搜索应用名称或 Bundle ID" : "搜索 App", text: $query)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                         if !query.isEmpty {
@@ -1549,172 +1719,172 @@ struct InstalledAppsSheet: View {
                             .accessibilityLabel("清除搜索")
                         }
                     }
-                    Picker("渠道", selection: $channelFilter) {
-                        ForEach(ChannelFilter.allCases) { item in
-                            Text(item.rawValue).tag(item)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    HStack {
-                        Text("归属")
-                        Spacer()
-                        Menu {
-                            Button("全部") { ownerFilter = "all" }
-                            ForEach(ownerOptions, id: \.self) { owner in
-                                Button(owner) { ownerFilter = owner }
-                            }
-                            Button("未知") { ownerFilter = "unknown" }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text(ownerLabel)
-                                    .lineLimit(1)
-                                Image(systemName: "chevron.up.chevron.down")
-                                    .font(.caption2)
+                    if mode == .apps {
+                        Picker("渠道", selection: $channelFilter) {
+                            ForEach(ChannelFilter.allCases) { item in
+                                Text(item.rawValue).tag(item)
                             }
                         }
-                    }
-                    HStack {
-                        Text("排序")
-                        Spacer()
-                        Menu {
-                            ForEach(SortKey.allCases) { key in
-                                Button {
-                                    sortKey = key
-                                } label: {
-                                    if key == sortKey {
-                                        Label(key.title, systemImage: "checkmark")
-                                    } else {
-                                        Text(key.title)
-                                    }
+                        .pickerStyle(.segmented)
+                        HStack {
+                            Text("归属")
+                            Spacer()
+                            Menu {
+                                Button("全部") { ownerFilter = "all" }
+                                ForEach(ownerOptions, id: \.self) { owner in
+                                    Button(owner) { ownerFilter = owner }
+                                }
+                                Button("未知") { ownerFilter = "unknown" }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(ownerLabel).lineLimit(1)
+                                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
                                 }
                             }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text(sortKey.title)
-                                Image(systemName: "chevron.up.chevron.down")
-                                    .font(.caption2)
+                        }
+                        HStack {
+                            Text("排序")
+                            Spacer()
+                            Menu {
+                                ForEach(SortKey.allCases) { key in
+                                    Button {
+                                        sortKey = key
+                                    } label: {
+                                        if key == sortKey {
+                                            Label(key.title, systemImage: "checkmark")
+                                        } else {
+                                            Text(key.title)
+                                        }
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(sortKey.title)
+                                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                                }
                             }
+                            Button {
+                                sortDescending.toggle()
+                            } label: {
+                                Label(sortDirectionLabel, systemImage: sortDescending ? "arrow.down" : "arrow.up")
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Theme.accent)
+                            .accessibilityLabel("切换为\(sortDescending ? "升序" : "降序")")
                         }
-                        Button {
-                            sortDescending.toggle()
-                        } label: {
-                            Label(sortDirectionLabel, systemImage: sortDescending ? "arrow.down" : "arrow.up")
+                    } else {
+                        HStack {
+                            Button("全选") {
+                                cacheSelection = Set(manager.appCacheItems.map(\.id))
+                            }
+                            .disabled(manager.appCacheItems.isEmpty || manager.appCacheScanning || manager.appCacheCleaning)
+                            Button("全不选") {
+                                cacheSelection.removeAll()
+                            }
+                            .disabled(cacheSelection.isEmpty || manager.appCacheScanning || manager.appCacheCleaning)
+                            Spacer()
+                            Button(role: .destructive) {
+                                pendingCacheClean = true
+                            } label: {
+                                Label("清理缓存（\(cacheSelection.count)）", systemImage: "trash")
+                            }
+                            .disabled(cacheSelection.isEmpty || manager.appCacheScanning || manager.appCacheCleaning)
                         }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Theme.accent)
-                        .accessibilityLabel("切换为\(sortDescending ? "升序" : "降序")")
                     }
                 }
 
-                Section {
-                    if !PairingStore.hasClassicPairing {
-                        Button {
-                            dismiss()
-                            AppRouter.shared.goToDevicePairing()
-                        } label: {
-                            Label("打开设备配对", systemImage: "link.badge.plus")
-                        }
-                    }
-                    if !manager.deviceMessage.isEmpty {
-                        Text(manager.deviceMessage)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    if filteredApps.isEmpty {
-                        Text(isFiltering ? "没有匹配的应用" : "暂无可显示的应用")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(filteredApps) { app in
-                            HStack(spacing: 12) {
-                                Button {
-                                    browsingApp = app
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        Text(String(app.name.prefix(1)).uppercased())
-                                            .font(.system(size: 15, weight: .bold))
-                                            .foregroundStyle(.white)
-                                            .frame(width: 32, height: 32)
-                                            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(app.name)
-                                                .foregroundStyle(.primary)
-                                            Text("\(app.bundleIdentifier) · \(app.shortVersion.isEmpty ? (app.version.isEmpty ? "—" : app.version) : app.shortVersion)")
-                                                .font(.caption2)
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(1)
-                                            Text("\(app.channel.rawValue) · 归属：\(manager.ownerAppleID(for: app) ?? "未知")")
-                                                .font(.caption2)
-                                                .foregroundStyle(app.isLeftoverData ? Theme.amber : .secondary)
-                                                .lineLimit(1)
-                                            Text("占用 \(sizeText(app.usageBytes)) · 安装 \(dateText(app.installDate))")
-                                                .font(.caption2)
-                                                .foregroundStyle(.tertiary)
-                                                .lineLimit(1)
-                                            Text("最近使用 \(dateText(app.lastUsedDate))")
-                                                .font(.caption2)
-                                                .foregroundStyle(.tertiary)
-                                                .lineLimit(1)
-                                        }
-                                        Spacer(minLength: 8)
-                                    }
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                Menu {
-                                    Button {
-                                        browsingApp = app
-                                    } label: {
-                                        Label("查看数据文件夹", systemImage: "folder")
-                                    }
-                                    if app.isLeftoverData {
-                                        Button(role: .destructive) {
-                                            pendingLeftoverDeletion = app
-                                        } label: {
-                                            Label("删除残留数据", systemImage: "trash")
-                                        }
-                                    } else {
-                                        if let item = manager.library.first(where: {
-                                            $0.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
-                                        }) {
-                                            Button {
-                                                Task { _ = await manager.renewItem(id: item.id) }
-                                            } label: {
-                                                Label("续签", systemImage: "arrow.triangle.2.circlepath")
-                                            }
-                                        }
-                                        Button(role: .destructive) {
-                                            Task { _ = await manager.uninstall(bundleID: app.bundleIdentifier) }
-                                        } label: {
-                                            Label("卸载", systemImage: "trash")
-                                        }
-                                    }
-                                } label: {
-                                    Image(systemName: "ellipsis.circle")
-                                        .font(.body)
-                                        .frame(width: 36, height: 36)
-                                }
-                                .accessibilityLabel("应用操作")
-                            }
-                        }
-                    }
-                } header: {
-                    Text("应用（\(filteredApps.count)）")
-                } footer: {
-                    Text("点击应用查看其数据文件夹；右侧菜单可续签或卸载。卸载由系统执行，会移除应用及其数据容器（Keychain/共享组数据可能保留）。已卸载但保留数据的应用会标为「残留数据」，可在筛选中查看或删除。")
+                if mode == .apps {
+                    appsContent
+                } else {
+                    cacheContent
                 }
             }
             .listStyle(.insetGrouped)
             .navigationTitle("本机应用")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    if mode == .apps {
+                        Button(isSelecting ? "取消选择" : "选择") {
+                            isSelecting.toggle()
+                            if !isSelecting { selectedAppIDs.removeAll() }
+                        }
+                        .disabled(filteredApps.isEmpty || manager.installedAppsScanning)
+                    } else {
+                        Button("全选") {
+                            cacheSelection = Set(manager.appCacheItems.map(\.id))
+                        }
+                        .disabled(manager.appCacheItems.isEmpty || manager.appCacheScanning || manager.appCacheCleaning)
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+                    if mode == .apps && isSelecting {
+                        Button("卸载（\(selectedAppIDs.count)）") {
+                            pendingBatchUninstall = true
+                        }
+                        .disabled(selectedAppIDs.isEmpty || manager.isBusy)
+                    } else {
+                        Button("完成") { dismiss() }
+                    }
                 }
             }
-            .task { await manager.refreshInstalledApps() }
+            .task {
+                if mode == .cache {
+                    await refreshCachesThenSelect()
+                } else if !manager.installedAppsScanning {
+                    await manager.refreshInstalledApps()
+                }
+            }
+            .refreshable {
+                if mode == .apps {
+                    await manager.refreshInstalledApps()
+                } else {
+                    await refreshCachesThenSelect()
+                }
+            }
+            .compatOnChange(of: mode) { _, newValue in
+                isSelecting = false
+                selectedAppIDs.removeAll()
+                if newValue == .cache {
+                    if manager.appCacheItems.isEmpty {
+                        Task { await refreshCachesThenSelect() }
+                    } else {
+                        cacheSelection = Set(manager.appCacheItems.map(\.id))
+                    }
+                } else {
+                    cacheSelection.removeAll()
+                    if manager.installedApps.isEmpty && !manager.installedAppsScanning {
+                        Task { await manager.refreshInstalledApps() }
+                    }
+                }
+            }
+            .compatOnChange(of: manager.appCacheItems) { _, items in
+                if mode == .cache, !manager.appCacheScanning, !manager.appCacheCleaning {
+                    cacheSelection = Set(items.map(\.id))
+                }
+            }
             .sheet(item: $browsingApp) { app in
                 AppDataBrowserView(app: app)
+            }
+            .confirmationDialog("卸载所选应用？",
+                                isPresented: $pendingBatchUninstall,
+                                titleVisibility: .visible) {
+                Button("卸载 \(selectedAppIDs.count) 个项目", role: .destructive) {
+                    performBatchUninstall()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text(batchUninstallMessage)
+            }
+            .confirmationDialog("清理所选缓存？",
+                                isPresented: $pendingCacheClean,
+                                titleVisibility: .visible) {
+                Button("清理 \(cacheSelection.count) 个应用（\(sizeText(selectedCacheBytes))）", role: .destructive) {
+                    performCacheClean()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("将清空所选应用的 Library/Caches 与 tmp 文件夹，应用之后会按需重新生成缓存；操作无法恢复。")
             }
             .confirmationDialog("删除残留数据？",
                                 isPresented: Binding(
@@ -1731,9 +1901,271 @@ struct InstalledAppsSheet: View {
             } message: {
                 Text(pendingLeftoverDeletion.map { "将移除 \($0.name) 的数据容器，且无法恢复。" } ?? "")
             }
+            .alert(operationTitle, isPresented: $showOperationAlert) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(operationMessage)
+            }
+            .overlay {
+                BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
+            }
         }
-        .compatSheetDetentsMediumLarge()
+        .compatSheetDetentsLarge()
         .compatSheetDragIndicator()
+    }
+
+    @ViewBuilder
+    private func scanProgressView(status: String, progress: Double) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(status.isEmpty ? "正在扫描…" : status)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            ProgressView(value: max(0.01, min(1, progress)))
+        }
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private var appsContent: some View {
+        Section {
+            if !PairingStore.hasClassicPairing {
+                Button {
+                    dismiss()
+                    AppRouter.shared.goToDevicePairing()
+                } label: {
+                    Label("打开设备配对", systemImage: "link.badge.plus")
+                }
+            }
+            if !manager.deviceMessage.isEmpty {
+                Text(manager.deviceMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if filteredApps.isEmpty {
+                Text(manager.installedAppsScanning ? "正在读取应用列表…" : (isFiltering ? "没有匹配的应用" : "暂无可显示的应用"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(filteredApps) { app in
+                    HStack(spacing: 12) {
+                        if isSelecting {
+                            Button {
+                                toggleAppSelection(app)
+                            } label: {
+                                Image(systemName: selectedAppIDs.contains(app.id) ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(selectedAppIDs.contains(app.id) ? Theme.accent : .secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Button {
+                            if isSelecting {
+                                toggleAppSelection(app)
+                            } else {
+                                browsingApp = app
+                            }
+                        } label: {
+                            HStack(spacing: 12) {
+                                Text(String(app.name.prefix(1)).uppercased())
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 32, height: 32)
+                                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(app.name)
+                                        .foregroundStyle(.primary)
+                                    Text("\(app.bundleIdentifier) · \(app.shortVersion.isEmpty ? (app.version.isEmpty ? "—" : app.version) : app.shortVersion)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                    Text("\(app.channel.rawValue) · 归属：\(manager.ownerAppleID(for: app) ?? "未知") · 占用 \(sizeText(app.usageBytes))")
+                                        .font(.caption2)
+                                        .foregroundStyle(app.isLeftoverData ? Theme.amber : .secondary)
+                                        .lineLimit(1)
+                                    Text("安装 \(dateText(app.installDate)) · 最近使用 \(dateText(app.lastUsedDate))")
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 8)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        if !isSelecting {
+                            Menu {
+                                Button {
+                                    browsingApp = app
+                                } label: {
+                                    Label("查看数据文件夹", systemImage: "folder")
+                                }
+                                if app.isLeftoverData {
+                                    Button(role: .destructive) {
+                                        pendingLeftoverDeletion = app
+                                    } label: {
+                                        Label("删除残留数据", systemImage: "trash")
+                                    }
+                                } else {
+                                    if let item = manager.library.first(where: {
+                                        $0.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
+                                    }) {
+                                        Button {
+                                            Task { _ = await manager.renewItem(id: item.id) }
+                                        } label: {
+                                            Label("续签", systemImage: "arrow.triangle.2.circlepath")
+                                        }
+                                    }
+                                    Button(role: .destructive) {
+                                        Task { await uninstallSingle(app) }
+                                    } label: {
+                                        Label("卸载", systemImage: "trash")
+                                    }
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                                    .font(.body)
+                                    .frame(width: 36, height: 36)
+                            }
+                            .accessibilityLabel("应用操作")
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+            }
+        } header: {
+            Text(isSelecting ? "已选择（\(selectedAppIDs.count)）" : "应用（\(filteredApps.count)）")
+        } footer: {
+            Text("点击应用查看其数据文件夹；选择后可多选卸载。卸载由系统执行，会移除应用及其数据容器（Keychain/共享组数据可能保留）。已卸载但保留数据的应用会标为「残留数据」，可在此查看或删除。")
+        }
+    }
+
+    @ViewBuilder
+    private var cacheContent: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("可释放")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Text(sizeText(totalCacheBytes))
+                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                Text("\(manager.appCacheItems.count) 个应用有可清理缓存")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 2)
+        }
+        Section {
+            if filteredCacheItems.isEmpty {
+                Text(manager.appCacheScanning ? "正在统计缓存…" : (trimmedQuery.isEmpty ? "暂无缓存可清理" : "没有匹配的应用"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(filteredCacheItems) { item in
+                    HStack(spacing: 12) {
+                        Image(systemName: cacheSelection.contains(item.id) ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(cacheSelection.contains(item.id) ? Theme.accent : .secondary)
+                        Text(String(item.name.prefix(1)).uppercased())
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 32, height: 32)
+                            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.name)
+                            Text("缓存 \(sizeText(item.cacheBytes)) · 临时文件 \(sizeText(item.tempBytes))")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Text(sizeText(item.totalBytes))
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        if cacheSelection.contains(item.id) {
+                            cacheSelection.remove(item.id)
+                        } else {
+                            cacheSelection.insert(item.id)
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("应用缓存（\(filteredCacheItems.count)）")
+        } footer: {
+            Text("清理会清空所选应用的 Library/Caches 与 tmp；应用会按需重新生成缓存，部分离线内容可能需要重新下载，操作无法恢复。")
+        }
+    }
+
+    private var batchUninstallMessage: String {
+        let selected = selectedApps
+        let leftovers = selected.filter { $0.isLeftoverData }.count
+        let installed = selected.count - leftovers
+        var parts: [String] = []
+        if installed > 0 { parts.append("卸载 \(installed) 个已安装应用") }
+        if leftovers > 0 { parts.append("删除 \(leftovers) 个残留数据容器") }
+        if parts.isEmpty { return "请选择要卸载的项目。" }
+        return "将" + parts.joined(separator: "，并") + "，操作无法恢复。"
+    }
+
+    private func toggleAppSelection(_ app: InstalledDeviceApp) {
+        if selectedAppIDs.contains(app.id) {
+            selectedAppIDs.remove(app.id)
+        } else {
+            selectedAppIDs.insert(app.id)
+        }
+    }
+
+    private func refreshCachesThenSelect() async {
+        await manager.refreshAppCaches()
+        cacheSelection = Set(manager.appCacheItems.map(\.id))
+    }
+
+    private func uninstallSingle(_ app: InstalledDeviceApp) async {
+        let ok = await manager.uninstall(bundleID: app.bundleIdentifier)
+        if !ok {
+            operationTitle = "操作未完成"
+            operationMessage = manager.errorMessage ?? "卸载失败"
+            manager.errorMessage = nil
+            showOperationAlert = true
+        }
+    }
+
+    private func performBatchUninstall() {
+        let selected = selectedApps
+        guard !selected.isEmpty else { return }
+        Task {
+            let result = await manager.uninstall(apps: selected)
+            selectedAppIDs.removeAll()
+            isSelecting = false
+            if result.failed.isEmpty {
+                operationTitle = "卸载完成"
+                operationMessage = "已移除 \(result.removed) 个项目。"
+            } else {
+                operationTitle = "部分项目未卸载"
+                operationMessage = "已移除 \(result.removed) 个，未完成：\(result.failed.joined(separator: "、"))" + (manager.errorMessage.map { "\n\($0)" } ?? "")
+                manager.errorMessage = nil
+            }
+            showOperationAlert = true
+        }
+    }
+
+    private func performCacheClean() {
+        let items = selectedCacheItems
+        guard !items.isEmpty else { return }
+        Task {
+            let result = await manager.cleanCaches(items)
+            cacheSelection = Set(manager.appCacheItems.map(\.id))
+            operationTitle = result.failed.isEmpty ? "清理完成" : "部分缓存未清理"
+            var text = "已释放 \(sizeText(result.freed))"
+            if !result.failed.isEmpty {
+                text += "；未完全清理：\(result.failed.prefix(6).joined(separator: "、"))"
+                if result.failed.count > 6 { text += " 等 \(result.failed.count) 个" }
+            }
+            operationMessage = text
+            showOperationAlert = true
+        }
     }
 }
 

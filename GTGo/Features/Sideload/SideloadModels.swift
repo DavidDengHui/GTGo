@@ -52,14 +52,14 @@ enum SideloadInstallMode: Sendable {
     case fresh
 }
 
-enum InstalledAppChannel: String, CaseIterable, Sendable {
+enum InstalledAppChannel: String, CaseIterable, Codable, Sendable {
     case sideload = "侧载"
     case enterprise = "企业"
     case appStore = "商店"
     case leftover = "残留数据"
 }
 
-struct InstalledDeviceApp: Identifiable, Hashable, Sendable {
+struct InstalledDeviceApp: Identifiable, Hashable, Codable, Sendable {
     let bundleIdentifier: String
     var name: String
     let version: String
@@ -78,6 +78,18 @@ struct InstalledDeviceApp: Identifiable, Hashable, Sendable {
     var id: String { bundleIdentifier }
 }
 
+
+struct AppCacheItem: Identifiable, Hashable, Sendable {
+    let bundleIdentifier: String
+    var name: String
+    let container: String
+    var cacheBytes: Int64
+    var tempBytes: Int64
+    var limited: Bool = false
+
+    var id: String { bundleIdentifier }
+    var totalBytes: Int64 { cacheBytes + tempBytes }
+}
 
 struct SideloadAccountApp: Identifiable, Hashable, Sendable {
     let id: String

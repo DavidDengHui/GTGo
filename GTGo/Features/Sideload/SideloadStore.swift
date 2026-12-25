@@ -47,6 +47,10 @@ enum SideloadStore {
         try rootDirectory().appendingPathComponent("sources.json")
     }
 
+    private static func installedAppsCacheURL() throws -> URL {
+        try rootDirectory().appendingPathComponent("installed-apps-cache.json")
+    }
+
     private static func sourceFilesDirectory() throws -> URL {
         let url = try rootDirectory().appendingPathComponent("SourceFiles", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
@@ -83,6 +87,18 @@ enum SideloadStore {
     static func saveSources(_ sources: [SideloadSource]) throws {
         let data = try encoder.encode(sources)
         try LocalStore.write(data, to: sourcesURL())
+    }
+
+    static func loadInstalledAppsCache() -> (apps: [InstalledDeviceApp], generatedAt: Date)? {
+        guard let url = try? installedAppsCacheURL(),
+              let data = try? Data(contentsOf: url),
+              let snapshot = try? decoder.decode(InstalledAppsCacheFile.self, from: data) else { return nil }
+        return (snapshot.apps, snapshot.generatedAt)
+    }
+
+    static func saveInstalledAppsCache(_ apps: [InstalledDeviceApp], generatedAt: Date = Date()) throws {
+        let data = try encoder.encode(InstalledAppsCacheFile(apps: apps, generatedAt: generatedAt))
+        try LocalStore.write(data, to: installedAppsCacheURL())
     }
 
     static func saveSourceFile(_ data: Data) throws -> String {
@@ -173,4 +189,10 @@ enum SideloadStore {
         guard let dir = try? certificateDirectory() else { return }
         try? FileManager.default.removeItem(at: dir.appendingPathComponent(fileName))
     }
+}
+
+
+private struct InstalledAppsCacheFile: Codable {
+    let apps: [InstalledDeviceApp]
+    let generatedAt: Date
 }

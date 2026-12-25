@@ -102,16 +102,25 @@ enum SideloadDeviceEngine {
     }
 
     static func uninstall(bundleID: String, pairingPath: String) async throws {
+        try await uninstall(bundleIDs: [bundleID], pairingPath: pairingPath)
+    }
+
+    static func uninstall(bundleIDs: [String], pairingPath: String,
+                          progress: (@Sendable (String) -> Void)? = nil) async throws {
         #if targetEnvironment(simulator)
         throw SideloadDeviceError.simulatorUnsupported
         #else
+        guard !bundleIDs.isEmpty else { return }
         try await run(pairingPath: pairingPath) { adapter, handshake in
             var client: OpaquePointer?
             try check(installation_proxy_connect_rsd(adapter, handshake, &client), "连接安装服务")
             guard let client else { throw SideloadDeviceError.serviceFailed("连接安装服务", "未返回客户端") }
             defer { installation_proxy_client_free(client) }
-            try bundleID.withCString { pointer in
-                try check(installation_proxy_uninstall(client, pointer, nil), "卸载应用")
+            for (index, bundleID) in bundleIDs.enumerated() {
+                progress?("正在卸载 \(index + 1)/\(bundleIDs.count)…")
+                try bundleID.withCString { pointer in
+                    try check(installation_proxy_uninstall(client, pointer, nil), "卸载应用")
+                }
             }
         }
         #endif

@@ -13,7 +13,7 @@
 沙箱访问通道 hotd0g 移植自 WQ Files 的 hotd0g 实现：
 - WQ Files：https://github.com/kolbicz/WQFiles （GPL-3.0-or-later）
 - hotd0g 原始 PoC：Simon Münch (lostfnm)，https://github.com/lostfnm/hotd0g （GPL-3.0-or-later）
-- 相关文件：`GTGo/Sandbox/Hotdog.h`、`GTGo/Sandbox/SandboxEscape.h`、`GTGo/Sandbox/SandboxEscape.m`、`GTGo/Sandbox/Hotdog.m`、`GTGo/Sandbox/HotdogShim.h`
+- 相关文件：`GTGo/Sandbox/Hotdog.h`、`GTGo/Sandbox/SandboxEscape.h`、`GTGo/Sandbox/SandboxEscape.m`、`GTGo/Sandbox/Hotdog.m`、`GTGo/Sandbox/HotdogShim.h`；本机应用名称/容器映射来自同项目的 `WQLaunchServices.h/.m`（经 `WQCompat.h/.m` 适配 GTGo 的 hotd0g 通道），目录测量与清理工具 `GTSandboxFileTools.h/.m` 亦参考其 getattrlistbulk 测量实现
 - 该组件以 GPL-3.0-or-later 分发；GTGo 源码公开发布于 https://github.com/DavidDengHui/GTGo
   （含上述修改后的同源文件），满足 GPL 对源码可获得性的要求。完整 GPL-3.0 文本见
   https://www.gnu.org/licenses/gpl-3.0.txt
