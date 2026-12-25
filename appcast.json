@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.7.4-beta.187",
+              "buildVersion": "187",
+              "date": "2026-12-25T05:20:00Z",
+              "size": 6123008,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.7.4-beta.187/GTGo-beta-6.7.4-187.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.7.4-beta.187/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 替换包名尾缀的随机短码统一改为大写：格式 `<原包名>.GTGoXXXXXX`（GTGo + 6 位大写字母/数字，如 com.dragon.read.GTGoABCDE1），仍保持单节精简；\n- 保持全新安装空容器独立包名/原安装不动、覆盖安装复用原包名与数据、自身更新仅 SideStore 使用 com.ddh.GTGo.ipa 其余使用带版本号文件名；\n- 保留 6.7.3/6.7.2/6.7.1/6.7.0 的全部修复与功能。\n最低系统 iOS 15.0；真实 Apple 账号安装/并存/卸载与系统分享扩展 App Group 权限待真机验收。"
+            },
+            {
               "version": "6.7.3-beta.186",
               "buildVersion": "186",
               "date": "2026-12-25T04:55:00Z",

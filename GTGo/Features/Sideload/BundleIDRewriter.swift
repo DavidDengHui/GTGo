@@ -22,21 +22,21 @@ enum BundleIDRewriter {
         return text.isEmpty ? "x" : String(text.prefix(10))
     }
 
-    /// 6 位小写字母/数字短码，用于 `.GTGoXXXXXX` 单节尾缀。
+    /// 6 位大写字母/数字短码，用于 `.GTGoXXXXXX` 单节尾缀。
     static func shortCode(_ text: String) -> String {
         var hash: UInt64 = 1469598103934665603
         for byte in text.utf8 {
             hash ^= UInt64(byte)
             hash = hash &* 1099511628211
         }
-        let base = String(hash, radix: 36, uppercase: false)
+        let base = String(hash, radix: 36, uppercase: true)
         let padded = String(repeating: "0", count: max(0, 6 - base.count)) + base
         return String(padded.suffix(6))
     }
 
-    /// 团队短标识：取 Team ID 的 6 位小写字母/数字，长度固定为 6。
+    /// 团队短标识：取 Team ID 的 6 位大写字母/数字，长度固定为 6。
     static func teamCode(from teamIdentifier: String) -> String {
-        let cleaned = teamIdentifier.lowercased().unicodeScalars.filter {
+        let cleaned = teamIdentifier.uppercased().unicodeScalars.filter {
             $0.isASCII && CharacterSet.alphanumerics.contains($0)
         }
         var text = String(String.UnicodeScalarView(cleaned))
@@ -51,7 +51,7 @@ enum BundleIDRewriter {
     }
 
     /// 给被占用的主 Bundle ID 生成候选包名（按优先级）。
-    /// 尾缀固定为单节 `.GTGoXXXXXX`（GTGo + 6 位字母/数字），清晰且不冗长。
+    /// 尾缀固定为单节 `.GTGoXXXXXX`（GTGo + 6 位大写字母/数字），清晰且不冗长。
     static func mainCandidates(original: String, teamIdentifier: String) -> [String] {
         let team = teamCode(from: teamIdentifier)
         let codes = [
