@@ -59,6 +59,14 @@
 操作: 打开 App 并立即开始位置模拟
 ```
 
+### Sideload / SubApp Intents（6.x）
+```
+「续签侧载应用」：可选指定应用 ID（bundleId），调用 AppRouter.enqueue(.renewSideload(bundleID:))
+「打开子应用列表」：进入子应用列表（gtgo://subapps）
+「启动子应用」：参数 Bundle ID 与全屏/小窗口，调用 requestSubAppLaunch(bundleID:mode:)
+```
+另有「打开子应用列表」「启动子应用」「一键续签」等主屏快捷目标，目标可在设置→侧载设置中选择。App Intents 需 iOS 16+ 才可注册；iOS 15 仅支持深链/应用内入口。
+
 ## UIApplicationShortcutItem (桌面长按)
 
 快捷项由设置中的「快捷菜单」自定义（`ShortcutMenuStore`，`gt.shortcutMenu`），默认包含 最新聊天文件 / 最新流程附件 / 最新图片媒体 / 位置模拟；排序与删除在设置页完成，与功能 Tab 开关联动。
@@ -74,6 +82,11 @@ gtgo://browse          → 文件 Tab, openBrowse()
 gtgo://attendance|web  → 人资 Tab
 gtgo://location|cellular → 位置 Tab
 gtgo://selffieldwork → 自助外勤
+gtgo://sideload        → 侧载 Tab
+gtgo://renew[?bundleId=<Bundle ID>] → 续签侧载应用（可选指定应用）
+gtgo://subapps         → 子应用列表
+gtgo://subapp?bundle-id=<Bundle ID>&mode=fullscreen|window → 启动指定子应用
+gtgo://shared          → 处理系统分享收件箱（回到前台弹确认框）
 gtgo://settings|access|storage|gallery|accounts|info → 对应页面
 ```
 
@@ -108,8 +121,13 @@ struct AlertPayload: Identifiable {
     let message: String
     let actionTitle: String?
     let action: (() -> Void)?
+    let onCancel: (() -> Void)?   // 分享导入确认取消时调用 discardPending
 }
 ```
+
+分享收件箱相关模型（`Features/Sideload/SharedInbox.swift`）：`SharedInboxPreparation(message:count:)` 为只读准备结果；`SharedInboxOutcome(messages:requestedInstallChoice:)` 为确认后的结果；`SharedInboxStore.PendingKind` 区分 `.ipa/.pairing/.source/.sharedFile`，每项提供 `actionDescription` 用于确认框逐条列出操作。
+
+侧载相关模型（`Features/Sideload/SideloadModels.swift`）：`SideloadCertificateInfo`（id/fileName/commonName/teamIdentifier/serialNumber/expiryDate/isImported，`isActive(for:)`）、`SideloadAccount`、`SideloadedIPA`、`SideloadSource`、`InstalledDeviceApp`（channel/signerIdentity/ownerAppleID/isLeftoverData）、`InstalledAppChannel`、`SideloadAnisetteMode`/`Configuration`。子应用模型（`Features/SubApps/SubAppModels.swift`）：`SubAppRecord`、`SubAppLaunchMode`、`SubAppLaunchRequest`、`SubAppInstallChoiceRequest`。
 
 ## 数据模型
 

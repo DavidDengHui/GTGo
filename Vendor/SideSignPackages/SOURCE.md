@@ -12,11 +12,18 @@
 
 `swift-crypto` 4.3.1 与 `swift-asn1` 1.6.0 由 SwiftPM 以源码包解析，锁定于 `GTGo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`。
 
-本地改动仅限构建配置：
+本地构建配置改动：
 
 - `SideSign/Package.swift` 将上述依赖改为本地路径；
 - `CodeSignKit` 与 `GSACryptoKit` 移除仅测试目标使用的 OpenSSL 二进制包，主目标不使用 OpenSSL；
 - `AnisetteKit` 的 Unicorn 二进制目标改为本地 `Unicorn.xcframework`；
 - `Unicorn.xcframework` 仅保留 iOS 设备与 iOS 模拟器切片（上游 2.1.4-xcf-a53ddc9，下载后使用 xcodebuild 重新封装）。
+
+本地功能补丁（6.13.0-beta.198，本机 ODA 登录修复）：
+
+- `AnisetteKit/Sources/Constants.swift`：新增 `localODAClientInfo` / `localODAUserAgent`（Android Apple Music ADI 平台声明）；保留默认 Mac OS X 客户端标识用于远程及登录阶段。
+- `AnisetteKit/Sources/AnisetteClient.swift`：provisioning 的 Android URL bag 返回 `gsd.apple.com` 时统一改走 `gsa.apple.com`；Anisette HTTP 请求改用独立 ephemeral URLSession 短连接；HTTP 非 200 错误附带 Apple 响应体摘要便于诊断。
+- `SideSign/Sources/Constants.swift` 与 `Anisette/AnisetteDataManager.swift`：本机 ODA/remoteODA（Android ADI 库）在 provisioning 阶段使用 Android 平台声明，取得 adi.pb 后最终返回给登录流程的请求头切回调用方自定义或默认 Mac 平台声明。原因是 Apple 校验 provisioning 平台与 ADI 库来源一致（否则 PTM/TK HTTP 401/-29003），而 GSA 拒绝 Android 声明（HTTP 503）。
+- 本地测试已验证：本机 provisioning PTM/TK HTTP 200 并生成 `adi.pb`，GSA 正常返回凭据校验错误码 `-20970`；真机完整 Apple ID 登录仍需验收。
 
 各包原始许可证/授权文件保留在各目录内。SideSign 负责 Apple Developer Portal 认证、证书/描述文件与 IPA 重签名；GTGo 只负责 UI、持久化、续签调度与基于本地回环的设备安装/卸载。

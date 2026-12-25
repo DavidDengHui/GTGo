@@ -4,8 +4,8 @@ repowiki:
   template: architecture
   notes:
     - text: |
-        GT Go（通广铁）是广铁通 2.0 的 iOS 辅助应用：文件快捷访问、位置模拟、人资 WebView 三个可开关、
-        可拖拽排序的功能 Tab，外加常驻设置 Tab。SwiftUI + 原生组件，iOS 18+，Swift/Objective-C 混合。
+        GT Go（通广铁）是广铁通 2.0 的 iOS 辅助应用：文件快捷访问、位置模拟、人资 WebView、侧载与内置子应用四个可开关、
+        可置顶排序的功能 Tab（全新安装默认只启用文件与位置），外加常驻设置 Tab。SwiftUI + 原生组件，iOS 15.0+，Swift/Objective-C 混合。
         Bundle ID: com.ddh.GTGo，App Group: group.com.ddh.GTGo，URL Scheme: gtgo://。
     - text: |
         文件访问使用 hotd0g 沙箱逃逸（非越狱），通过 Siri Shortcuts XPC 服务解析伪造 FileProvider
@@ -17,16 +17,21 @@ repowiki:
         /mobile/uk/application，支持快捷指令与自定义路径。人资默认不启用。
     - text: |
         位置模拟经 idevice（Rust 预编译静态库 + C ABI）走 DVT 向本机下发 WGS-84 坐标，
-        提供地图选点/搜索、坐标输入、收藏地点、摇杆、路线模拟与蜂窝轮换。
+        提供地图选点/搜索、坐标输入、收藏地点、摇杆、路线模拟与蜂窝轮换；6.x 固定免 VPN 本机回环直连。
+        侧载经 SideSign/AnisetteKit 完成 Apple ID 登录与重签名，经本机回环 AFC/installation_proxy 安装；
+        子应用由 GuestRuntime（移植 LiveContainer/TweakLoader/GTLiveProcess）运行，保留原始 Bundle ID 不占签名名额。
     - text: |
         版本号规范：大范围重构→主版本+1；新增小功能→次版本+1；修复/UI→修订号+1。
         构建号始终+1。未指定正式版保留 -beta.构建号 标记。
-        IPA 命名：GTGo-标记-版本号-构建号.ipa。发版四处同步：工程、appcast.json、README、ATTENDANCE_ANALYSIS.md。
+        IPA 命名：GTGo-标记-版本号-构建号.ipa。当前版本 6.13.0-beta.198（Build 198）。
+        发版同步：工程、appcast.json（gtgo-side 并同步 main）、README、DESIGN、ATTENDANCE_ANALYSIS、Wiki/知识卡片。
     - text: |
-        发布：scripts/build_unsigned_ipa.sh 产出未签名 IPA（ad-hoc entitlements 保留 App Group），
-        GitHub Release（prerelease）挂载 IPA，tools_hub 评论同步工具站与 AltStore 聚合源。
+        发布：scripts/build_unsigned_ipa.sh 产出未签名 IPA（ad-hoc entitlements 保留 App Group；打包脚本重签 GTGoShare、GTLiveProcess、TweakLoader 与主 App），
+        GitHub Release（prerelease + make_latest=false）同时上传版本化 IPA 与 com.ddh.GTGo.ipa；appcast nightly 同步 gtgo-side 与 main（main 只同步 appcast）；
+        测试报告归档到静态测试网站 https://gtgo-test-reports-x4p3ztbu5ya.qoder.website （iOS 15.5 与最新 iOS 模拟器）；发布后清理模拟器与临时文件。
     - text: |
-        设置 Tab 按功能分组：选项卡开关与排序（至少一个）、各功能设置、检查更新、快捷菜单自定义、关于。
+        设置 Tab 按功能分组：选项卡开关与排序（至少一个，含侧载）、各功能设置（含侧载设置：本地证书列表/导入证书导出删除、
+        登录进度/取消、本机续签、Anisette 自动/手动/自定义/本机）、设备配对（位置或侧载启用时显示）、检查更新、快捷菜单自定义、关于。
         功能开关或排序变更后经软重启重建 TabView。
 
   documents:
@@ -137,8 +142,17 @@ repowiki:
         - "GitHub REST API: prerelease=true, make_latest=false, uploads.github.com"
         - "tools_hub Issue #1 与 AltStore 聚合源"
 
+    - title: "侧载与子应用运行时"
+      goal: "侧载账户/Anisette/证书/IPA 安装/本机应用管理/分享确认与子应用 GuestRuntime 的完整架构、部署与待验收事项"
+      parent: ""
+      hints:
+        - "Features/Sideload: SideloadManager/SigningService/DeviceEngine/Store/SharedInbox"
+        - "Features/SubApps: SubAppManager/Store/Runtime/Views"
+        - "GuestRuntime: Core/TweakLoader/LiveProcess"
+        - "Vendor/SideSignPackages: SideSign/AnisetteKit/本地补丁 SOURCE.md"
+
     - title: "模块依赖关系"
-      goal: "核心/沙箱/文件服务/位置/人资/视图层的依赖图与数据流向"
+      goal: "核心/沙箱/文件服务/位置/人资/侧载/子应用/视图层的依赖图与数据流向"
       parent: ""
 
 knowledgecard:
@@ -147,7 +161,9 @@ knowledgecard:
         模块边界：App Core（入口/路由/模型/主题）、Design（主题/组件）、File Features（主页/浏览器/搜索/收藏/存储/预览/附件/相册）、
         Attendance Features（人资 WebView + 微信定位桥 + 深链跳转）、Location Features（地图/摇杆/路线/配对/idevice）、
         Settings（Tab 开关排序/各功能设置/快捷菜单/更新）、Sandbox（hotd0g 逃逸/文件访问/文件服务）、
-        Data Services（统计/收藏/ZIP）、Models（FileEntry/Payloads）、Intents（快捷指令）、Support（崩溃/格式化/错误）、Build（脚本/发布）。
+        Data Services（统计/收藏/ZIP）、Models（FileEntry/Payloads）、Intents（快捷指令，含续签/子应用）、Support（崩溃/格式化/错误）、Build（脚本/发布）、
+        Sideload（账户/Anisette/证书/IPA 安装/应用管理/分享收件箱）、SubApps + GuestRuntime（保留原始 Bundle ID 的子应用与 LiveContainer 运行时）、
+        Vendor/SideSignPackages（SideSign/AnisetteKit 本地补丁）。
     - text: |
         人资模块已收敛为 WebView + 深链：打卡抽屉、原生考勤页、接口打卡、内网 SSO 与整套 HCM 服务层均已删除；
         右上角按钮按 punch.mode 分发（deeplink 默认工作台 /mobile/uk/application，shortcut，app），目标可选预设或自定义路径。
