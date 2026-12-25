@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.8.4-beta.192",
+              "buildVersion": "192",
+              "date": "2026-12-25T11:55:00Z",
+              "size": 6163740,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.8.4-beta.192/GTGo-beta-6.8.4-192.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.8.4-beta.192/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 找到上传初期跳一下后卡死的根因并修复：重新编译 libidevice_ffi.a，将 CoreDeviceProxy TCP adapter 的 MSS 上限钳为 min(MTU, 8192)-60（与 SideInstaller 一致），避免隧道 MTU 过大导致后续大分段被设备丢弃；\n- 上传改为单条 AFC 连接顺序 1 MB 分块（对齐 siboot 更稳），保留持久隧道/心跳、逐文件校验、PackageType Developer 与 MB/百分比进度；\n- 安装中对应书库行按钮显示「安装中」，进度浮层前缀软件名，明确当前正在安装哪个应用；\n- 保留 6.8.3/6.8.2 的分享扩展动态 App Group、精简安装弹窗、App ID 配额说明与侧载 UI/信任引导。\n最低系统 iOS 15.0；真机完整安装与 SideStore 分享权限待真机验收。"
+            },
+            {
               "version": "6.8.3-beta.191",
               "buildVersion": "191",
               "date": "2026-12-25T10:20:00Z",
