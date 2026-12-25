@@ -128,6 +128,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.6.0-beta.182",
+              "buildVersion": "182",
+              "date": "2026-12-25T00:36:00Z",
+              "size": 6033915,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.6.0-beta.182/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 修复退出后重新登录提示「证书数量已达上限」：退出保留本地证书，重新登录优先复用远端匹配证书，达上限时自动撤销本机以前创建的 GTGo- 旧证书后重试；\n- 支持多 Apple ID 登录、切换与分别退出；本机应用抽屉新增渠道（全部/侧载/企业/商店/残留数据）、归属 Apple ID 筛选与使用日期/安装日期/占用大小/名称升降序；\n- 已卸载但保留数据的应用作为「残留数据」筛出，可查看数据文件夹或确认删除残留数据；\n- 新增 AltStore / SideStore 格式软件源：支持添加/刷新/删除源（versions 与 releaseTracks）、浏览应用并下载指定版本到 IPA 书库，下载后按包内真实 Bundle ID 校验。\n最低系统 iOS 15.0；真实 Apple ID 证书替换与真机残留容器扫描待真机验收。"
+            },
+            {
               "version": "6.5.0-beta.181",
               "buildVersion": "181",
               "date": "2026-12-24T16:34:00Z",
