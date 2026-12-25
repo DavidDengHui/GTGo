@@ -21,7 +21,7 @@ enum SideloadSigningService {
         .init(name: "StikStore 3", address: "https://ani3.stikstore.app"),
         .init(name: "jkcoxson", address: "https://ani.jkcoxson.com"),
         .init(name: "StikStore 2", address: "https://ani2.stikstore.app"),
-        .init(name: "SideStore Win", address: "https://win.ani.sidestore.io")
+        .init(name: "SideStore", address: "https://ani.sidestore.io")
     ]
 
     private enum AnisetteAttempt {
@@ -51,13 +51,27 @@ enum SideloadSigningService {
         }
         var lastError: Error?
         var tried = 0
+        var remoteInvalidAccountFailures = 0
         for attempt in attempts {
             try Task.checkCancellation()
             tried += 1
-            progress?(tried == 1 ? "正在登录 Apple ID…" : "正在切换 Anisette 线路重试（\(tried)/\(attempts.count)）…")
+            let isLocal: Bool
+            switch attempt {
+            case .localODA:
+                isLocal = true
+                progress?("正在使用本机 Anisette 生成凭据（不可用时自动回退远程服务器）…")
+            case .remote(let url):
+                isLocal = false
+                if tried == 1 {
+                    progress?("正在连接 Anisette 服务器 \(url.host ?? url.absoluteString) 并登录 Apple ID…")
+                } else {
+                    progress?("正在切换 Anisette 线路重试（\(tried)/\(attempts.count)：\(url.host ?? url.absoluteString)）…")
+                }
+            }
             AnisetteDataManager.shared.clearCache()
             do {
-                let fetched = try await fetchAnisette(attempt: attempt, config: config)
+                let fetched = try await fetchAnisette(attempt: attempt, config: config, progress: progress)
+                progress?("Anisette 凭据已就绪，正在验证 Apple ID…")
                 let portal = DeveloperPortal(session: Self.freshLoginSession())
                 let auth = try await portal.authenticate(
                     appleID: appleID,
@@ -72,7 +86,27 @@ enum SideloadSigningService {
                 if Task.isCancelled { throw CancellationError() }
                 lastError = error
                 AnisetteDataManager.shared.clearCache()
-                if !Self.isRetryableLoginError(error) { throw error }
+                if isLocal {
+                    // 本机 ODA 仅作优先线路；组件下载/provisioning/网络/GSA 身份拒绝等失败
+                    // 自动回退远程 Anisette 服务器；用户取消、密码或验证码错误等终止性错误直接上报。
+                    if Self.shouldStopLocalFallback(error) {
+                        throw Self.friendlyLoginError(error)
+                    }
+                    let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                    let shortReason = reason.replacingOccurrences(of: "\n", with: " ")
+                    progress?("本机 Anisette 不可用（\(String(shortReason.prefix(120)))），自动切换到远程 Anisette 服务器…")
+                    continue
+                }
+                if Self.isInvalidAccountError(error) {
+                    remoteInvalidAccountFailures += 1
+                    if remoteInvalidAccountFailures >= 2 {
+                        throw SideloadUserError("Apple 登录失败：账号信息校验未通过（-20970）。请确认 Apple ID 与密码正确；若已开启双重认证请使用 App 专用密码，或稍后切换其它线路重试。")
+                    }
+                    continue
+                }
+                if !Self.isRetryableLoginError(error) {
+                    throw Self.friendlyLoginError(error)
+                }
             }
         }
         throw Self.exhaustedLoginError(lastError, attempts: tried)
@@ -82,7 +116,8 @@ enum SideloadSigningService {
     private static func anisetteAttempts(for config: SideloadAnisetteConfiguration) async throws -> [AnisetteAttempt] {
         switch config.mode {
         case .local:
-            return [.localODA]
+            // 本机 ODA 优先；失败时自动回退远程服务器列表。
+            return [.localODA] + (try await automaticRemoteAttempts(for: config))
         case .manual:
             guard let url = URL(string: config.manualServer), let scheme = url.scheme?.lowercased(),
                   scheme == "http" || scheme == "https" else {
@@ -97,36 +132,49 @@ enum SideloadSigningService {
             }
             return [.remote(url)]
         case .automatic:
-            var urls: [URL] = knownAnisetteServers.compactMap { URL(string: $0.address) }
-            if let catalog = try? await AnisetteDataManager.shared.fetchServerList(from: defaultServerCatalogURL) {
-                urls.append(contentsOf: catalog.servers
-                    .filter { !$0.isHidden }
-                    .filter { $0.kind == nil || $0.kind == 1 || $0.kind == 2 }
-                    .compactMap { URL(string: $0.address) }
-                    .filter { $0.scheme?.lowercased() == "https" })
-            }
-            var seen = Set<String>()
-            return urls.compactMap { url in
-                let key = url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                guard seen.insert(key).inserted else { return nil }
-                return .remote(url)
-            }
+            return try await automaticRemoteAttempts(for: config)
+        }
+    }
+
+    private static func automaticRemoteAttempts(for config: SideloadAnisetteConfiguration) async throws -> [AnisetteAttempt] {
+        var urls: [URL] = knownAnisetteServers.compactMap { URL(string: $0.address) }
+        if let catalog = try? await AnisetteDataManager.shared.fetchServerList(from: defaultServerCatalogURL) {
+            urls.append(contentsOf: catalog.servers
+                .filter { !$0.isHidden }
+                // 仅保留 macOS ADI（kind 2）或未声明类型的服务器：
+                // Windows/旧 Android 服务器在当前 Apple provisioning 边缘会持续失败。
+                .filter { $0.kind == nil || $0.kind == 2 }
+                .compactMap { URL(string: $0.address) }
+                .filter { $0.scheme?.lowercased() == "https" })
+        }
+        var seen = Set<String>()
+        return urls.compactMap { url in
+            let key = url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard seen.insert(key).inserted else { return nil }
+            return .remote(url)
         }
     }
 
     private static func fetchAnisette(
         attempt: AnisetteAttempt,
-        config: SideloadAnisetteConfiguration
+        config: SideloadAnisetteConfiguration,
+        progress: (@Sendable (String) -> Void)? = nil
     ) async throws -> (data: AnisetteData, identity: SideloadAnisetteIdentity) {
         let manager = AnisetteDataManager.shared
         let identifier = UUID()
         switch attempt {
         case .localODA:
-            try await manager.setupFromRemote(serverSourceURL: defaultODAMetadataURL, force: false)
+            try await manager.setupFromRemote(
+                serverSourceURL: defaultODAMetadataURL,
+                force: false,
+                progress: { message in progress?(message) }
+            )
             manager.setMode(.localODA(libsDir: manager.remoteLibsDir))
+            progress?("正在使用本机 ADI 生成 Anisette 凭据…")
             let result = try await manager.fetchAnisetteData(identifier: identifier)
             return (result.data, SideloadAnisetteIdentity(server: nil, identifier: identifier, adiBlob: result.newAdiBlob))
         case .remote(let url):
+            progress?("正在从 Anisette 服务器 \(url.host ?? url.absoluteString) 获取凭据…")
             manager.setMode(.remote(server: url))
             let result = try await manager.fetchAnisetteData(identifier: identifier)
             return (result.data, SideloadAnisetteIdentity(server: url.absoluteString, identifier: identifier, adiBlob: result.newAdiBlob))
@@ -221,14 +269,97 @@ enum SideloadSigningService {
                 return lower.contains("503") || lower.contains("service temporarily") || lower.contains("<html")
             }
         }
-        if error is AnisetteError || error is URLError { return true }
+        if error is AnisetteError || error is AnisetteProvisioningError || error is URLError { return true }
         return false
+    }
+
+    /// 本机 ODA 线路遇到这些错误时不应回退远程（用户已取消或账号凭据/验证码终止性错误）。
+    private static func shouldStopLocalFallback(_ error: Error) -> Bool {
+        if let e = error as? DeveloperPortalError {
+            switch e {
+            case .incorrectCredentials, .appSpecificPasswordRequired, .tooManyAttempts,
+                 .userCancelled, .incorrectVerificationCode, .requiresTwoFactorAuthentication,
+                 .accountRepairRequired, .noTeams, .invalidParameters:
+                return true
+            default:
+                return false
+            }
+        }
+        if let e = error as? ServerError, case .underlyingError(let code, _) = e {
+            let stopCodes = [
+                GrandSlamAuthErrorCodes.incorrectCredentials,
+                GrandSlamAuthErrorCodes.appSpecificPasswordRequired,
+                GrandSlamAuthErrorCodes.appSpecificPasswordRequiredFallback,
+                GrandSlamAuthErrorCodes.incorrectVerificationCode,
+                GrandSlamAuthErrorCodes.tooManyAttempts,
+                GrandSlamAuthErrorCodes.rateLimited,
+                -20209,
+                429
+            ]
+            return stopCodes.contains(code)
+        }
+        return false
+    }
+
+    /// GSA 返回 -20970（账号信息校验未通过）。
+    private static func isInvalidAccountError(_ error: Error) -> Bool {
+        if let serverError = error as? ServerError,
+           case .underlyingError(let code, _) = serverError,
+           code == -20970 {
+            return true
+        }
+        return false
+    }
+
+    /// 将常见 GSA/开发者服务错误码转换为中文提示。
+    private static func friendlyLoginError(_ error: Error) -> Error {
+        if let serverError = error as? ServerError,
+           case .underlyingError(let code, _) = serverError {
+            switch code {
+            case GrandSlamAuthErrorCodes.incorrectCredentials:
+                return SideloadUserError("Apple ID 或密码不正确，请检查后重试。")
+            case GrandSlamAuthErrorCodes.appSpecificPasswordRequired,
+                 GrandSlamAuthErrorCodes.appSpecificPasswordRequiredFallback:
+                return SideloadUserError("该 Apple ID 需要 App 专用密码，请在 Apple ID 账户设置中生成后重试。")
+            case GrandSlamAuthErrorCodes.incorrectVerificationCode:
+                return SideloadUserError("双重认证验证码不正确，请重新输入。")
+            case GrandSlamAuthErrorCodes.tooManyAttempts:
+                return SideloadUserError("验证码错误次数过多，请稍后再试。")
+            case GrandSlamAuthErrorCodes.rateLimited:
+                return SideloadUserError("请求过于频繁，Apple 已暂时限制登录，请稍后再试。")
+            case -20970:
+                return SideloadUserError("Apple 登录失败：账号信息校验未通过（-20970），请确认 Apple ID 与密码正确。")
+            default:
+                break
+            }
+        }
+        if let portalError = error as? DeveloperPortalError {
+            switch portalError {
+            case .incorrectCredentials:
+                return SideloadUserError("Apple ID 或密码不正确，请检查后重试。")
+            case .appSpecificPasswordRequired:
+                return SideloadUserError("该 Apple ID 需要 App 专用密码，请在 Apple ID 账户设置中生成后重试。")
+            case .incorrectVerificationCode:
+                return SideloadUserError("双重认证验证码不正确，请重新输入。")
+            case .tooManyAttempts:
+                return SideloadUserError("验证码错误次数过多，请稍后再试。")
+            default:
+                break
+            }
+        }
+        return error
     }
 
     private static func exhaustedLoginError(_ error: Error?, attempts: Int) -> Error {
         guard let error else { return SideloadUserError("登录失败，请重试。") }
         let text = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         let lower = text.lowercased()
+        if lower.contains("-20970") {
+            return SideloadUserError("Apple 登录失败：账号信息校验未通过（-20970），已尝试 \(attempts) 条 Anisette 线路。请确认 Apple ID 与密码；若已开启双重认证请使用 App 专用密码。")
+        }
+        if lower.contains("-22406") {
+            return SideloadUserError("Apple ID 或密码不正确，请检查后重试。")
+        }
         if lower.contains("503") || lower.contains("service temporarily unavailable") {
             return SideloadUserError("Apple 登录服务暂时返回 503，已自动切换 \(attempts) 个 Anisette 线路重试仍失败；请稍后再试。")
         }
@@ -238,8 +369,8 @@ enum SideloadSigningService {
         if lower.contains("<html") {
             return SideloadUserError("Apple 登录服务返回了异常页面，已切换 \(attempts) 条线路重试仍失败；请稍后再试。")
         }
-        if error is AnisetteError || error is URLError {
-            return SideloadUserError("Anisette 服务或网络不可用，已尝试 \(attempts) 条线路；请检查网络后重试。")
+        if error is AnisetteError || error is AnisetteProvisioningError || error is URLError {
+            return SideloadUserError("Anisette 线路均不可用（网络异常或 Apple 临时断开连接），已尝试 \(attempts) 条线路；请检查网络后重试。")
         }
         return SideloadUserError("登录失败（已尝试 \(attempts) 条 Anisette 线路）：\(text)")
     }

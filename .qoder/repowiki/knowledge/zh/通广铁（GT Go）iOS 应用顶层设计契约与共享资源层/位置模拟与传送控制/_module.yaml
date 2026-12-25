@@ -7,17 +7,14 @@ source_files: []
 depends_on: []
 related_to:
     - path: vendor_idevice
-      reason: LocationEngine/PairingService 通过 import idevice 调用 C ABI（idevice_set_global_timeout、idevice_error_free）经 DVT 下发位置与远程配对。
+      reason: LocationEngine/DirectDeviceTunnel/PairingService 直接调用 idevice 的 C ABI（如 idevice_start_session、idevice_pairing_file_serialize）。
     - path: attendance_features
-      reason: 自助外勤中 BlinkModel 定位后调用 EmobileDeepLinks.openSaved() 跳广铁通，人资 HCMWebViewPage 亦用同一 EmobileDeepLinks.openSaved() 兜底打开。
+      reason: WeChatJSBridge 读取 UserDefaults 键 fakeLocation.favorites，与 location 的 BlinkModel/MapScreen 收藏地点共用同一数据。
 kk_module_id: 6d488b33-ef43-481c-b4c5-104f2c7bd8c9
 kk_ordinal: 7
 kk_cards:
     architecture_design:
         id: bc493f3c-0cc0-4345-842b-3616803f34c6
-        title: 位置模拟与传送控制
-    coding_conventions:
-        id: 7b78dd6c-b07b-474c-b2f6-b33f70a223da
         title: 位置模拟与传送控制
     overview:
         id: 4acf8136-0ea6-40e8-aaa1-f05bbe0b0b44

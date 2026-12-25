@@ -594,11 +594,61 @@ public final class AnisetteDataManager: @unchecked Sendable {
         return try decoder.decode(AnisetteServerData.self, from: data)
     }
 
+    private static func fetchRemoteData(_ request: URLRequest, step: String, maxAttempts: Int = 3) async throws -> (Data, URLResponse) {
+        let delays: [UInt64] = [500, 1200]
+        var lastError: Error?
+        for attempt in 1...maxAttempts {
+            try Task.checkCancellation()
+            var req = request
+            req.cachePolicy = .reloadIgnoringLocalCacheData
+            req.timeoutInterval = Constants.Anisette.remoteRequestTimeout
+            let config = URLSessionConfiguration.ephemeral
+            config.timeoutIntervalForRequest = Constants.Anisette.remoteRequestTimeout
+            config.timeoutIntervalForResource = 60
+            config.httpShouldSetCookies = false
+            config.requestCachePolicy = .reloadIgnoringLocalCacheData
+            let session = URLSession(configuration: config)
+            defer { session.finishTasksAndInvalidate() }
+            do {
+                let (data, response) = try await session.data(for: req)
+                let status = (response as? HTTPURLResponse)?.safeStatusCode ?? -1
+                if attempt < maxAttempts, status == 408 || status == 429 || (500...599).contains(status) {
+                    lastError = AnisetteError.downloadFailed("\(step) HTTP \(status)")
+                    let delay = delays[min(attempt - 1, delays.count - 1)]
+                    debugLog("[AnisetteDataManager] \(step) HTTP \(status)，\(delay)ms 后重试（\(attempt + 1)/\(maxAttempts)）")
+                    try await Task.sleep(nanoseconds: delay * 1_000_000)
+                    continue
+                }
+                return (data, response)
+            } catch {
+                lastError = error
+                let retryable: Bool = {
+                    if let urlError = error as? URLError {
+                        switch urlError.code {
+                        case .networkConnectionLost, .timedOut, .cannotConnectToHost, .dnsLookupFailed,
+                             .notConnectedToInternet, .resourceUnavailable, .dataNotAllowed, .secureConnectionFailed,
+                             .cannotFindHost:
+                            return true
+                        default:
+                            return false
+                        }
+                    }
+                    return false
+                }()
+                guard attempt < maxAttempts, retryable else { throw error }
+                let delay = delays[min(attempt - 1, delays.count - 1)]
+                debugLog("[AnisetteDataManager] \(step) 请求异常（\(error.localizedDescription)），\(delay)ms 后重试（\(attempt + 1)/\(maxAttempts)）")
+                try await Task.sleep(nanoseconds: delay * 1_000_000)
+            }
+        }
+        throw lastError ?? AnisetteError.downloadFailed("\(step) download failed")
+    }
+
     public func fetchODAInfo(from serverSourceURL: URL, fallbackODAURL: URL? = nil) async throws -> ODAInfo {
         var request = URLRequest(url: serverSourceURL)
         request.cachePolicy = .reloadIgnoringLocalCacheData
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await Self.fetchRemoteData(request, step: "ODA metadata")
         guard let httpResp = response as? HTTPURLResponse, httpResp.isSuccess else {
             let status = (response as? HTTPURLResponse)?.safeStatusCode ?? -1
             throw AnisetteError.downloadFailed("Server list request failed with HTTP \(status)")
@@ -632,7 +682,7 @@ public final class AnisetteDataManager: @unchecked Sendable {
     private func fetchODAData(from url: URL) async throws -> ODAInfo {
         var odaReq = URLRequest(url: url)
         odaReq.cachePolicy = .reloadIgnoringLocalCacheData
-        let (odaData, odaResp) = try await URLSession.shared.data(for: odaReq)
+        let (odaData, odaResp) = try await Self.fetchRemoteData(odaReq, step: "ODA config")
         guard let httpOdaResp = odaResp as? HTTPURLResponse, httpOdaResp.isSuccess else {
             let status = (odaResp as? HTTPURLResponse)?.safeStatusCode ?? -1
             throw AnisetteError.downloadFailed("ODA metadata request failed with HTTP \(status)")
@@ -640,11 +690,18 @@ public final class AnisetteDataManager: @unchecked Sendable {
         return try JSONDecoder().decode(ODAInfo.self, from: odaData)
     }
 
-    public func downloadAndCacheLibs(from oda: ODAInfo, targetDirectory: URL? = nil, clientInfo: String = Constants.Anisette.defaultClientInfo) async throws {
+    public func downloadAndCacheLibs(
+        from oda: ODAInfo,
+        targetDirectory: URL? = nil,
+        clientInfo: String = Constants.Anisette.defaultClientInfo,
+        progress: (@Sendable (String) -> Void)? = nil
+    ) async throws {
         guard !isCaching else {
+            progress?("正在等待本机 ADI 组件缓存完成…")
             while isCaching {
                 try await Task.sleep(nanoseconds: Constants.Anisette.cachingPollingDelayNanoseconds)
             }
+            progress?("本机 ADI 组件缓存已完成")
             return
         }
         isCaching = true
@@ -657,6 +714,7 @@ public final class AnisetteDataManager: @unchecked Sendable {
         try fm.createDirectory(at: libDir, withIntermediateDirectories: true)
         try fm.createDirectory(at: prov, withIntermediateDirectories: true)
 
+        progress?("正在下载本机 ADI 组件…")
         let zipData = try await resolveZipData(from: oda)
 
         if let expectedSHA = oda.sha256, !expectedSHA.isEmpty {
@@ -666,6 +724,7 @@ public final class AnisetteDataManager: @unchecked Sendable {
             }
         }
 
+        progress?("正在解压本机 ADI 组件…")
         let tempZipURL = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".zip")
         try zipData.write(to: tempZipURL, options: .atomic)
         defer { try? fm.removeItem(at: tempZipURL) }
@@ -675,6 +734,7 @@ public final class AnisetteDataManager: @unchecked Sendable {
         guard AnisetteClient.validateLibrariesExist(at: libDir, requiredLibraries: Constants.Anisette.Libraries.requiredNames) else {
             throw AnisetteError.missingRequiredLibs(Constants.Anisette.Libraries.requiredNames)
         }
+        progress?("本机 ADI 组件校验完成")
 
         self.localProvider = try AnisetteClient(
             provisioningDir: prov,
@@ -696,7 +756,7 @@ public final class AnisetteDataManager: @unchecked Sendable {
         }
         var request = URLRequest(url: downloadURL)
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        let (downloadedData, response) = try await URLSession.shared.data(for: request)
+        let (downloadedData, response) = try await Self.fetchRemoteData(request, step: "ODA package")
         guard let httpResp = response as? HTTPURLResponse, httpResp.isSuccess else {
             let status = (response as? HTTPURLResponse)?.safeStatusCode ?? -1
             throw AnisetteError.downloadFailed("Package download failed with HTTP \(status)")
@@ -708,14 +768,23 @@ public final class AnisetteDataManager: @unchecked Sendable {
         return downloadedData
     }
 
-    public func setupFromRemote(serverSourceURL: URL, fallbackODAURL: URL? = nil, force: Bool = false, clientInfo: String = Constants.Anisette.defaultClientInfo) async throws {
+    public func setupFromRemote(
+        serverSourceURL: URL,
+        fallbackODAURL: URL? = nil,
+        force: Bool = false,
+        clientInfo: String = Constants.Anisette.defaultClientInfo,
+        progress: (@Sendable (String) -> Void)? = nil
+    ) async throws {
         let targetLibDir = remoteLibsDir
+        progress?("正在检查本机 ADI 组件…")
         if !force && AnisetteClient.validateLibrariesExist(at: targetLibDir, requiredLibraries: Constants.Anisette.Libraries.requiredNames) {
             debugLog("[AnisetteDataManager] Remote libraries already present in \(targetLibDir.path), using cache.")
+            progress?("本机 ADI 组件已就绪（使用本地缓存）")
             return
         }
+        progress?("正在获取本机 ADI 组件信息…")
         let odaInfo = try await fetchODAInfo(from: serverSourceURL, fallbackODAURL: fallbackODAURL)
-        try await downloadAndCacheLibs(from: odaInfo, targetDirectory: targetLibDir, clientInfo: clientInfo)
+        try await downloadAndCacheLibs(from: odaInfo, targetDirectory: targetLibDir, clientInfo: clientInfo, progress: progress)
     }
 
     public func ensureProviderLoaded(clientInfo: String = Constants.Anisette.defaultClientInfo) async throws -> AnisetteClient {

@@ -1,0 +1,26 @@
+schema_version: 1
+module_path: vendor_sidesign/libdeflate
+title: libdeflate 全缓冲压缩与校验和库（本地 Vendor）
+scope:
+    - Vendor/SideSignPackages/libdeflate/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 964ca06e-a13e-4525-9619-9d2579dbce9b
+kk_ordinal: 4
+kk_cards:
+    architecture_design:
+        id: 5cc6a4b8-f7d9-4f05-aad8-64580c15caeb
+        title: libdeflate 全缓冲压缩与校验和库（本地 Vendor）
+    coding_conventions:
+        id: aed81013-2bff-4889-87db-91f5cf4012bf
+        title: libdeflate 全缓冲压缩与校验和库（本地 Vendor）
+    overview:
+        id: 12a14ce8-6266-4d7b-b61f-edc259f17b7a
+        title: libdeflate 全缓冲压缩与校验和库（本地 Vendor）
+    tech_stack:
+        id: b81650ed-5ad3-41a5-b642-e70e19d3b951
+        title: libdeflate 全缓冲压缩与校验和库（本地 Vendor）
+    unique_setup_and_commands:
+        id: 7c38be61-ac2d-4b51-8239-d964fe02a2a0
+        title: libdeflate 全缓冲压缩与校验和库（本地 Vendor）

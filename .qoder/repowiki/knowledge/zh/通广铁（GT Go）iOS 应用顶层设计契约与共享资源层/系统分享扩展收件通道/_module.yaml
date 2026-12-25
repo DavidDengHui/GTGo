@@ -1,0 +1,28 @@
+schema_version: 1
+module_path: share_extension
+title: 系统分享扩展收件通道
+scope:
+    - GTGoShare/
+source_files: []
+depends_on: []
+related_to:
+    - path: build
+      reason: scripts/build_unsigned_ipa.sh 处理 GTGoShare.appex 并使用 Config/GTGoShare.entitlements 完成重签打包。
+kk_module_id: 7979c750-c0b8-4b23-99c8-b227ea9cdb8b
+kk_ordinal: 10
+kk_cards:
+    architecture_design:
+        id: 0bac5229-9156-4efd-9754-36faffe9e0b1
+        title: 系统分享扩展收件通道
+    coding_conventions:
+        id: 7c1ed585-3d63-428c-97ab-d79c7532ac39
+        title: 系统分享扩展收件通道
+    overview:
+        id: 41d5c753-cd78-4552-9f43-5629a857a140
+        title: 系统分享扩展收件通道
+    tech_stack:
+        id: a0d58002-bdf2-4be2-8aa2-5ef24e336ddd
+        title: 系统分享扩展收件通道
+    unique_setup_and_commands:
+        id: 4dea0390-184a-43e9-9a2d-9ae0626d5a90
+        title: 系统分享扩展收件通道

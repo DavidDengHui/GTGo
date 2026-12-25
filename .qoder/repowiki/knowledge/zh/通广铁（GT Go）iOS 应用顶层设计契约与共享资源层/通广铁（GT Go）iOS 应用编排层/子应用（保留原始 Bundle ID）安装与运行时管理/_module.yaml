@@ -1,0 +1,26 @@
+schema_version: 1
+module_path: file_features/subapps
+title: 子应用（保留原始 Bundle ID）安装与运行时管理
+scope:
+    - GTGo/Features/SubApps/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 99d830d2-1325-482b-a0c6-40a8d308c9c5
+kk_ordinal: 4
+kk_cards:
+    architecture_design:
+        id: 50d2f702-53f9-402e-8bda-3a8df3b20554
+        title: 子应用（保留原始 Bundle ID）安装与运行时管理
+    coding_conventions:
+        id: 08468bf1-42d2-4404-9528-0181b2c50c68
+        title: 子应用（保留原始 Bundle ID）安装与运行时管理
+    overview:
+        id: 57e61afd-3031-495b-a4b7-2a9cccbaea67
+        title: 子应用（保留原始 Bundle ID）安装与运行时管理
+    tech_stack:
+        id: 3e619c10-9327-4ed5-8509-7c300965fdb4
+        title: 子应用（保留原始 Bundle ID）安装与运行时管理
+    unique_setup_and_commands:
+        id: 67caa8d3-ded2-40f4-9899-9dedac073435
+        title: 子应用（保留原始 Bundle ID）安装与运行时管理

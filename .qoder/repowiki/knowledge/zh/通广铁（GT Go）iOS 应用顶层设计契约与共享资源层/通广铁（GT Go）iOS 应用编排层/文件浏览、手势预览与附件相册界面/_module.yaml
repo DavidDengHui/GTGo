@@ -9,11 +9,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: data_services
-      reason: BrowserView 以 @StateObject 持有 DirectoryStatsStore，通过其目录统计懒加载缓存展示条目大小与数量。
-    - path: file_features/access_storage_settings
-      reason: StorageOverviewView 调用 router.path.append(.browser(url)) 跳转到 BrowserView 浏览具体目录。
-    - path: file_features/home_search_favorites
-      reason: HomeView/FavoritesView/SearchView 以 router.path.append(.browser/.attachments/.imageGallery) 跳转至 BrowserView/AllAttachmentsView/ImageGalleryView 渲染。
+      reason: BrowserView 持有并驱动 data_services 的 DirectoryStatsStore 懒加载目录统计。
 kk_module_id: 1f8441c0-21c5-4f51-b965-b7dea38d908b
 kk_cards:
     architecture_design:

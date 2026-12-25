@@ -1,0 +1,28 @@
+schema_version: 1
+module_path: sandbox
+title: hotd0g 沙箱逃逸与广铁通文件访问服务
+scope:
+    - GTGo/Sandbox/
+    - GTGo/Services/FileAccess.swift
+    - GTGo/Services/FileService.swift
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: c1127159-82de-4564-bfa6-c90fae47bf89
+kk_ordinal: 3
+kk_cards:
+    architecture_design:
+        id: fdf1bf14-6184-414f-8761-02e9a5a907e8
+        title: hotd0g 沙箱逃逸与广铁通文件访问服务
+    coding_conventions:
+        id: faa42b33-226f-4d52-b488-0925096cac97
+        title: hotd0g 沙箱逃逸与广铁通文件访问服务
+    overview:
+        id: 14d96aed-02ec-4fdf-9e43-6da9be53b512
+        title: hotd0g 沙箱逃逸与广铁通文件访问服务
+    tech_stack:
+        id: f5156205-6986-48e1-98c8-c5b6556f5ec1
+        title: hotd0g 沙箱逃逸与广铁通文件访问服务
+    unique_setup_and_commands:
+        id: 0d51e8cb-bf7e-434e-b66d-dd5a580dc522
+        title: hotd0g 沙箱逃逸与广铁通文件访问服务

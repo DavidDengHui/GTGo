@@ -31,6 +31,6 @@
 
 ## SideSign / AnisetteKit / CodeSignKit / GSACryptoKit / libdeflate
 侧载签名与 Apple 认证使用本地 vendored 的 SideStore SideSign 及其依赖，固定提交与本地补丁见 `Vendor/SideSignPackages/SOURCE.md`：
-- AnisetteKit：https://github.com/mahee96/AnisetteKit （AGPL-3.0-or-later，许可证见 `Vendor/SideSignPackages/AnisetteKit/LICENSE`）；本地补丁修复 Android ADI 本机 provisioning 平台声明、gsd→gsa 路由、独立短连接与错误响应摘要。
+- AnisetteKit：https://github.com/mahee96/AnisetteKit （AGPL-3.0-or-later，许可证见 `Vendor/SideSignPackages/AnisetteKit/LICENSE`）；本地补丁修复 Android ADI 本机 provisioning 平台声明、gsd→gsa 路由、独立短连接、错误响应摘要，并为 Anisette/Provisioning 请求增加带退避的重试与本机 ODA 下载进度回调。
 - SideSign：https://github.com/SideStore/SideSign ；CodeSignKit / GSACryptoKit：https://github.com/mahee96 ；libdeflate：https://github.com/SideStore/libdeflate （各自许可证保留在对应目录）。
 - GTGo 源码公开发布于 https://github.com/DavidDengHui/GTGo ，含对上述组件的本地修改，满足 AGPL/GPL 源码可获得性要求。

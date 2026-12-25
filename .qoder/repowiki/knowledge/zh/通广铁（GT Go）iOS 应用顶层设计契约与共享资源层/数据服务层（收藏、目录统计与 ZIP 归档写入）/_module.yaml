@@ -1,0 +1,29 @@
+schema_version: 1
+module_path: data_services
+title: 数据服务层（收藏、目录统计与 ZIP 归档写入）
+scope:
+    - GTGo/Services/DirectoryStatsStore.swift
+    - GTGo/Services/FavoritesStore.swift
+    - GTGo/Services/ZipWriter.swift
+source_files: []
+depends_on: []
+related_to:
+    - path: file_features/home_search_favorites
+      reason: AppModel.isFavorite 由 data_services 的 FavoritesStore 提供持久化，收藏网格与搜索批量操作复用该集合。
+    - path: sandbox
+      reason: FileService 的目录打包调用 data_services 的 ZipWriter.zip(directory:to:) 生成 ZIP 归档。
+kk_module_id: 20d1cab7-2a97-461e-baca-e215bf489207
+kk_ordinal: 4
+kk_cards:
+    architecture_design:
+        id: d951965a-c2a5-4ca8-976e-df0103143771
+        title: 数据服务层（收藏、目录统计与 ZIP 归档写入）
+    coding_conventions:
+        id: b63ad902-b250-4169-bf74-bf1a14d75beb
+        title: 数据服务层（收藏、目录统计与 ZIP 归档写入）
+    overview:
+        id: f11b87ad-9940-47c1-b142-b81c9ef89985
+        title: 数据服务层（收藏、目录统计与 ZIP 归档写入）
+    tech_stack:
+        id: 0f253c1f-a946-47ea-8b7b-a21f49068dd3
+        title: 数据服务层（收藏、目录统计与 ZIP 归档写入）

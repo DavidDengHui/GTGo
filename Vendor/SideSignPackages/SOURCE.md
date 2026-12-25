@@ -26,4 +26,11 @@
 - `SideSign/Sources/Constants.swift` 与 `Anisette/AnisetteDataManager.swift`：本机 ODA/remoteODA（Android ADI 库）在 provisioning 阶段使用 Android 平台声明，取得 adi.pb 后最终返回给登录流程的请求头切回调用方自定义或默认 Mac 平台声明。原因是 Apple 校验 provisioning 平台与 ADI 库来源一致（否则 PTM/TK HTTP 401/-29003），而 GSA 拒绝 Android 声明（HTTP 503）。
 - 本地测试已验证：本机 provisioning PTM/TK HTTP 200 并生成 `adi.pb`，GSA 正常返回凭据校验错误码 `-20970`；真机完整 Apple ID 登录仍需验收。
 
+本地功能补丁（6.13.1-beta.199，Anisette 登录稳定性修复）：
+
+- `AnisetteKit/Sources/AnisetteClient.swift`：远程/本机 Anisette HTTP 请求改为 4 次尝试并带 700/1500/2500ms 退避，每次使用独立 ephemeral URLSession（30s/60s 超时、无 cookie），仅对 408/5xx 与可恢复网络错误重试，响应体摘要保留以便诊断。
+- `SideSign/Sources/Anisette/RemoteAnisetteDataProvider.swift`：v3 `/v3/get_headers` 与应用 v1 回退 GET 共用带重试的请求器；`GetHeadersError` 直接上报，其余异常回退 v1；`/v3/provisioning_session` WebSocket 增加 3 次连接重试（600/1500ms）并仅对传输错误重试。
+- `SideSign/Sources/Anisette/AnisetteDataManager.swift`：本机 ODA 组件下载与 metadata/config/package 获取增加重试；`downloadAndCacheLibs` / `setupFromRemote` 增加进度回调，供登录页实时显示组件检查/获取/下载/解压/校验状态。
+- `SideSign/Sources/SideSign.swift`：导出 `AnisetteProvisioningError` 类型别名，供 App 判断 Anisette 线路错误并轮换线路重试。
+
 各包原始许可证/授权文件保留在各目录内。SideSign 负责 Apple Developer Portal 认证、证书/描述文件与 IPA 重签名；GTGo 只负责 UI、持久化、续签调度与基于本地回环的设备安装/卸载。

@@ -1,0 +1,28 @@
+schema_version: 1
+module_path: vendor_sidesign/gsa_crypto_kit
+title: GSA 认证密码学库（SRP-6a / 对称解密）
+scope:
+    - Vendor/SideSignPackages/GSACryptoKit/
+source_files: []
+depends_on: []
+related_to:
+    - path: vendor_sidesign/side_sign
+      reason: SideSign 的 Authentication 调用 GSACryptoKit 完成 GrandSlam SRP-6a 登录认证。
+similar_to:
+    - path: vendor_sidesign/code_sign_kit
+      reason: 两者均为纯 Swift 密码学实现（Mach-O 签名注入 vs SRP-6a 认证），结构平行但服务于签名与认证不同环节。
+kk_module_id: 2023a2e2-22ed-4d15-995d-7a6dbda57b7f
+kk_ordinal: 2
+kk_cards:
+    architecture_design:
+        id: 0613fa98-2608-488c-9eaa-918abe3ae289
+        title: GSA 认证密码学库（SRP-6a / 对称解密）
+    coding_conventions:
+        id: ab88100e-84e2-46b5-8bca-42c231bee7d2
+        title: GSA 认证密码学库（SRP-6a / 对称解密）
+    overview:
+        id: f72d6e2b-3a2f-4f1e-811d-faca9b62e34a
+        title: GSA 认证密码学库（SRP-6a / 对称解密）
+    tech_stack:
+        id: 619d28fb-9a1d-4cd4-a015-1f89414a67b6
+        title: GSA 认证密码学库（SRP-6a / 对称解密）

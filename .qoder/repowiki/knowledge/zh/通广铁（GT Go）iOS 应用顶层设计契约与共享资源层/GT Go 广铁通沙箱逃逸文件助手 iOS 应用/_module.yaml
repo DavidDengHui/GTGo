@@ -9,19 +9,15 @@ source_files: []
 depends_on: []
 related_to:
     - path: support
-      reason: GTIntents 通过 AppRouter.shared.enqueue(.latestChat/.search/.favorites/.selfFieldwork 等 PendingAction) 将 Siri 指令交由路由分发。
-    - path: file_features/browsing_preview_attachments
-      reason: GTGoApp 依 AppRouter 的 Route.browser/.attachments/.imageGallery 渲染 BrowserView/AllAttachmentsView/ImageGalleryView，BrowserView 反向 append Route.browser。
-    - path: file_features/access_storage_settings
-      reason: SettingsDashboardView/StorageOverviewView 通过 @EnvironmentObject AppModel 调用 storageOverview()/cleanDownloadCache() 并读写 TabFeatureFlags 控制的 AppTab 顺序。
+      reason: GTIntents 的快捷指令调用 AppRouter.shared.enqueue(.browse/.search/.favorites 等)，由 app_core 的 AppRouter 路由分发。
     - path: location_features
-      reason: GTGoApp 消费 AppRouter 的 PendingAction(.simulateLocation/.selfFieldwork) 调用 BlinkModel，并以 switchToTab(.location) 展现 MapScreen。
+      reason: app_core 的 GTGoApp 消费 .simulateLocation 待处理动作并调用 location 的 PairingService.decodePairingBase64 解析配对。
+    - path: share_extension
+      reason: ShareViewController 打开 gtgo://shared URL，由 app_core 的 GTGoApp URL 处理分支接收并触发收件箱处理。
     - path: attendance_features
-      reason: GTGoApp 以 AppTab.attendance 与 switchToTab(.attendance) 挂载 HCMWebViewPage，深链 attendance/web 直接切到该页。
-    - path: file_features/home_search_favorites
-      reason: HomeView/SearchView/FavoritesView 读取 @EnvironmentObject AppRouter，按 Route.search/.favorites 导航并调用 AppModel 搜索与收藏接口。
-    - path: sandbox
-      reason: AppModel 调用 FileAccess/FileService 枚举广铁通容器、搜索、计算存储并执行分享与清理。
+      reason: app_core 的 AppRouter 定义 .openHCMPage(HCMPage) 动作，HCMPage 由 attendance 的 HCMWebViewPage 定义并消费。
+    - path: file_features/subapps
+      reason: app_core 的 GTGoApp 处理 .openSubApps/.launchSubApp 动作并调用 router.openSubAppsList() 进入 SubApps 界面。
 kk_module_id: 04b2f4bc-374d-4d36-916a-b9c70a9c6ef3
 kk_cards:
     architecture_design:

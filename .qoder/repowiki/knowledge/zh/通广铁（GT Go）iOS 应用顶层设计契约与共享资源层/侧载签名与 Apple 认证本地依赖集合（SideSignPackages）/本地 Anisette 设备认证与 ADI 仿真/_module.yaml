@@ -1,0 +1,28 @@
+schema_version: 1
+module_path: vendor_sidesign/anisette_kit
+title: 本地 Anisette 设备认证与 ADI 仿真
+scope:
+    - Vendor/SideSignPackages/AnisetteKit/
+source_files: []
+depends_on: []
+related_to:
+    - path: vendor_sidesign/side_sign
+      reason: SideSign 的 AnisetteDataManager 调用 AnisetteKit 在本地生成 Anisette 认证头。
+kk_module_id: 71affe07-d9ce-4138-9718-71eed0334516
+kk_ordinal: 3
+kk_cards:
+    architecture_design:
+        id: 251c55d7-a053-43a9-a497-a3f690407324
+        title: 本地 Anisette 设备认证与 ADI 仿真
+    coding_conventions:
+        id: 632c432e-fce2-41d1-b3f6-79b81f663127
+        title: 本地 Anisette 设备认证与 ADI 仿真
+    overview:
+        id: 32121bb9-d19a-432a-a52e-073fe8b048f8
+        title: 本地 Anisette 设备认证与 ADI 仿真
+    tech_stack:
+        id: 37af37d7-0f5e-4b75-9686-fb6523f7be10
+        title: 本地 Anisette 设备认证与 ADI 仿真
+    unique_setup_and_commands:
+        id: 384a15fd-362b-4ae9-996e-9e3fe54da55b
+        title: 本地 Anisette 设备认证与 ADI 仿真

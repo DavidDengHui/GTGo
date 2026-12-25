@@ -7,6 +7,11 @@
 //
 
 import Foundation
+import AnisetteKit
+
+/// 暴露 AnisetteKit 的 provisioning 错误类型，便于上层区分「线路/网络失败」与登录凭据错误。
+public typealias AnisetteProvisioningError = AnisetteKit.AnisetteError
+
 #if !canImport(Darwin)
 @_exported import FoundationNetworking
 

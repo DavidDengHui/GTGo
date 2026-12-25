@@ -1,0 +1,20 @@
+schema_version: 1
+module_path: vendor_sidesign
+title: 侧载签名与 Apple 认证本地依赖集合（SideSignPackages）
+scope:
+    - Vendor/SideSignPackages/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: bf9727ea-d43e-4b54-905e-8f42fc007c51
+kk_ordinal: 9
+kk_cards:
+    architecture_design:
+        id: 3221ddb3-cde4-4ed5-bf8d-17efb02d0b79
+        title: 侧载签名与 Apple 认证本地依赖集合（SideSignPackages）
+    overview:
+        id: c088bf3c-d941-43a5-9dc1-f4170b395b06
+        title: 侧载签名与 Apple 认证本地依赖集合（SideSignPackages）
+    tech_stack:
+        id: fc965ebd-9c7a-42e4-9f0f-6c7a24053457
+        title: 侧载签名与 Apple 认证本地依赖集合（SideSignPackages）

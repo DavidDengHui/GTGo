@@ -1,0 +1,26 @@
+schema_version: 1
+module_path: vendor_sidesign/code_sign_kit
+title: Mach-O 代码签名与 CMS 签名工具包
+scope:
+    - Vendor/SideSignPackages/CodeSignKit/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: aceb0ad3-6ac8-43bf-afe5-f46b78d4322f
+kk_ordinal: 1
+kk_cards:
+    architecture_design:
+        id: ab078dab-50fc-4292-9f0b-ca104f192639
+        title: Mach-O 代码签名与 CMS 签名工具包
+    coding_conventions:
+        id: 0551ec78-641f-4a18-8318-b6893e51507a
+        title: Mach-O 代码签名与 CMS 签名工具包
+    overview:
+        id: 93f9f631-8247-4bde-98ea-b1ada1ab3177
+        title: Mach-O 代码签名与 CMS 签名工具包
+    tech_stack:
+        id: dbea5412-0423-4f04-860f-c4690d5b18b7
+        title: Mach-O 代码签名与 CMS 签名工具包
+    unique_setup_and_commands:
+        id: 86d8d5a1-2ff1-4585-95ca-52197cfacf49
+        title: Mach-O 代码签名与 CMS 签名工具包

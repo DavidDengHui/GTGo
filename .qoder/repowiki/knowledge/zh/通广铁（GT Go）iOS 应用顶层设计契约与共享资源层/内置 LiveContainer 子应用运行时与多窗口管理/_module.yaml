@@ -1,0 +1,32 @@
+schema_version: 1
+module_path: guest_runtime
+title: 内置 LiveContainer 子应用运行时与多窗口管理
+scope:
+    - GuestRuntime/
+source_files: []
+depends_on: []
+related_to:
+    - path: location_features
+      reason: location 的 LiveContainerBridge 检测 guest_runtime 的 LiveContainer 宿主环境并据此切换 gtgo:// URL scheme。
+    - path: file_features/subapps
+      reason: SubAppRuntime/SubAppManager 调用 GTGuestRuntime 的 prepareHostEnvironment、prepareGuestBundle、relaunchIntoGuest 启动子应用。
+    - path: build
+      reason: scripts/build_guest_runtime.sh 编译 GuestRuntime 的 LiveContainer/TweakLoader/LiveProcess 产物，供内置子应用运行时使用。
+kk_module_id: 14ac6d95-e4ae-4783-8544-351d55c78620
+kk_ordinal: 11
+kk_cards:
+    architecture_design:
+        id: d0f214da-9a56-4f4c-b116-1a81f6373986
+        title: 内置 LiveContainer 子应用运行时与多窗口管理
+    coding_conventions:
+        id: 2723b5f5-2f5e-462a-af4f-9e00cc3dc563
+        title: 内置 LiveContainer 子应用运行时与多窗口管理
+    overview:
+        id: 3d013c4a-c83e-48b0-b252-7a2b4fae74f8
+        title: 内置 LiveContainer 子应用运行时与多窗口管理
+    tech_stack:
+        id: 5899ed11-9ef2-4101-911d-1703055344c1
+        title: 内置 LiveContainer 子应用运行时与多窗口管理
+    unique_setup_and_commands:
+        id: 75ec40e4-97fe-4db4-b1db-f220cc4be95a
+        title: 内置 LiveContainer 子应用运行时与多窗口管理

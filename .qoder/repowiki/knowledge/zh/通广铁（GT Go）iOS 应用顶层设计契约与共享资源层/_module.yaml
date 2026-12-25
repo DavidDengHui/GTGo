@@ -18,7 +18,7 @@ kk_cards:
         id: 2f3df625-155a-44e6-8f1f-46f84530c1f1
         title: 通广铁（GT Go）iOS 应用顶层设计契约与共享资源层
     coding_conventions:
-        id: 56eda22b-12ab-4079-9dc1-146abdab9d70
+        id: f680f841-ad37-451a-8a0d-1ada8c5658ff
         title: 通广铁（GT Go）iOS 应用顶层设计契约与共享资源层
     overview:
         id: b82e7939-d6e0-4a91-b64e-60c3d0184fc2
@@ -31,7 +31,7 @@ kk_cards:
         title: 通广铁（GT Go）iOS 应用顶层设计契约与共享资源层
     build_system:
         id: a8dd645c-6870-46aa-95dd-dbfed26392fd
-        title: Xcode 原生构建、idevice FFI 静态链接与面向侧载的未签名 IPA 打包体系
+        title: Xcode 原生构建、内置 LiveContainer 子应用运行时编译、GTGoShare 分享扩展与面向侧载的未签名 IPA 打包体系
     configuration_system:
         id: d86072c8-947c-40d4-bb95-ab7b788a87ca
         title: iOS 原生构建配置、UserDefaults 运行时偏好与 appcast 更新通道
@@ -43,7 +43,7 @@ kk_cards:
         title: GTGo 错误处理体系：LocalizedError 中文错误枚举 + AppModel 集中弹窗 + 崩溃兜底记录
     frontend_style:
         id: 8b7112f9-cb33-43df-abff-b0a9cddfbc97
-        title: SwiftUI 原生优先设计体系：DESIGN.md 契约 + Theme 设计令牌 + Design/Components 共享组件层
+        title: SwiftUI 原生优先 + 系统液态玻璃、自适应色阶与 iOS 15 兼容层：DESIGN.md 契约 + AppearanceStore/Theme/Compatibility/Components/NativeSelection 共享层
     logging_system:
         id: 8387a8c0-92d6-490f-a2df-c3923f44d9d3
         title: 日志系统：三个独立的专项诊断日志通道

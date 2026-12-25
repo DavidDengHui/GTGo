@@ -1,0 +1,27 @@
+schema_version: 1
+module_path: vendor_sidesign/side_sign
+title: 侧载重签名与 Apple 开发者认证引擎（SideSign）
+scope:
+    - Vendor/SideSignPackages/SideSign/
+source_files: []
+depends_on: []
+related_to:
+    - path: vendor_sidesign/code_sign_kit
+      reason: SideSign 的 CodeSignerAPI 调用 CodeSignKit 进行 Mach-O 解析与签名注入。
+kk_module_id: 8461adc4-e663-4133-aa38-f8fb90c77cec
+kk_cards:
+    architecture_design:
+        id: e3b90fd7-0afe-4c43-b7a4-8e2aecd0af40
+        title: 侧载重签名与 Apple 开发者认证引擎（SideSign）
+    coding_conventions:
+        id: 2b2d0417-b516-4251-924c-7631663c63ad
+        title: 侧载重签名与 Apple 开发者认证引擎（SideSign）
+    overview:
+        id: 3f79bd2d-18b1-400a-b03c-7e595ae09ea6
+        title: 侧载重签名与 Apple 开发者认证引擎（SideSign）
+    tech_stack:
+        id: 635bd5ba-34c0-481d-acc6-3972329c9efb
+        title: 侧载重签名与 Apple 开发者认证引擎（SideSign）
+    unique_setup_and_commands:
+        id: 8663327d-5be8-436c-92f1-1742d6166ab1
+        title: 侧载重签名与 Apple 开发者认证引擎（SideSign）

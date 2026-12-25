@@ -123,6 +123,8 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.13.0-beta.198（Build 198，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.13.1-beta.199（Build 199，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.13.1 修复侧载 Apple ID 登录：自动 Anisette 线路增加请求级/Provisioning WebSocket 级/整流程重试与退避，剔除失效的 Windows 线路并只选 macOS ADI 服务器；本机 ODA 增加组件检查/获取/下载/解压/校验实时进度，本机线路不可用时自动回退远程线路并展示原因，同时将常见 GSA 错误码转为中文提示。
 
 6.12 子应用运行时源码位于 `GuestRuntime/`，构建脚本自动将 TweakLoader.dylib 与 GTLiveProcess.appex 编入 App；许可证与移植说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

@@ -7,7 +7,13 @@ scope:
     - GTGo/Features/Settings/
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: location_features
+      reason: Settings 的 DevicePairingSheetView 注入 location 的 PairingService，并调用其设备配对入口。
+    - path: attendance_features
+      reason: AttendanceSettingsView 与 HCMWebViewPage/WeChatJSBridge 共用 @AppStorage 键 hcm.webUA、hcm.tabPage、hcm.punchCustomLocation、hcm.punchPlaceId。
+    - path: sandbox
+      reason: AccessSetupView/HotdogSupport 调用 SandboxEscape.shared() 的 hotdogHasCarrier、probeHotdogService 检测沙箱逃逸通道。
 kk_module_id: 4928fed5-f676-4715-b955-669bcf0b6736
 kk_ordinal: 2
 kk_cards:
@@ -15,14 +21,11 @@ kk_cards:
         id: 742e5432-c3df-4e7f-9dee-115a3f44c40a
         title: 沙箱访问状态、存储概览与功能设置中心
     coding_conventions:
-        id: 6203b981-91f6-4777-b633-35d4c391f2df
+        id: f5dd4e11-7f52-4fee-90ff-8dcabfdf99a4
         title: 沙箱访问状态、存储概览与功能设置中心
     overview:
         id: 51cfef87-f987-4d32-8ed0-000d73e690ca
         title: 沙箱访问状态、存储概览与功能设置中心
     tech_stack:
-        id: c55ef20f-1d66-4a7a-ae48-4a6eb9d3628a
-        title: 沙箱访问状态、存储概览与功能设置中心
-    unique_setup_and_commands:
-        id: d9aad94e-497d-470d-a7e9-5c5fbcfd9e8b
+        id: ec58dde7-e164-4edf-97e5-6a0e1c4398ae
         title: 沙箱访问状态、存储概览与功能设置中心

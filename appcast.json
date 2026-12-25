@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.13.1-beta.199",
+              "buildVersion": "199",
+              "date": "2026-12-25T20:32:00Z",
+              "size": 6659912,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.13.1-beta.199/GTGo-beta-6.13.1-199.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.13.1-beta.199/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 修复自动 Anisette 线路在 Apple provisioning 随机断连时全部报错：Anisette HTTP 与 Provisioning WebSocket 增加带退避的自动重试，移除失效 Windows 线路，自动模式仅使用 macOS ADI 服务器。\n- 修复本机 ODA 模式无下载反馈/直接报错：登录页实时显示组件检查、获取信息、下载、解压、校验与凭据生成进度；首次会真实下载 ADI 库；本机线路不可用时自动回退远程服务器并提示原因。\n- 常见 GSA 登录错误（-20970、-22406、503、身份被拒、验证码/密码错误等）改为明确中文提示；密码与验证码错误、用户取消不再触发线路重试。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.13.0-beta.198",
               "buildVersion": "198",
               "date": "2026-12-25T18:32:26Z",

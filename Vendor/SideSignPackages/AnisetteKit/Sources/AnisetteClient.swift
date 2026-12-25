@@ -324,33 +324,74 @@ extension AnisetteClient {
     }
 
     private func sendRequest(_ req: URLRequest, step: String, endpointName: String) async throws -> (data: Data, response: URLResponse) {
-        var request = req
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 30
-        config.timeoutIntervalForResource = 60
-        config.httpShouldSetCookies = false
-        config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        let session = URLSession(configuration: config)
-        defer { session.finishTasksAndInvalidate() }
-        let data: Data
-        let resp: URLResponse
-        do {
-            (data, resp) = try await session.data(for: request)
-        } catch {
-            verboseLog("[AnisetteKit] \(step) request failed: \(error)")
-            throw error
+        // Apple 的 provisioning 边缘节点会间歇性直接断开连接（NSURLError -1005 / -1001），
+        // 单次失败不代表当前客户端标识或线路不可用；在同一次 provisioning 流程内退避重试，
+        // 避免异常直接暴露给上层导致 12 条线路连续失败。
+        let maxAttempts = 4
+        let retryDelaysMilliseconds: [UInt64] = [700, 1500, 2500]
+        var lastError: Error?
+
+        for attempt in 1...maxAttempts {
+            try Task.checkCancellation()
+            var request = req
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            let config = URLSessionConfiguration.ephemeral
+            config.timeoutIntervalForRequest = 30
+            config.timeoutIntervalForResource = 60
+            config.httpShouldSetCookies = false
+            config.requestCachePolicy = .reloadIgnoringLocalCacheData
+            let session = URLSession(configuration: config)
+            defer { session.finishTasksAndInvalidate() }
+
+            do {
+                let (data, resp) = try await session.data(for: request)
+                let statusCode = (resp as? HTTPURLResponse)?.statusCode ?? -1
+                verboseLog("[AnisetteKit] \(step) HTTP status: \(statusCode) (attempt \(attempt)/\(maxAttempts))")
+                if statusCode == 200 {
+                    return (data, resp)
+                }
+                let body = String(data: data, encoding: .utf8)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let detail = body.isEmpty ? "" : "：\(String(body.prefix(600)))"
+                let httpError = AnisetteError.httpError(
+                    statusCode: statusCode,
+                    message: "\(endpointName) endpoint returned HTTP \(statusCode)\(detail)"
+                )
+                lastError = httpError
+                guard attempt < maxAttempts, Self.isRetryableProvisioningStatus(statusCode) else {
+                    throw httpError
+                }
+                let delay = retryDelaysMilliseconds[attempt - 1]
+                debugLog("[AnisetteKit] \(step) HTTP \(statusCode)，\(delay)ms 后重试（\(attempt + 1)/\(maxAttempts)）")
+                try await Task.sleep(nanoseconds: delay * 1_000_000)
+            } catch let urlError as URLError where Self.isRetryableProvisioningURLError(urlError) && attempt < maxAttempts {
+                lastError = urlError
+                let delay = retryDelaysMilliseconds[attempt - 1]
+                debugLog("[AnisetteKit] \(step) 网络异常 \(urlError.code.rawValue)，\(delay)ms 后重试（\(attempt + 1)/\(maxAttempts)）")
+                try await Task.sleep(nanoseconds: delay * 1_000_000)
+            } catch {
+                verboseLog("[AnisetteKit] \(step) request failed: \(error)")
+                throw error
+            }
         }
-        let statusCode = (resp as? HTTPURLResponse)?.statusCode ?? -1
-        verboseLog("[AnisetteKit] \(step) HTTP status: \(statusCode)")
-        guard statusCode == 200 else {
-            let body = String(data: data, encoding: .utf8)?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let detail = body.isEmpty ? "" : "：\(String(body.prefix(600)))"
-            throw AnisetteError.httpError(statusCode: statusCode,
-                                          message: "\(endpointName) endpoint returned HTTP \(statusCode)\(detail)")
+
+        throw lastError ?? AnisetteError.invalidResponse(reason: "\(endpointName) request failed")
+    }
+
+    private static func isRetryableProvisioningURLError(_ error: URLError) -> Bool {
+        switch error.code {
+        case .networkConnectionLost, .timedOut, .cannotConnectToHost, .dnsLookupFailed,
+             .notConnectedToInternet, .resourceUnavailable, .internationalRoamingOff,
+             .dataNotAllowed, .secureConnectionFailed:
+            return true
+        default:
+            return false
         }
-        return (data, resp)
+    }
+
+    private static func isRetryableProvisioningStatus(_ statusCode: Int) -> Bool {
+        // 5xx（含 Apple 临时 503）与 408 可重试；4xx 多为内容级拒绝，直接失败交给上层切换线路。
+        statusCode == 408 || (500...599).contains(statusCode)
     }
 
     private func createRequest(
