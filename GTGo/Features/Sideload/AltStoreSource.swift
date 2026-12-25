@@ -29,6 +29,26 @@ struct SideloadSource: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+/// 内置默认软件源：首次启动自动加入一次，用户删除后不再自动恢复。
+enum DefaultSideloadSources {
+    static let thubURL = "https://thub-sajbma2ryjz.qoder.zone/functions/v1/app/altstore.json"
+
+    static let all: [SideloadSource] = [
+        SideloadSource(
+            id: UUID(),
+            name: "阿灰de小黑屋",
+            identifier: "com.daviddenghui.toolshub",
+            subtitle: "小工具，大妙用！",
+            iconURL: "https://thub-sajbma2ryjz.qoder.zone/assets/logo-512.png",
+            website: "https://thub-sajbma2ryjz.qoder.zone",
+            url: thubURL,
+            addedAt: Date(),
+            lastRefreshedAt: nil,
+            localFileName: nil
+        )
+    ]
+}
+
 struct AltStoreFeed: Sendable {
     let name: String
     let identifier: String

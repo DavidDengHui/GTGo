@@ -10,6 +10,7 @@ struct GTGoApp: App {
     @StateObject private var appearance = AppearanceStore.shared
 
     init() {
+        TabFeatureFlags.migrateDefaultsIfNeeded()
         let tabBarAppearance = UITabBarAppearance()
         if #available(iOS 26.0, *) {
             // iOS 26+ 悬浮 TabBar 使用系统玻璃材质；保持透明让页面透到底边。

@@ -227,6 +227,7 @@ final class SideloadManager: ObservableObject {
 
     private static let activeAccountIDKey = "sideload.activeAccountID"
     private static let bundleOwnersKey = "sideload.bundleOwners"
+    private static let defaultSourcesSeededKey = "sideload.defaultSourcesSeeded.v1"
 
     private init() {
         if let raw = UserDefaults.standard.string(forKey: Self.activeAccountIDKey) {
@@ -336,6 +337,7 @@ final class SideloadManager: ObservableObject {
         accounts = SideloadStore.loadAccounts()
         library = SideloadStore.loadLibrary()
         sources = SideloadStore.loadSources()
+        seedDefaultSourcesIfNeeded()
         if let id = activeAccountID, accounts.contains(where: { $0.id == id }) {
             // keep current selection
         } else {
@@ -345,6 +347,24 @@ final class SideloadManager: ObservableObject {
             }
         }
         rescheduleNotifications()
+    }
+
+    private func seedDefaultSourcesIfNeeded() {
+        guard !defaults.bool(forKey: Self.defaultSourcesSeededKey) else { return }
+        let existing = Set(sources.map { normalizedSourceURL($0.url) })
+        let missing = DefaultSideloadSources.all.filter {
+            !existing.contains(normalizedSourceURL($0.url))
+        }
+        if !missing.isEmpty {
+            let updated = sources + missing
+            do {
+                try SideloadStore.saveSources(updated)
+                sources = updated
+            } catch {
+                return
+            }
+        }
+        defaults.set(true, forKey: Self.defaultSourcesSeededKey)
     }
 
     func handleForeground() async {

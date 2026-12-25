@@ -29,7 +29,7 @@ struct DevicePairingSheetView: View {
 
                 Section {
                     step(1, "连接 Wi-Fi 或开启个人热点。")
-                    step(2, "点「自动配对」：优先从 SideStore 获取经典配对，否则启动本机自动配对。")
+                    step(2, "点「自动配对」：优先从 SideStore 获取经典配对；没有 SideStore 时启动本机系统配对（仅 RPPairing）。")
                     step(3, "位置与侧载共用同一份配对记录，直连不占用 VPN。")
                 } header: {
                     Text("说明")
@@ -135,7 +135,7 @@ struct DevicePairingSheetView: View {
             Button { pairing.startClassicPairing() } label: {
                 Label("尝试本机经典配对（需系统信任）", systemImage: "person.badge.key")
             }
-            Text("自动配对优先读取 SideStore 的经典配对；没有 SideStore 时启动本机自动配对。")
+            Text("免 VPN 直连需要电脑端 iLoader / idevice_pair 生成的经典配对文件；iOS 27 本机配对仅生成 RPPairing，不能单独用于免 VPN 直连。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

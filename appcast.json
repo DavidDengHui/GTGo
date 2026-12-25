@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.9.0-beta.193",
+              "buildVersion": "193",
+              "date": "2026-12-25T17:50:00Z",
+              "size": 6167993,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.9.0-beta.193/GTGo-beta-6.9.0-193.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.9.0-beta.193/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 新增内置默认软件源「阿灰de小黑屋」（https://thub-sajbma2ryjz.qoder.zone/functions/v1/app/altstore.json），首次启动自动加入一次，用户删除后不再自动恢复；\n- 全新安装默认只启用「文件」与「位置」功能（侧载、人资默认关闭，可在设置中开启；旧版本升级保留原有侧载启用状态）；\n- 设备配对说明更新：iOS 27 本机自配对仅生成 RPPairing，免 VPN 直连仍需电脑端 iLoader / idevice_pair 生成的经典配对文件。\n最低系统 iOS 15.0；真机完整安装与真机配对待验收。"
+            },
+            {
               "version": "6.8.4-beta.192",
               "buildVersion": "192",
               "date": "2026-12-25T11:55:00Z",

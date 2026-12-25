@@ -106,7 +106,7 @@ final class PairingService: ObservableObject {
     func startLocalRPPairing() {
         guard !isBusy else { return }
         guard #available(iOS 27.0, *) else {
-            status = "本机自动配对需 iOS 27；其他系统请从 SideStore 获取或导入配对文件。"
+            status = "本机系统配对需 iOS 27（仅生成 RPPairing）；免 VPN 直连请从 SideStore 获取或导入经典配对文件。"
             return
         }
         guard NetworkStatus.hasWiFiAddress else {
