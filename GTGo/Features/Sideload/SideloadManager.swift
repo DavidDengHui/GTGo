@@ -2218,6 +2218,38 @@ final class SideloadManager: ObservableObject {
         }
     }
 
+    /// 检测仍在本机安装、且通过 GT Go 侧载的应用（用于禁止在未卸载时关闭侧载功能）。
+    func installedGTGoAppNames() -> [String] {
+        var installedIDs = Self.accountInstalledBundleIDs(localApps: installedApps)
+        var namesByID: [String: String] = [:]
+        for app in installedApps where !app.isLeftoverData {
+            namesByID[app.bundleIdentifier.lowercased()] = app.name
+        }
+        for item in library {
+            let key = (item.signedBundleIdentifier ?? item.bundleIdentifier).lowercased()
+            if namesByID[key] == nil { namesByID[key] = item.name }
+            if namesByID[item.bundleIdentifier.lowercased()] == nil {
+                namesByID[item.bundleIdentifier.lowercased()] = item.name
+            }
+        }
+        var names: [String] = []
+        var seen = Set<String>()
+        for installedID in installedIDs {
+            let key = installedID.lowercased()
+            let legacySuffix = key.range(of: "\\.gtgo[0-9a-z]{6}$", options: .regularExpression) != nil
+            let libraryMatch = library.contains { item in
+                let mainID = item.bundleIdentifier.lowercased()
+                let signedID = item.signedBundleIdentifier?.lowercased() ?? ""
+                let matches = mainID == key || (!signedID.isEmpty && signedID == key)
+                return matches && (item.expirationDate != nil || !signedID.isEmpty)
+            }
+            guard legacySuffix || libraryMatch else { continue }
+            let name = namesByID[key] ?? key
+            if seen.insert(key).inserted { names.append(name) }
+        }
+        return names.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
     // MARK: - 到期通知与自动续签
 
     func dueItemIDs(now: Date = Date()) -> [UUID] {

@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.11.1-beta.196",
+              "buildVersion": "196",
+              "date": "2026-12-25T20:40:00Z",
+              "size": 6317721,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.11.1-beta.196/GTGo-beta-6.11.1-196.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.11.1-beta.196/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 设置页「设备配对」仅在位置或侧载任一启用时显示；\n- 关闭侧载前检查仍安装的 GT Go 渠道应用（.GTGoXXXXXX 包名或书库已安装项），存在时禁止关闭并提示先卸载。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.11.0-beta.195",
               "buildVersion": "195",
               "date": "2026-12-25T20:30:00Z",

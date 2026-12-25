@@ -13,6 +13,7 @@ struct SettingsDashboardView: View {
     @State private var showPermissionSheet = false
     @State private var showUpdateSheet = false
     @State private var showPairingSheet = false
+    @State private var blockedSideloadApps: [String] = []
     @State private var confirmRestart = false
     @State private var settingsTab: AppTab?
     @State private var showShortcutMenu = false
@@ -179,6 +180,14 @@ struct SettingsDashboardView: View {
         } message: {
             Text("至少保留一个功能标签。")
         }
+        .alert("无法关闭侧载", isPresented: Binding(
+            get: { !blockedSideloadApps.isEmpty },
+            set: { if !$0 { blockedSideloadApps = [] } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text("请先卸载通过 GT Go 侧载的应用：\(blockedSideloadApps.joined(separator: "、"))。")
+        }
     }
 
     private var pairingEntryEnabled: Bool {
@@ -253,6 +262,14 @@ struct SettingsDashboardView: View {
                     Toggle(tab.title, isOn: Binding(
                         get: { tabFlags[tab] ?? tab.isEnabled() },
                         set: { newValue in
+                            if tab == .sideload && !newValue {
+                                let blockers = SideloadManager.shared.installedGTGoAppNames()
+                                if !blockers.isEmpty {
+                                    blockedSideloadApps = blockers
+                                    tabFlags[tab] = true
+                                    return
+                                }
+                            }
                             var flags = tabFlags
                             flags[tab] = newValue
                             let onCount = flags.values.filter { $0 }.count
