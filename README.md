@@ -65,7 +65,7 @@
   - Apple ID 登录（SideSign / Apple Developer Portal，远程 Anisette；仅保存会话与证书，不保存密码）；
   - 自动创建/复用开发证书与设备描述文件，支持主应用与 `.appex` 扩展的 Bundle ID/描述文件；
   - IPA 书库：导入 `.ipa`、解析 Bundle ID/版本/扩展、重签名安装、续签、删除；
-  - 本机应用：列表本地快速扫描（hotd0g 容器 + LaunchServices 信息 + getattrlistbulk 目录测量），卸载应用经 Wi-Fi/热点本机回环直连 RSD 安装服务执行，支持多选批量卸载；
+  - 本机应用：真机经经典配对调用 installation_proxy 精准读取应用列表与安装信息（模拟器保留本地容器扫描用于界面验证），按 ProfileValidated/SignerIdentity/Entitlements/iTunesMetadata 分类并从 iTunesMetadata.plist 读取商店应用归属 Apple ID，支持多选卸载与缓存清理；卸载应用经 Wi-Fi/热点本机回环直连 RSD 安装服务执行；
   - 账户应用查询：显示 Apple Developer 账户下的 App ID（主应用与扩展各占一个，包含未安装到本机的应用）及描述文件数量，可区分已安装/书库/未安装；免费账号最多 10 个 App ID，约一周后过期，同包名会复用已有 App ID 不重复占用；
   - 指定应用续签：深链 `gtgo://renew?bundleId=com.example.app`、App Intent 可选「应用 ID」参数；主屏快捷「一键续签」可在侧载设置中选择具体目标应用（默认全部）；
   - Anisette 模式：自动选择（服务列表故障转移）、手动选择、自定义服务器、本机（首次使用联网下载 ODA/ADI 组件）。远程模式把 Anisette 请求交给服务器；本机模式在设备内用 Unicorn/ADI 生成请求头，不需要远程 Anisette 服务器；本机 ODA 的 Android ADI 库按要求以 Android 平台声明完成 Apple provisioning 并改走 gsa.apple.com，生成登录头时使用 Mac 平台声明，同时每次请求使用独立短连接，修复本机登录在 PTM/TK 阶段返回 HTTP 401/-29003 与间歇连接失败；
