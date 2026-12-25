@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.8.1-beta.189",
+              "buildVersion": "189",
+              "date": "2026-12-25T07:30:00Z",
+              "size": 6134363,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.8.1-beta.189/GTGo-beta-6.8.1-189.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.8.1-beta.189/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 侧载主页：移除右上角「续签全部 / 刷新」按钮；账户应用区保留「刷新账户应用」；IPA 书库每行右侧独立有效期倒计时/「安装」按钮，点击单独续签或安装，书库底部提供「全部续签」；\n- 安装成功后首次按证书弹出信任引导，提示到 设置 → 通用 → VPN 与设备管理 → 开发者 App 信任对应 Apple ID，并尝试打开管理页；详情页附信任说明；\n- 相同 Team ID 下已创建的 .GTGoXXXXXX App ID 会被复用，不重复占用配额；\n- 保持 6.8.0 的导入自动安装、统一 .GTGoXXXXXX 尾缀与上传超时修复（300 秒 / 128 KB 分块）。\n最低系统 iOS 15.0；真实安装/信任跳转/上传超时修复与系统分享扩展 App Group 权限待真机验收。"
+            },
+            {
               "version": "6.8.0-beta.188",
               "buildVersion": "188",
               "date": "2026-12-25T06:10:00Z",
