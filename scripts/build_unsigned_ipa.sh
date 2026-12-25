@@ -60,6 +60,10 @@ fi
 xcrun strip -S -x "$STAGE_APP/GTGo" 2>/dev/null
 # Embed entitlements (App Groups) via ad-hoc signature so sideload signers
 # preserve/register them; without this the sandbox escape has no group.
+if [ -d "$STAGE_APP/PlugIns/GTGoShare.appex" ]; then
+  xattr -cr "$STAGE_APP/PlugIns/GTGoShare.appex"
+  codesign -f -s - --entitlements "$ROOT/Config/GTGoShare.entitlements" "$STAGE_APP/PlugIns/GTGoShare.appex"
+fi
 codesign -f -s - --entitlements "$ROOT/Config/GTGo.entitlements" "$STAGE_APP/GTGo"
 
 mkdir -p build

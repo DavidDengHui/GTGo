@@ -8,9 +8,24 @@
 
 /* Begin PBXBuildFile section */
 		A60000000000000000000001 /* SideSign in Frameworks */ = {isa = PBXBuildFile; productRef = A60000000000000000000003 /* SideSign */; };
+		C10000000000000000000001 /* GTGoShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C10000000000000000000002 /* GTGoShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B10000000000000000000008 /* GTGoUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000001 /* GTGoUITests.swift */; };
 		B20000000000000000000002 /* GTGo/DemoContainer in Resources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001 /* GTGo/DemoContainer */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		C1000000000000000000000C /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				C10000000000000000000001 /* GTGoShare.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXContainerItemProxy section */
 		B10000000000000000000009 /* PBXContainerItemProxy */ = {
@@ -20,6 +35,13 @@
 			remoteGlobalIDString = A10000000000000000000006;
 			remoteInfo = GTGo;
 		};
+		C10000000000000000000003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C10000000000000000000008;
+			remoteInfo = GTGoShare;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
@@ -27,12 +49,18 @@
 		B10000000000000000000001 /* GTGoUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GTGoUITests.swift; sourceTree = "<group>"; };
 		B10000000000000000000002 /* GTGoUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GTGoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B20000000000000000000001 /* GTGo/DemoContainer */ = {isa = PBXFileReference; lastKnownFileType = folder; path = GTGo/DemoContainer; sourceTree = "<group>"; };
+		C10000000000000000000002 /* GTGoShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GTGoShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A10000000000000000000004 /* GTGo */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = GTGo;
+			sourceTree = "<group>";
+		};
+		C10000000000000000000004 /* GTGoShare */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = GTGoShare;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -53,6 +81,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C10000000000000000000006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -60,6 +95,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000004 /* GTGo */,
+				C10000000000000000000004 /* GTGoShare */,
 				B20000000000000000000001 /* GTGo/DemoContainer */,
 				B10000000000000000000003 /* GTGoUITests */,
 				A10000000000000000000003 /* Products */,
@@ -70,6 +106,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000005 /* GTGo.app */,
+				C10000000000000000000002 /* GTGoShare.appex */,
 				B10000000000000000000002 /* GTGoUITests.xctest */,
 			);
 			name = Products;
@@ -93,10 +130,12 @@
 				A10000000000000000000007 /* Sources */,
 				A10000000000000000000008 /* Frameworks */,
 				A10000000000000000000009 /* Resources */,
+				C1000000000000000000000C /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				C1000000000000000000000D /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000004 /* GTGo */,
@@ -127,6 +166,26 @@
 			productReference = B10000000000000000000002 /* GTGoUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		C10000000000000000000008 /* GTGoShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C1000000000000000000000B /* Build configuration list for PBXNativeTarget "GTGoShare" */;
+			buildPhases = (
+				C10000000000000000000005 /* Sources */,
+				C10000000000000000000006 /* Frameworks */,
+				C10000000000000000000007 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				C10000000000000000000004 /* GTGoShare */,
+			);
+			name = GTGoShare;
+			productName = GTGoShare;
+			productReference = C10000000000000000000002 /* GTGoShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -138,6 +197,9 @@
 				LastUpgradeCheck = 2720;
 				TargetAttributes = {
 					A10000000000000000000006 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					C10000000000000000000008 = {
 						CreatedOnToolsVersion = 27.2;
 					};
 				};
@@ -162,6 +224,7 @@
 			targets = (
 				A10000000000000000000006 /* GTGo */,
 				B10000000000000000000004 /* GTGoUITests */,
+				C10000000000000000000008 /* GTGoShare */,
 			);
 		};
 /* End PBXProject section */
@@ -197,6 +260,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C10000000000000000000007 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -215,6 +285,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C10000000000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -222,6 +299,11 @@
 			isa = PBXTargetDependency;
 			target = A10000000000000000000006 /* GTGo */;
 			targetProxy = B10000000000000000000009 /* PBXContainerItemProxy */;
+		};
+		C1000000000000000000000D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C10000000000000000000008 /* GTGoShare */;
+			targetProxy = C10000000000000000000003 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -363,7 +445,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Config/GTGo.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 182;
+				CURRENT_PROJECT_VERSION = 183;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Config/Info.plist;
@@ -371,7 +453,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "6.6.0-beta.182";
+				MARKETING_VERSION = "6.7.0-beta.183";
 				PRODUCT_BUNDLE_IDENTIFIER = com.ddh.GTGo;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -394,7 +476,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Config/GTGo.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 182;
+				CURRENT_PROJECT_VERSION = 183;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Config/Info.plist;
@@ -402,7 +484,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "6.6.0-beta.182";
+				MARKETING_VERSION = "6.7.0-beta.183";
 				PRODUCT_BUNDLE_IDENTIFIER = com.ddh.GTGo;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -458,6 +540,60 @@
 			};
 			name = Release;
 		};
+		C1000000000000000000000E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/GTGoShare.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 183;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Config/GTGoShare-Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "6.7.0-beta.183";
+				PRODUCT_BUNDLE_IDENTIFIER = com.ddh.GTGo.ShareExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C1000000000000000000000F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/GTGoShare.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 183;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Config/GTGoShare-Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "6.7.0-beta.183";
+				PRODUCT_BUNDLE_IDENTIFIER = com.ddh.GTGo.ShareExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -484,6 +620,15 @@
 			buildConfigurations = (
 				B1000000000000000000000C /* Debug */,
 				B1000000000000000000000D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C1000000000000000000000B /* Build configuration list for PBXNativeTarget "GTGoShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C1000000000000000000000E /* Debug */,
+				C1000000000000000000000F /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

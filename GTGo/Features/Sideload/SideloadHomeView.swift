@@ -15,7 +15,6 @@ struct SideloadHomeView: View {
         List {
             accountSection
             accountAppsSection
-            SideloadSettingsSection(manager: manager)
             librarySection
             sourcesSection
             installedSection
@@ -399,7 +398,7 @@ struct SideloadSettingsSection: View {
                 Text("提前续签")
                 Spacer()
                 Menu {
-                    ForEach([1, 2, 3, 7], id: \.self) { days in
+                    ForEach(Array(1...7), id: \.self) { days in
                         Button("提前 \(days) 天") { manager.renewLeadDays = days }
                     }
                 } label: {
@@ -745,8 +744,15 @@ struct SideloadAppDetailView: View {
                                 if await manager.renewItem(id: item.id) { dismiss() }
                             }
                         } label: {
-                            Label("重签名安装 / 续签", systemImage: "arrow.triangle.2.circlepath")
+                            HStack(spacing: 8) {
+                                if manager.isBusy {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                }
+                                Label("重签名安装 / 续签", systemImage: "arrow.triangle.2.circlepath")
+                            }
                         }
+                        .disabled(manager.isBusy)
                         Button(role: .destructive) {
                             manager.deleteIPA(item)
                             dismiss()
@@ -772,6 +778,9 @@ struct SideloadAppDetailView: View {
                     Button("完成") { dismiss() }
                 }
             }
+        }
+        .overlay {
+            BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
         }
     }
 }
@@ -1045,7 +1054,7 @@ struct SideloadSourceDetailView: View {
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
-                        Text(source.url)
+                        Text(source.displayURL)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)

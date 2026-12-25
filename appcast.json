@@ -128,6 +128,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.7.0-beta.183",
+              "buildVersion": "183",
+              "date": "2026-12-25T02:30:00Z",
+              "size": 6099820,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.7.0-beta.183/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 修复中文应用名安装失败：Apple 开发者 App ID 名称（appIdName）统一为 ASCII 安全字符，避免「Bundle identifier unavailable: invalid value appIdName」；\n- 新增系统分享扩展「通广铁」：分享 IPA 自动导入 IPA 书库，分享 AltStore JSON 自动导入为本机软件源，其他文件保存到「共享文件」并可在文件功能中操作；\n- 侧载主页移除与设置页重复的续签设置，续签设置仅保留在「设置 → 侧载设置」；提前续签天数支持 1–7 天；\n- 修复详情页操作与后台处理并发时的忙碌提示，安装操作在忙碌时禁用并显示进度。\n最低系统 iOS 15.0；系统分享扩展 App Group 权限与真实 Apple ID 的 App Group 配置待真机验收。"
+            },
+            {
               "version": "6.6.0-beta.182",
               "buildVersion": "182",
               "date": "2026-12-25T00:36:00Z",

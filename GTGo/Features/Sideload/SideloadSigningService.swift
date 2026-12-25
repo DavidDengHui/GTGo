@@ -360,13 +360,97 @@ enum SideloadSigningService {
         if let match = existing.first(where: {
             $0.bundleIdentifier.caseInsensitiveCompare(bundleID) == .orderedSame
         }) {
-            return match
+            return await prepareOwnAppGroup(appID: match,
+                                            bundleID: bundleID,
+                                            team: team,
+                                            session: session,
+                                            portal: portal)
         }
-        let name = String("\(displayName) \(bundleID.prefix(18))".prefix(48))
-        return try await portal.addAppID(withName: name,
-                                         bundleIdentifier: bundleID,
-                                         team: team,
-                                         session: session)
+        let name = appIDDisplayName(displayName: displayName, bundleID: bundleID)
+        let created = try await portal.addAppID(withName: name,
+                                                bundleIdentifier: bundleID,
+                                                team: team,
+                                                session: session)
+        return await prepareOwnAppGroup(appID: created,
+                                        bundleID: bundleID,
+                                        team: team,
+                                        session: session,
+                                        portal: portal)
+    }
+
+    /// GTGo 本体与分享扩展需要共享 App Group（group.com.ddh.GTGo）来传递分享文件；
+    /// 该步骤尽力而为，失败不影响其他应用的签名。
+    private static func prepareOwnAppGroup(
+        appID: AppID,
+        bundleID: String,
+        team: Team,
+        session: Session,
+        portal: DeveloperPortal
+    ) async -> AppID {
+        let lower = bundleID.lowercased()
+        guard lower == "com.ddh.gtgo" || lower.hasPrefix("com.ddh.gtgo.") else { return appID }
+        do {
+            let groups = try await portal.fetchAppGroups(for: team, session: session)
+            let group: AppGroup
+            if let existing = groups.first(where: {
+                $0.identifier.caseInsensitiveCompare("group.com.ddh.GTGo") == .orderedSame
+            }) {
+                group = existing
+            } else {
+                group = try await portal.addAppGroup(name: "GTGo",
+                                                    groupIdentifier: "group.com.ddh.GTGo",
+                                                    team: team,
+                                                    session: session)
+            }
+            var updated = appID
+            if updated.features[.appGroups]?.lowercased() != "true" {
+                updated.features[.appGroups] = "true"
+                if let saved = try? await portal.updateAppID(updated, team: team, session: session) {
+                    updated = saved
+                }
+            }
+            if let assigned = try? await portal.assignAppGroups([group], to: updated, team: team, session: session) {
+                updated = assigned
+            }
+            return updated
+        } catch {
+            return appID
+        }
+    }
+
+    /// Apple 开发者后台的 App ID 名称（appIdName）仅接受有限字符；
+    /// 中文应用名会导致「Bundle identifier unavailable: An invalid value ... appIdName」。
+    /// 统一规范为 ASCII 字母/数字/空格，并保证长度 <= 48 且不同 Bundle ID 名称不冲突。
+    static func appIDDisplayName(displayName: String, bundleID: String) -> String {
+        func clean(_ raw: String, allowDot: Bool) -> String {
+            var result = ""
+            for scalar in raw.unicodeScalars {
+                if scalar.isASCII, CharacterSet.alphanumerics.contains(scalar) {
+                    result.unicodeScalars.append(scalar)
+                } else if scalar == " " || scalar == "-" || scalar == "_" || (allowDot && scalar == ".") {
+                    result.append(" ")
+                }
+            }
+            return result
+                .split(separator: " ")
+                .joined(separator: " ")
+        }
+        let asciiName = clean(displayName, allowDot: false)
+        let asciiBundle = clean(bundleID, allowDot: true)
+        let prefix = asciiName.isEmpty ? "GTGo" : asciiName
+        var name = "\(prefix) \(asciiBundle)"
+        if name.count > 48 {
+            var hash: UInt64 = 1469598103934665603
+            for byte in bundleID.utf8 {
+                hash ^= UInt64(byte)
+                hash = hash &* 1099511628211
+            }
+            let suffix = String(hash, radix: 16, uppercase: false)
+            let shortSuffix = String(suffix.suffix(6))
+            let keep = max(8, 48 - shortSuffix.count - 1)
+            name = String(name.prefix(keep)) + "-" + shortSuffix
+        }
+        return name.isEmpty ? "GTGo App" : name
     }
 }
 

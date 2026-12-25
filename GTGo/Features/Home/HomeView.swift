@@ -4,6 +4,7 @@ import UIKit
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var router: AppRouter
+    @ObservedObject private var sharedInbox = SharedInboxStore.shared
 
     @State private var accounts: [String] = []
     @State private var favoritesEditing = false
@@ -101,6 +102,25 @@ struct HomeView: View {
                 .foregroundStyle(.primary)
 
                 Button {
+                    sharedInbox.refreshSharedFiles()
+                    router.showSharedFiles = true
+                } label: {
+                    HStack(spacing: 12) {
+                        ActionRowLabel(title: "共享文件", symbol: "tray.and.arrow.down.fill", tint: Theme.teal)
+                        Spacer(minLength: 8)
+                        if !sharedInbox.sharedFiles.isEmpty {
+                            Text("\(sharedInbox.sharedFiles.count)")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .foregroundStyle(.primary)
+
+                Button {
                     router.path.append(.storage)
                 } label: {
                     ActionRowLabel(title: "存储空间", symbol: "internaldrive.fill", tint: Theme.brown, showsChevron: true)
@@ -131,7 +151,16 @@ struct HomeView: View {
                 }
             }
         }
-        .task(id: model.isResolved) { await loadAccounts() }
+        .task(id: model.isResolved) {
+            sharedInbox.refreshSharedFiles()
+            await loadAccounts()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            sharedInbox.refreshSharedFiles()
+        }
+        .sheet(isPresented: $router.showSharedFiles) {
+            SharedFilesBrowserView()
+        }
         .onDisappear { cancelFavoriteLongPress() }
     }
 

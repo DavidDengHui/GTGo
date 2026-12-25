@@ -29,6 +29,8 @@ enum PendingAction: Equatable {
     case openHCMPage(HCMPage)
     case simulateLocation(latitude: Double?, longitude: Double?, name: String?, placeName: String?)
     case renewSideload(bundleID: String?)
+    case sideload
+    case sharedFiles
 }
 
 @MainActor
@@ -38,6 +40,7 @@ final class AppRouter: ObservableObject {
     @Published var path: [Route] = []
     @Published var showAccessSetup = false
     @Published var showDevicePairing = false
+    @Published var showSharedFiles = false
     @Published var pending: PendingAction?
     @Published var pendingSearchQuery: String?
     @Published var externalURL: URL?

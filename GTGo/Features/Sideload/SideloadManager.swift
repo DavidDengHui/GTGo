@@ -597,7 +597,8 @@ final class SideloadManager: ObservableObject {
                                     website: feed.website,
                                     url: trimmed,
                                     addedAt: Date(),
-                                    lastRefreshedAt: Date())
+                                    lastRefreshedAt: Date(),
+                                    localFileName: nil)
         var updated = sources
         updated.append(source)
         do {
@@ -619,7 +620,16 @@ final class SideloadManager: ObservableObject {
         sourceErrors[id] = nil
         defer { sourceLoadingIDs.remove(id) }
         do {
-            let feed = try await AltStoreSourceFetcher.fetch(urlString: sources[index].url)
+            let source = sources[index]
+            let feed: AltStoreFeed
+            if let localFileName = source.localFileName {
+                guard let data = SideloadStore.loadSourceFile(localFileName) else {
+                    throw AltStoreSourceError.requestFailed("本地软件源文件已丢失，请重新导入。")
+                }
+                feed = try AltStoreSourceParser.parse(data: data, fallbackName: source.name)
+            } else {
+                feed = try await AltStoreSourceFetcher.fetch(urlString: source.url)
+            }
             guard let currentIndex = sources.firstIndex(where: { $0.id == id }) else { return }
             sources[currentIndex].name = feed.name
             sources[currentIndex].identifier = feed.identifier
@@ -633,6 +643,35 @@ final class SideloadManager: ObservableObject {
         } catch {
             sourceErrors[id] = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
+    }
+
+    /// 导入通过系统分享收到的 AltStore 格式 JSON 源，保存到本地并加入软件源列表。
+    func importSharedSource(data: Data, originalName: String) throws -> SideloadSource {
+        let feed = try AltStoreSourceParser.parse(data: data, fallbackName: originalName)
+        let fileName = try SideloadStore.saveSourceFile(data)
+        let source = SideloadSource(id: UUID(),
+                                    name: feed.name,
+                                    identifier: feed.identifier,
+                                    subtitle: feed.subtitle,
+                                    iconURL: feed.iconURL,
+                                    website: feed.website,
+                                    url: "本地文件：\(originalName)",
+                                    addedAt: Date(),
+                                    lastRefreshedAt: Date(),
+                                    localFileName: fileName)
+        var updated = sources
+        updated.append(source)
+        do {
+            try SideloadStore.saveSources(updated)
+        } catch {
+            SideloadStore.deleteSourceFile(fileName)
+            throw AltStoreSourceError.requestFailed("保存软件源失败：\(error.localizedDescription)")
+        }
+        sources = updated
+        sourceFeeds[source.id] = feed
+        sourceErrors[source.id] = nil
+        statusMessage = "已导入软件源：\(source.name)"
+        return source
     }
 
     func refreshAllSources() async {
@@ -650,6 +689,9 @@ final class SideloadManager: ObservableObject {
     }
 
     func removeSource(_ id: UUID) {
+        if let localFileName = sources.first(where: { $0.id == id })?.localFileName {
+            SideloadStore.deleteSourceFile(localFileName)
+        }
         sources.removeAll { $0.id == id }
         sourceFeeds[id] = nil
         sourceErrors[id] = nil
@@ -1472,7 +1514,8 @@ final class SideloadManager: ObservableObject {
                                         website: "https://example.com",
                                         url: "https://example.com/source.json",
                                         addedAt: now,
-                                        lastRefreshedAt: now)
+                                        lastRefreshedAt: now,
+                                        localFileName: nil)
         sources = [demoSource]
         sourceFeeds = [demoSource.id: Self.demoSourceFeed]
     }

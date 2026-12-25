@@ -11,10 +11,21 @@ struct SideloadSource: Codable, Identifiable, Equatable, Sendable {
     var url: String
     var addedAt: Date
     var lastRefreshedAt: Date?
+    /// 通过系统分享或本地文件导入的软件源 JSON 保存文件名（位于 Sideload/SourceFiles）。
+    var localFileName: String? = nil
 
     var displaySubtitle: String {
         if let subtitle, !subtitle.isEmpty { return subtitle }
         return identifier ?? url
+    }
+
+    var isLocalFile: Bool { localFileName != nil }
+
+    var displayURL: String {
+        if let localFileName, !localFileName.isEmpty {
+            return "本地文件 · \(localFileName)"
+        }
+        return url
     }
 }
 

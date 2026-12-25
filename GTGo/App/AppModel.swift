@@ -63,20 +63,37 @@ final class AppModel: ObservableObject {
         backups = BackupStore.shared
         configureCommon()
         let sandbox = SandboxEscape.shared()
-        _ = sandbox.grantAccess(externalContainerURL.path)
-        let fileAccess = FileAccess(containerURL: externalContainerURL, mode: .escaped)
-        if fileAccess.isContainerAccessible {
+        let readableDirectly = FileManager.default.isReadableFile(atPath: externalContainerURL.path)
+            && FileManager.default.fileExists(atPath: externalContainerURL.path)
+        let fileAccess: FileAccess
+        if readableDirectly {
+            // 本 App 自己的目录（例如共享文件目录）可直接访问。
+            fileAccess = FileAccess(containerURL: externalContainerURL, mode: .direct)
             access = fileAccess
             baseURL = externalContainerURL
             documentsURL = externalContainerURL
             resourceURL = nil
-            mode = .escaped
-            accessLabel = "沙箱访问 · \(sandbox.route)"
+            mode = .direct
+            accessLabel = "本机目录"
             accessDetail = externalContainerURL.path
         } else {
-            mode = .unavailable
-            accessLabel = "无法访问应用数据"
-            accessDetail = sandbox.statusDescription
+            _ = sandbox.grantAccess(externalContainerURL.path)
+            fileAccess = FileAccess(containerURL: externalContainerURL, mode: .escaped)
+            // 外部容器（其他 App 数据容器）不一定有 Documents 子目录，
+            // 只要容器根目录可访问即可浏览。
+            if fileAccess.ensureAccess() && FileManager.default.fileExists(atPath: externalContainerURL.path) {
+                access = fileAccess
+                baseURL = externalContainerURL
+                documentsURL = externalContainerURL
+                resourceURL = nil
+                mode = .escaped
+                accessLabel = "沙箱访问 · \(sandbox.route)"
+                accessDetail = externalContainerURL.path
+            } else {
+                mode = .unavailable
+                accessLabel = "无法访问应用数据"
+                accessDetail = sandbox.statusDescription
+            }
         }
         isResolved = true
     }

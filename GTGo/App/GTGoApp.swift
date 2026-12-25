@@ -51,6 +51,7 @@ struct RootView: View {
     @StateObject private var blinkModel = BlinkModel()
     @ObservedObject private var quickLaunch = QuickLaunch.shared
     @ObservedObject private var updater = AppUpdateService.shared
+    @ObservedObject private var sharedInbox = SharedInboxStore.shared
     @State private var didAutoPrompt = false
     @State private var didAutoSyncWeChat = false
     @State private var selectedTab = TabFeatureFlags.firstEnabledTag
@@ -150,10 +151,16 @@ struct RootView: View {
             consumePending()
             updater.autoCheckOnLaunch()
             syncWeChatSessionOnLaunchIfNeeded()
+            processSharedInboxIfNeeded()
             Task { await SideloadManager.shared.handleForeground() }
             #if DEBUG
             if let path = ProcessInfo.processInfo.environment["GT_IMPORT_COOKIE_FILE"], !path.isEmpty {
                 WeChatSessionSync.shared.importCookies(fromFile: URL(fileURLWithPath: path))
+            }
+            if ProcessInfo.processInfo.environment["GT_SHOW_SHARED_FILES"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    router.showSharedFiles = true
+                }
             }
             applyDebugRouteIfNeeded()
             #endif
@@ -187,6 +194,7 @@ struct RootView: View {
                 if selectedTab == AppTab.attendance.tag {
                     syncWeChatSessionOnEntryIfNeeded()
                 }
+                processSharedInboxIfNeeded()
                 Task { await SideloadManager.shared.handleForeground() }
             } else if phase == .background {
                 SideloadManager.shared.handleBackground()
@@ -312,6 +320,8 @@ struct RootView: View {
             AppRouter.shared.goToDevicePairing()
         case "sideload":
             switchToTab(.sideload)
+        case "shared":
+            processSharedInboxIfNeeded()
         case "renew", "renewall", "renewsideload":
             switchToTab(.sideload)
             let queryKeys = ["bundleId", "bundleID", "bundle", "appId", "appID", "id"]
@@ -388,6 +398,46 @@ struct RootView: View {
                     _ = await SideloadManager.shared.renewAll(force: true, silent: false)
                 }
             }
+        case .sideload:
+            switchToTab(.sideload)
+        case .sharedFiles:
+            switchToTab(.files)
+            router.showSharedFiles = true
+        }
+    }
+
+    /// 处理系统分享扩展写入收件箱的文件：IPA 入库、AltStore JSON 加为软件源、其他文件进共享文件。
+    private func processSharedInboxIfNeeded() {
+        guard !sharedInbox.isProcessing else { return }
+        Task {
+            let summary = await sharedInbox.processPending()
+            if summary.skippedBusy {
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                if !sharedInbox.isProcessing {
+                    processSharedInboxIfNeeded()
+                }
+                return
+            }
+            guard let message = summary.message else { return }
+            let hasSideload = !summary.importedIPAs.isEmpty || !summary.importedSources.isEmpty
+            let hasFiles = !summary.importedFiles.isEmpty
+            let hasErrors = !summary.errors.isEmpty
+            let actionTitle: String?
+            let action: (() -> Void)?
+            if hasSideload {
+                actionTitle = "打开侧载"
+                action = { router.enqueue(.sideload) }
+            } else if hasFiles || hasErrors {
+                actionTitle = "查看共享文件"
+                action = { router.enqueue(.sharedFiles) }
+            } else {
+                actionTitle = nil
+                action = nil
+            }
+            model.alert = AlertPayload(title: hasErrors ? "共享导入部分完成" : "共享导入完成",
+                                       message: message,
+                                       actionTitle: actionTitle,
+                                       action: action)
         }
     }
 

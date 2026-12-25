@@ -47,6 +47,14 @@ enum SideloadStore {
         try rootDirectory().appendingPathComponent("sources.json")
     }
 
+    private static func sourceFilesDirectory() throws -> URL {
+        let url = try rootDirectory().appendingPathComponent("SourceFiles", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete,
+                                                             .posixPermissions: 0o700])
+        return url
+    }
+
     static func loadAccounts() -> [SideloadAccount] {
         guard let url = try? accountsURL(), let data = try? Data(contentsOf: url) else { return [] }
         return (try? decoder.decode([SideloadAccount].self, from: data)) ?? []
@@ -75,6 +83,26 @@ enum SideloadStore {
     static func saveSources(_ sources: [SideloadSource]) throws {
         let data = try encoder.encode(sources)
         try LocalStore.write(data, to: sourcesURL())
+    }
+
+    static func saveSourceFile(_ data: Data) throws -> String {
+        let fileName = "\(UUID().uuidString).json"
+        let url = try sourceFilesDirectory().appendingPathComponent(fileName)
+        try LocalStore.write(data, to: url)
+        return fileName
+    }
+
+    static func loadSourceFile(_ fileName: String) -> Data? {
+        guard !fileName.isEmpty,
+              let dir = try? sourceFilesDirectory() else { return nil }
+        let url = dir.appendingPathComponent((fileName as NSString).lastPathComponent)
+        return try? Data(contentsOf: url)
+    }
+
+    static func deleteSourceFile(_ fileName: String?) {
+        guard let fileName, !fileName.isEmpty,
+              let dir = try? sourceFilesDirectory() else { return }
+        try? FileManager.default.removeItem(at: dir.appendingPathComponent((fileName as NSString).lastPathComponent))
     }
 
     static func ipaURL(for item: SideloadedIPA) throws -> URL {
