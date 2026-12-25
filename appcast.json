@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.8.3-beta.191",
+              "buildVersion": "191",
+              "date": "2026-12-25T10:20:00Z",
+              "size": 6162718,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.8.3-beta.191/GTGo-beta-6.8.3-191.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.8.3-beta.191/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 修复上传安装包卡 0%：安装/续签流程复用同一持久 CoreDeviceProxy 隧道与心跳（避免多次重建心跳导致 iOS 关闭隧道）；\n- 对齐 SideInstaller：4 条 AFC 通道并行上传解压后的 .app 目录（AfcWrOnly、1 MB 分块），逐文件校验大小，再以 installation_proxy_install_with_callback + PackageType Developer 安装；进度显示 MB 与百分比；\n- 本机回环 socket 优先采用 SideInstaller 相同的无显式源绑定连接顺序；\n- 保留 6.8.2 的分享扩展动态 App Group（兼容 SideStore .TEAMID 后缀）、精简覆盖/全新安装弹窗与 App ID 配额说明。\n最低系统 iOS 15.0；真机完整安装与 SideStore 分享权限待真机验收。"
+            },
+            {
               "version": "6.8.2-beta.190",
               "buildVersion": "190",
               "date": "2026-12-25T08:55:00Z",

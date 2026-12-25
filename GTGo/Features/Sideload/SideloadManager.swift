@@ -1040,6 +1040,7 @@ final class SideloadManager: ObservableObject {
 
     private func tryRenewUsingDevice(item: SideloadedIPA, index: Int, account: SideloadAccount, silent: Bool) async -> Bool {
         var updated = item
+        defer { SideloadDeviceEngine.closeCachedTunnel() }
         do {
             guard let auth = await freshAuthSession(for: account) else {
                 throw SideloadUserError("Apple ID 会话无效，请重新登录。")

@@ -122,10 +122,10 @@ enum LocalLoopback {
         var unspecified = in_addr()
         unspecified.s_addr = 0
         return [
-            (candidate.address, candidate.address),
-            (unspecified, candidate.address),
             (candidate.address, nil),
+            (candidate.address, candidate.address),
             (unspecified, nil),
+            (unspecified, candidate.address),
         ]
     }
 

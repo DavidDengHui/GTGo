@@ -142,6 +142,9 @@ enum SideloadDeviceEngine {
     }
 
     #if !targetEnvironment(simulator)
+    private static var cachedTunnel: (path: String, tunnel: DirectDeviceTunnel)?
+    private static var tunnelCloseWork: DispatchWorkItem?
+
     private struct BundleEntry {
         let relative: String
         let isDirectory: Bool
@@ -177,6 +180,50 @@ enum SideloadDeviceEngine {
         }
     }
 
+    private final class UploadState: @unchecked Sendable {
+        let lock = NSLock()
+        let totalBytes: Int64
+        let progress: (@Sendable (String) -> Void)?
+        var uploadedBytes: Int64 = 0
+        var lastPercent = -1
+        var firstError: Error?
+
+        init(totalBytes: Int64, progress: (@Sendable (String) -> Void)?) {
+            self.totalBytes = max(1, totalBytes)
+            self.progress = progress
+        }
+
+        func add(_ bytes: Int64) {
+            lock.lock()
+            uploadedBytes += bytes
+            let percent = Int(min(100, max(0, Double(uploadedBytes) * 100 / Double(totalBytes))))
+            lastPercent = percent
+            let uploadedMB = Double(uploadedBytes) / 1_048_576
+            let totalMB = Double(totalBytes) / 1_048_576
+            lock.unlock()
+            let text = String(format: "正在上传安装包… %d%%（%.1f / %.1f MB）", percent, uploadedMB, totalMB)
+            progress?(text)
+        }
+
+        func record(_ error: Error) {
+            lock.lock()
+            if firstError == nil { firstError = error }
+            lock.unlock()
+        }
+
+        var shouldStop: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return firstError != nil
+        }
+
+        func takeError() -> Error? {
+            lock.lock()
+            defer { lock.unlock() }
+            return firstError
+        }
+    }
+
     private static func uploadAppBundle(appBundleURL: URL,
                                         remoteRoot: String,
                                         adapter: OpaquePointer,
@@ -184,49 +231,86 @@ enum SideloadDeviceEngine {
                                         progress: (@Sendable (String) -> Void)?) throws {
         let entries = try bundleEntries(root: appBundleURL)
         let files = entries.filter { !$0.isDirectory }
-        let totalBytes = max(1, files.reduce(Int64(0)) { $0 + $1.size })
-        var uploadedBytes: Int64 = 0
+        let totalBytes = files.reduce(Int64(0)) { $0 + $1.size }
         progress?("正在准备安装包…")
+        progress?("正在上传安装包… 0%")
 
-        var client: OpaquePointer?
-        try check(afc_client_connect_rsd(adapter, handshake, &client), "连接文件服务")
-        guard let client else { throw SideloadDeviceError.serviceFailed("连接文件服务", "未返回客户端") }
-        defer { afc_client_free(client) }
+        // 与 SideInstaller 一致：顺序打开 4 个 AFC 客户端（连接时独占 adapter），
+        // 再按文件大小均衡分配到 4 条通道并行上传，1 MB 分块。
+        let laneCount = 4
+        var clients: [OpaquePointer] = []
+        defer { clients.forEach { afc_client_free($0) } }
+        for _ in 0..<laneCount {
+            var client: OpaquePointer?
+            try check(afc_client_connect_rsd(adapter, handshake, &client), "连接文件服务")
+            guard let client else { throw SideloadDeviceError.serviceFailed("连接文件服务", "未返回客户端") }
+            clients.append(client)
+        }
 
         // 清理旧 staging 残留，创建 /PublicStaging/<AppName>.app 目录树。
-        _ = remoteRoot.withCString { afc_remove_path_and_contents(client, $0) }.map { idevice_error_free($0) }
-        _ = "PublicStaging".withCString { afc_make_directory(client, $0) }.map { idevice_error_free($0) }
-        _ = remoteRoot.withCString { afc_make_directory(client, $0) }.map { idevice_error_free($0) }
-
-        for entry in entries {
+        _ = remoteRoot.withCString { afc_remove_path_and_contents(clients[0], $0) }.map { idevice_error_free($0) }
+        _ = "PublicStaging".withCString { afc_make_directory(clients[0], $0) }.map { idevice_error_free($0) }
+        _ = remoteRoot.withCString { afc_make_directory(clients[0], $0) }.map { idevice_error_free($0) }
+        for entry in entries where entry.isDirectory {
             let remotePath = "\(remoteRoot)/\(entry.relative)"
-            if entry.isDirectory {
-                _ = remotePath.withCString { afc_make_directory(client, $0) }.map { idevice_error_free($0) }
-                continue
-            }
-            let localURL = appBundleURL.appendingPathComponent(entry.relative)
-            let data = try Data(contentsOf: localURL, options: .mappedIfSafe)
-            try uploadFile(client: client, remotePath: remotePath, data: data) { sent in
-                uploadedBytes += sent
-                let percent = Int(min(100, max(0, Double(uploadedBytes) * 100 / Double(totalBytes))))
-                progress?("正在上传安装包… \(percent)%")
+            _ = remotePath.withCString { afc_make_directory(clients[0], $0) }.map { idevice_error_free($0) }
+        }
+
+        // 大文件优先，均衡分配到各上传通道。
+        var lanes = Array(repeating: [BundleEntry](), count: laneCount)
+        var loads = Array(repeating: Int64(0), count: laneCount)
+        for entry in files.sorted(by: { $0.size > $1.size }) {
+            let lane = loads.indices.min { loads[$0] < loads[$1] } ?? 0
+            lanes[lane].append(entry)
+            loads[lane] += entry.size
+        }
+
+        let state = UploadState(totalBytes: totalBytes, progress: progress)
+        DispatchQueue.concurrentPerform(iterations: laneCount) { lane in
+            for entry in lanes[lane] {
+                if state.shouldStop { return }
+                do {
+                    let localURL = appBundleURL.appendingPathComponent(entry.relative)
+                    let data = try Data(contentsOf: localURL, options: .mappedIfSafe)
+                    let remotePath = "\(remoteRoot)/\(entry.relative)"
+                    try uploadFile(client: clients[lane], remotePath: remotePath, data: data) { sent in
+                        state.add(sent)
+                    }
+                } catch {
+                    state.record(error)
+                    return
+                }
             }
         }
+        if let error = state.takeError() { throw error }
 
         // 与 SideInstaller/siboot 一致：安装前逐文件确认大小，避免不完整 bundle 被静默安装。
-        for entry in files {
-            let remotePath = "\(remoteRoot)/\(entry.relative)"
-            let remoteSize = try remoteFileSize(client: client, remotePath: remotePath)
-            guard remoteSize == entry.size else {
-                throw SideloadDeviceError.serviceFailed("上传安装包", "文件校验不一致：\(entry.relative)（设备 \(remoteSize)/\(entry.size) 字节）")
+        let verifyState = UploadState(totalBytes: 1, progress: nil)
+        DispatchQueue.concurrentPerform(iterations: laneCount) { lane in
+            var index = lane
+            while index < files.count {
+                if verifyState.shouldStop { return }
+                let entry = files[index]
+                do {
+                    let remotePath = "\(remoteRoot)/\(entry.relative)"
+                    let remoteSize = try remoteFileSize(client: clients[lane], remotePath: remotePath)
+                    guard remoteSize == entry.size else {
+                        throw SideloadDeviceError.serviceFailed("上传安装包", "文件校验不一致：\(entry.relative)（设备 \(remoteSize)/\(entry.size) 字节）")
+                    }
+                } catch {
+                    verifyState.record(error)
+                    return
+                }
+                index += laneCount
             }
         }
+        if let error = verifyState.takeError() { throw error }
     }
 
     private static func uploadFile(client: OpaquePointer,
                                    remotePath: String,
                                    data: Data,
-                                   onChunk: @escaping (Int64) -> Void) throws {
+                                   onChunk: (Int64) -> Void) throws {
         var fileHandle: OpaquePointer?
         try remotePath.withCString { pointer in
             // AfcWrOnly = 3，与 SideInstaller/siboot 一致。
@@ -235,7 +319,7 @@ enum SideloadDeviceEngine {
         guard let fileHandle else { throw SideloadDeviceError.serviceFailed("打开安装文件", "未返回文件句柄") }
         defer { _ = afc_file_close(fileHandle) }
 
-        let chunkSize = 512 * 1024
+        let chunkSize = 1024 * 1024
         try data.withUnsafeBytes { raw in
             guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return }
             var offset = 0
@@ -328,14 +412,63 @@ enum SideloadDeviceEngine {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 do {
-                    let tunnel = try openTunnel(pairingPath: pairingPath)
-                    defer { tunnel.close() }
-                    continuation.resume(returning: try body(tunnel.adapter, tunnel.handshake))
+                    let tunnel = try acquireTunnel(pairingPath: pairingPath)
+                    tunnelCloseWork?.cancel()
+                    tunnelCloseWork = nil
+                    do {
+                        let result = try body(tunnel.adapter, tunnel.handshake)
+                        scheduleTunnelClose()
+                        continuation.resume(returning: result)
+                    } catch {
+                        // 当前连接可能已失效；清理缓存，下一次操作重新建立隧道与心跳。
+                        tunnelCloseWork?.cancel()
+                        tunnelCloseWork = nil
+                        cachedTunnel?.tunnel.close()
+                        cachedTunnel = nil
+                        continuation.resume(throwing: error)
+                    }
                 } catch {
                     continuation.resume(throwing: error)
                 }
             }
         }
+    }
+
+    private static func acquireTunnel(pairingPath: String) throws -> DirectDeviceTunnel {
+        if let cached = cachedTunnel, cached.path == pairingPath {
+            return cached.tunnel
+        }
+        tunnelCloseWork?.cancel()
+        tunnelCloseWork = nil
+        cachedTunnel?.tunnel.close()
+        cachedTunnel = nil
+        let tunnel = try openTunnel(pairingPath: pairingPath)
+        cachedTunnel = (pairingPath, tunnel)
+        return tunnel
+    }
+
+    private static func scheduleTunnelClose() {
+        tunnelCloseWork?.cancel()
+        let work = DispatchWorkItem {
+            cachedTunnel?.tunnel.close()
+            cachedTunnel = nil
+            tunnelCloseWork = nil
+        }
+        tunnelCloseWork = work
+        // 保留 180 秒以覆盖签名/等待弹窗等间隔，避免反复重建隧道与心跳导致系统关闭连接。
+        queue.asyncAfter(deadline: .now() + 180, execute: work)
+    }
+
+    /// 安装/续签流程结束后释放持久隧道（下次需要时自动重连）。
+    static func closeCachedTunnel() {
+        #if !targetEnvironment(simulator)
+        queue.async {
+            tunnelCloseWork?.cancel()
+            tunnelCloseWork = nil
+            cachedTunnel?.tunnel.close()
+            cachedTunnel = nil
+        }
+        #endif
     }
 
     private static func check(_ error: UnsafeMutablePointer<IdeviceFfiError>?, _ operation: String) throws {
@@ -408,6 +541,7 @@ enum SideloadDeviceEngine {
     private static func plistString(_ plist: plist_t?, _ key: String) -> String? { nil }
     private static func plistStringValue(_ node: plist_t?) -> String? { nil }
     private static func check(_ error: UnsafeMutablePointer<IdeviceFfiError>?, _ operation: String) throws {}
+    static func closeCachedTunnel() {}
     #endif
 }
 
