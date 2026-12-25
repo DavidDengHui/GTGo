@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.11.0-beta.195",
+              "buildVersion": "195",
+              "date": "2026-12-25T20:30:00Z",
+              "size": 6313580,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.11.0-beta.195/GTGo-beta-6.11.0-195.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.11.0-beta.195/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 安装 IPA 优先使用原始 Bundle ID，仅冲突时追加 .GTGoXXXXXX；已安装详情按钮改为「重新安装」。\n- 修复账户应用已安装状态与描述文件匹配；修复本机应用侧载/企业/商店分类；接入 App Store 图标（参考 WQ Files）。\n- 缓存清理的全选/全不选与清理缓存拆分为独立分组，不再自动触发清理；精简界面文案。\n- 新增 P12 证书导入导出、配对文件导入前备份与还原、分享/导入按内容识别安装包与配对文件并弹窗确认。\n- 新增本机 GT Go 自续签（设置→侧载设置），侧载主页简化并把 Apple ID 移入设置，右上角 + 点击选文件/长按选 URL。\n- 说明：LiveContainer 子应用运行时尚未移植；真机分类、图标、配对备份、证书与自续签待真机验收。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.10.0-beta.194",
               "buildVersion": "194",
               "date": "2026-12-25T19:20:00Z",
