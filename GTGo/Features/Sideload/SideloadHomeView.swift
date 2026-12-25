@@ -665,11 +665,15 @@ struct SideloadAccountSettingsSection: View {
 
 struct SideloadSettingsView: View {
     @ObservedObject private var manager = SideloadManager.shared
-    @State private var selfRenewMessage: String?
+    @State private var alertTitle = "本机续签"
+    @State private var alertMessage: String?
+    @State private var exportedCertificate: ExportedCertificate?
+    @State private var pendingDeleteCertificate: SideloadCertificateInfo?
 
     var body: some View {
         List {
             SideloadAccountSettingsSection(manager: manager)
+            certificateSection
             selfRenewSection
             SideloadSettingsSection(manager: manager)
             SideloadAnisetteSection(manager: manager)
@@ -677,14 +681,129 @@ struct SideloadSettingsView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("侧载设置")
         .navigationBarTitleDisplayMode(.inline)
-        .alert("本机续签", isPresented: Binding(
-            get: { selfRenewMessage != nil },
-            set: { if !$0 { selfRenewMessage = nil } }
+        .onAppear {
+            manager.reloadLocalCertificates()
+        }
+        .overlay {
+            BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
+        }
+        .alert(alertTitle, isPresented: Binding(
+            get: { alertMessage != nil },
+            set: { if !$0 { alertMessage = nil } }
         )) {
             Button("好", role: .cancel) {}
         } message: {
-            Text(selfRenewMessage ?? "")
+            Text(alertMessage ?? "")
         }
+        .sheet(item: $exportedCertificate) { item in
+            ShareSheet(items: [item.url])
+        }
+        .confirmationDialog(
+            pendingDeleteCertificate.map { "删除导入的证书「\($0.commonName)」？" } ?? "删除导入的证书？",
+            isPresented: Binding(
+                get: { pendingDeleteCertificate != nil },
+                set: { if !$0 { pendingDeleteCertificate = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("删除证书", role: .destructive) {
+                if let cert = pendingDeleteCertificate {
+                    if let error = manager.deleteCertificate(cert) {
+                        alertTitle = "证书"
+                        alertMessage = error
+                    }
+                }
+                pendingDeleteCertificate = nil
+            }
+            Button("取消", role: .cancel) { pendingDeleteCertificate = nil }
+        } message: {
+            Text("仅删除本机保存的导入 P12 文件，不影响账号已保存的证书。")
+        }
+    }
+
+    @ViewBuilder
+    private var certificateSection: some View {
+        Section {
+            if manager.localCertificates.isEmpty {
+                Text("暂无本地证书")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(manager.localCertificates) { cert in
+                    let active = cert.isActive(for: manager.activeAccount)
+                    HStack(alignment: .center, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(cert.commonName)
+                                    .font(.subheadline.weight(.medium))
+                                    .lineLimit(1)
+                                if active {
+                                    Text("当前账号")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(Theme.accent)
+                                }
+                                if cert.isImported {
+                                    Text("已导入")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Text("团队 \(cert.teamIdentifier) · \(certExpiryText(cert))")
+                                .font(.caption2)
+                                .foregroundStyle(cert.isExpired ? BlinkTheme.danger : .secondary)
+                            Text("序列号 \(cert.serialNumber)")
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        if cert.isImported {
+                            HStack(spacing: 12) {
+                                Button {
+                                    if let url = manager.exportCertificate(cert) {
+                                        exportedCertificate = ExportedCertificate(url: url)
+                                    } else {
+                                        alertTitle = "证书"
+                                        alertMessage = "无法导出该证书文件。"
+                                    }
+                                } label: {
+                                    Image(systemName: "square.and.arrow.up")
+                                        .font(.body.weight(.medium))
+                                        .foregroundStyle(Theme.accent)
+                                        .frame(width: 30, height: 30)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("导出证书")
+                                Button(role: .destructive) {
+                                    pendingDeleteCertificate = cert
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.body.weight(.medium))
+                                        .foregroundStyle(BlinkTheme.danger)
+                                        .frame(width: 30, height: 30)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("删除证书")
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        } header: {
+            Text("本地证书（\(manager.localCertificates.count)）")
+        } footer: {
+            Text("含已导入 P12 与账号保存的证书；同团队 Apple ID 登录时自动复用。")
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func certExpiryText(_ cert: SideloadCertificateInfo) -> String {
+        guard let expiry = cert.expiryDate else { return "到期时间未知" }
+        if expiry <= Date() { return "已到期 \(expiry.formatted(date: .abbreviated, time: .omitted))" }
+        return "到期 \(expiry.formatted(date: .abbreviated, time: .omitted))"
     }
 
     @ViewBuilder
@@ -700,7 +819,8 @@ struct SideloadSettingsView: View {
             Button {
                 Task {
                     let ok = await manager.renewSelf()
-                    selfRenewMessage = ok ? (manager.statusMessage ?? "已续签，重新打开应用后生效。") : (manager.errorMessage ?? "续签失败。")
+                    alertTitle = "本机续签"
+                    alertMessage = ok ? (manager.statusMessage ?? "已续签，重新打开应用后生效。") : (manager.errorMessage ?? "续签失败。")
                 }
             } label: {
                 Label(manager.isBusy ? "正在续签…" : "续签本机 GT Go", systemImage: "arrow.triangle.2.circlepath")
@@ -771,6 +891,7 @@ struct SideloadLoginView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var appleID = ""
     @State private var password = ""
+    @State private var loginTask: Task<Void, Never>?
 
     var body: some View {
         CompatNavigationStack {
@@ -786,7 +907,7 @@ struct SideloadLoginView: View {
                 }
                 Section {
                     Button {
-                        Task {
+                        loginTask = Task {
                             if await manager.login(appleID: appleID, password: password) {
                                 dismiss()
                             }
@@ -800,6 +921,20 @@ struct SideloadLoginView: View {
                     }
                     .disabled(manager.isBusy || appleID.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty)
                 }
+                if manager.isBusy {
+                    Section {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text(manager.busyText ?? "正在登录 Apple ID…")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    } header: {
+                        Text("登录进度")
+                    }
+                }
                 if let error = manager.errorMessage {
                     Section {
                         Text(error)
@@ -812,8 +947,18 @@ struct SideloadLoginView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    Button("取消") {
+                        manager.cancelTwoFactor()
+                        loginTask?.cancel()
+                        dismiss()
+                    }
                 }
+            }
+        }
+        .onDisappear {
+            manager.cancelTwoFactor()
+            if loginTask != nil {
+                loginTask?.cancel()
             }
         }
         .sheet(item: $manager.twoFactorChallenge) { challenge in

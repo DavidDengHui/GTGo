@@ -69,6 +69,7 @@ enum SideloadSigningService {
                 let teams = try await portal.fetchTeams(for: auth.account, session: auth.session)
                 return (auth, teams, fetched.identity)
             } catch {
+                if Task.isCancelled { throw CancellationError() }
                 lastError = error
                 AnisetteDataManager.shared.clearCache()
                 if !Self.isRetryableLoginError(error) { throw error }

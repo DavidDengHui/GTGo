@@ -180,6 +180,42 @@ enum SideloadStore {
         return try? Data(contentsOf: dir.appendingPathComponent(fileName))
     }
 
+    static func deleteCertificate(fileName: String) throws {
+        let dir = try certificateDirectory().standardizedFileURL
+        let url = dir.appendingPathComponent(fileName).standardizedFileURL
+        guard url.deletingLastPathComponent() == dir else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+        try FileManager.default.removeItem(at: url)
+    }
+
+    /// 读取本机保存的证书（账号证书与导入的 P12）供设置页展示。
+    static func loadCertificateInfos() -> [SideloadCertificateInfo] {
+        guard let dir = try? certificateDirectory(),
+              let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else {
+            return []
+        }
+        let infos = files.compactMap { url -> SideloadCertificateInfo? in
+            guard url.pathExtension.lowercased() == "p12",
+                  let data = try? Data(contentsOf: url),
+                  let keyStore = try? KeyStore(p12Data: data) else { return nil }
+            let cert = keyStore.certificate
+            return SideloadCertificateInfo(
+                id: url.lastPathComponent,
+                fileName: url.lastPathComponent,
+                commonName: cert.commonName?.isEmpty == false ? cert.commonName! : "未命名证书",
+                teamIdentifier: cert.organizationalUnit ?? "-",
+                serialNumber: cert.serialNumberHex,
+                expiryDate: cert.notAfter,
+                isImported: url.lastPathComponent.hasPrefix("imported-")
+            )
+        }
+        return infos.sorted { lhs, rhs in
+            if lhs.isImported != rhs.isImported { return lhs.isImported }
+            return (lhs.expiryDate ?? .distantPast) > (rhs.expiryDate ?? .distantPast)
+        }
+    }
+
     /// 扫描已保存的证书私钥，用于退出后重新登录时优先复用现有远程证书。
     static func localCertificateCandidates() -> [KeyStore] {
         guard let dir = try? certificateDirectory(),

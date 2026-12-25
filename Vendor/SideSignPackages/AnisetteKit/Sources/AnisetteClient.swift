@@ -249,10 +249,12 @@ extension AnisetteClient {
             debugLog("[AnisetteKit] ERROR: Failed to parse provisioning URLs from lookup")
             throw AnisetteError.invalidResponse(reason: "Failed to parse provisioning URLs from lookup")
         }
-        verboseLog("[AnisetteKit] Got start URL: \(startURLString)")
+        let canonicalStartURL = canonicalProvisioningURL(startURL)
+        let canonicalEndURL = canonicalProvisioningURL(endURL)
+        verboseLog("[AnisetteKit] Got start URL: \(canonicalStartURL.absoluteString)")
 
         verboseLog("[AnisetteKit] Fetching SPIM from Apple...")
-        let (spim, spimRinfo) = try await fetchSpim(startURL: startURL, identifier: identifier, routingInfo: activeRoutingInfo, headers: customHeaders)
+        let (spim, spimRinfo) = try await fetchSpim(startURL: canonicalStartURL, identifier: identifier, routingInfo: activeRoutingInfo, headers: customHeaders)
         if let spimRinfo = spimRinfo { activeRoutingInfo = spimRinfo }
         verboseLog("[AnisetteKit] Got SPIM (\(spim.count) bytes). Running local start_provision...")
 
@@ -265,7 +267,7 @@ extension AnisetteClient {
         verboseLog("[AnisetteKit] start_provision OK — session=\(provResult.session), cpim=\(provResult.cpim.count) bytes")
 
         verboseLog("[AnisetteKit] Sending CPIM to Apple finish provisioning...")
-        let (ptm, tk, ptmRinfo) = try await fetchPtmTk(endURL: endURL, cpim: provResult.cpim, identifier: identifier, routingInfo: activeRoutingInfo, headers: customHeaders)
+        let (ptm, tk, ptmRinfo) = try await fetchPtmTk(endURL: canonicalEndURL, cpim: provResult.cpim, identifier: identifier, routingInfo: activeRoutingInfo, headers: customHeaders)
         if let ptmRinfo = ptmRinfo { activeRoutingInfo = ptmRinfo }
         verboseLog("[AnisetteKit] Got PTM (\(ptm.count) bytes) and TK (\(tk.count) bytes). Running local end_provision...")
 
@@ -288,6 +290,15 @@ extension AnisetteClient {
         }
 
         return adiPb
+    }
+
+    /// Android 客户端标识的 URL bag 会返回 gsd.apple.com；该边缘节点拒绝 Android 声明，
+    /// 统一改走 gsa.apple.com 的同一 provisioning 服务。
+    private func canonicalProvisioningURL(_ url: URL) -> URL {
+        guard url.host?.caseInsensitiveCompare("gsd.apple.com") == .orderedSame else { return url }
+        var comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        comps?.host = "gsa.apple.com"
+        return comps?.url ?? url
     }
 
     private func extractRoutingInfo(from response: URLResponse?, data: Data? = nil) -> String? {
@@ -313,11 +324,31 @@ extension AnisetteClient {
     }
 
     private func sendRequest(_ req: URLRequest, step: String, endpointName: String) async throws -> (data: Data, response: URLResponse) {
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        var request = req
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 60
+        config.httpShouldSetCookies = false
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
+        let data: Data
+        let resp: URLResponse
+        do {
+            (data, resp) = try await session.data(for: request)
+        } catch {
+            verboseLog("[AnisetteKit] \(step) request failed: \(error)")
+            throw error
+        }
         let statusCode = (resp as? HTTPURLResponse)?.statusCode ?? -1
         verboseLog("[AnisetteKit] \(step) HTTP status: \(statusCode)")
         guard statusCode == 200 else {
-            throw AnisetteError.httpError(statusCode: statusCode, message: "\(endpointName) endpoint returned HTTP \(statusCode)")
+            let body = String(data: data, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let detail = body.isEmpty ? "" : "：\(String(body.prefix(600)))"
+            throw AnisetteError.httpError(statusCode: statusCode,
+                                          message: "\(endpointName) endpoint returned HTTP \(statusCode)\(detail)")
         }
         return (data, resp)
     }
@@ -346,6 +377,7 @@ extension AnisetteClient {
         for (k, v) in dict {
             req.setValue(v, forHTTPHeaderField: k)
         }
+        verboseLog("[AnisetteKit] request \(httpMethod) \(url.absoluteString) clientInfo=\(dict["X-Mme-Client-Info"] ?? "-") ua=\(dict["User-Agent"] ?? "-") lu=\(dict["X-Apple-I-MD-LU"] ?? "-") rinfo=\(dict["X-Apple-I-MD-RINFO"] ?? "-")")
 
         return req
     }

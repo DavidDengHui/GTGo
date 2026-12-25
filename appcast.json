@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.13.0-beta.198",
+              "buildVersion": "198",
+              "date": "2026-12-25T18:32:26Z",
+              "size": 6645898,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.13.0-beta.198/GTGo-beta-6.13.0-198.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.13.0-beta.198/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 证书管理：侧载设置展示本地证书，每个导入证书提供导出、删除按钮；登录 Apple ID 显示实时进度，取消/关闭登录页会取消登录与双重认证等待。\n- 分享导入先列出将执行的操作并确认，取消会删除分享副本；子应用安装成功后自动从独立应用书库移除并删除对应 IPA；修复子应用重复安装失效 tmp 符号链接。\n- 本机应用真机恢复 installation_proxy 精准读取，按安装服务元数据区分侧载/企业/商店并从 iTunesMetadata.plist 读取商店应用归属 Apple ID。\n- 修复本机 Anisette（ODA）登录：按 Android ADI 平台声明完成 provisioning 并改走 gsa.apple.com，登录头使用 Mac 声明与独立短连接，解决 PTM/TK HTTP 401/-29003 与 GSA 503。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.12.0-beta.197",
               "buildVersion": "197",
               "date": "2026-12-25T15:53:22Z",

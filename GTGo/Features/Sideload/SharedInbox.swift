@@ -96,42 +96,17 @@ enum SharedInboxFiles {
     }
 }
 
-struct SharedInboxSummary: Sendable {
-    var importedIPAs: [String] = []
-    var importedSources: [String] = []
-    var importedFiles: [String] = []
-    var pendingInstalls: [String] = []
-    var pendingPairings: [String] = []
-    var errors: [String] = []
-    var skippedBusy = false
+struct SharedInboxPreparation: Sendable {
+    let message: String?
+    let count: Int
+}
 
-    var isEmpty: Bool {
-        importedIPAs.isEmpty && importedSources.isEmpty && importedFiles.isEmpty
-            && pendingInstalls.isEmpty && pendingPairings.isEmpty && errors.isEmpty
-    }
+struct SharedInboxOutcome: Sendable {
+    var messages: [String] = []
+    var requestedInstallChoice = false
 
     var message: String? {
-        guard !isEmpty else { return nil }
-        var lines: [String] = []
-        if !importedIPAs.isEmpty {
-            lines.append("已自动导入 IPA：\(importedIPAs.joined(separator: "、"))")
-        }
-        if !importedSources.isEmpty {
-            lines.append("已导入软件源：\(importedSources.joined(separator: "、"))")
-        }
-        if !importedFiles.isEmpty {
-            lines.append("已保存到共享文件：\(importedFiles.joined(separator: "、"))")
-        }
-        if !pendingInstalls.isEmpty {
-            lines.append("识别到安装包：\(pendingInstalls.joined(separator: "、"))")
-        }
-        if !pendingPairings.isEmpty {
-            lines.append("识别到配对文件：\(pendingPairings.joined(separator: "、"))")
-        }
-        if !errors.isEmpty {
-            lines.append("未完成：\n" + errors.joined(separator: "\n"))
-        }
-        return lines.joined(separator: "\n")
+        messages.isEmpty ? nil : messages.joined(separator: "\n")
     }
 }
 
@@ -139,11 +114,36 @@ struct SharedInboxSummary: Sendable {
 final class SharedInboxStore: ObservableObject {
     static let shared = SharedInboxStore()
 
+    enum PendingKind {
+        case ipa(name: String, info: SideloadIPAInfo)
+        case pairing(name: String, data: Data)
+        case source(name: String, data: Data)
+        case sharedFile(name: String, note: String?)
+
+        var actionDescription: String {
+            switch self {
+            case .ipa(let name, let info):
+                return "「\(name)」→ 加入 IPA 书库（\(info.bundleIdentifier)），随后选择安装方式"
+            case .pairing(let name, _):
+                return "「\(name)」→ 备份当前配对后导入为新配对文件"
+            case .source(let name, _):
+                return "「\(name)」→ 添加为 AltStore / SideStore 软件源"
+            case .sharedFile(let name, let note):
+                let suffix = note.map { "（\($0)）" } ?? ""
+                return "「\(name)」→ 保存到「共享文件」\(suffix)"
+            }
+        }
+    }
+
+    struct PendingItem {
+        let id = UUID()
+        let fileURL: URL
+        let kind: PendingKind
+    }
+
     @Published private(set) var sharedFiles: [URL] = []
     @Published private(set) var isProcessing = false
-    private var pendingInstallIDs: [UUID] = []
-    private var pendingInstallNames: [String] = []
-    private var pendingPairingFiles: [(name: String, data: Data)] = []
+    private var stagedItems: [PendingItem] = []
 
     private init() {
         refreshSharedFiles()
@@ -168,138 +168,172 @@ final class SharedInboxStore: ObservableObject {
         })
     }
 
-    /// 扫描分享收件箱：IPA 自动进入 IPA 书库，AltStore 源 JSON 自动加入软件源，
-    /// 其他文件移入「共享文件」目录供文件功能继续操作。
-    func processPending() async -> SharedInboxSummary {
-        guard !isProcessing else { return SharedInboxSummary() }
+    /// 只识别分享收件箱中的文件并列出即将执行的操作，不修改任何数据。
+    func preparePending() async -> SharedInboxPreparation {
+        guard !isProcessing else { return SharedInboxPreparation(message: nil, count: 0) }
         let pending = SharedInboxFiles.pendingFiles()
         guard !pending.isEmpty else {
             refreshSharedFiles()
-            return SharedInboxSummary()
+            return SharedInboxPreparation(message: nil, count: 0)
         }
         isProcessing = true
         defer { isProcessing = false }
+        stagedItems = []
 
-        let manager = SideloadManager.shared
-        var summary = SharedInboxSummary()
         for file in pending {
             let original = SharedInboxFiles.originalName(for: file)
             let ext = file.pathExtension.lowercased()
             let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             let smallData = size > 0 && size <= 8 * 1024 * 1024 ? try? Data(contentsOf: file) : nil
 
-            // 配对文件不依赖后缀：按 plist 内容和配对记录字段识别。
             if let data = smallData, PairingFileKind.of(data: data).isUsable {
-                pendingPairingFiles.append((original, data))
-                _ = moveToSharedFiles(file, originalName: original)
-                summary.pendingPairings.append(original)
+                stagedItems.append(PendingItem(fileURL: file, kind: .pairing(name: original, data: data)))
                 continue
             }
 
-            let looksLikeIPA = ext == "ipa" || Self.fileHasZipMagic(file)
-            if looksLikeIPA {
-                guard !manager.isBusy else {
-                    summary.skippedBusy = true
-                    continue
-                }
-                let idsBefore = Set(manager.library.map(\.id))
-                let ok = await manager.importIPA(from: file, autoInstall: false)
-                if ok {
-                    SharedInboxFiles.remove(file)
-                    summary.importedIPAs.append(original)
-                    if let item = manager.library.first(where: { !idsBefore.contains($0.id) }) {
-                        pendingInstallIDs.append(item.id)
-                        pendingInstallNames.append(item.name)
-                        summary.pendingInstalls.append(item.name)
-                    }
-                } else {
-                    let reason = manager.errorMessage ?? "IPA 无效"
-                    manager.errorMessage = nil
-                    if let moved = moveToSharedFiles(file, originalName: original) {
-                        summary.errors.append("\(original)：\(reason)，已放入共享文件")
-                        _ = moved
-                    } else {
-                        SharedInboxFiles.remove(file)
-                        summary.errors.append("\(original)：\(reason)")
-                    }
+            if ext == "ipa" || Self.fileHasZipMagic(file) {
+                do {
+                    let info = try SideloadIPAInspector.inspect(file)
+                    stagedItems.append(PendingItem(fileURL: file, kind: .ipa(name: original, info: info)))
+                } catch {
+                    stagedItems.append(PendingItem(fileURL: file, kind: .sharedFile(name: original, note: "未识别为有效 IPA，按普通文件保存")))
                 }
                 continue
             }
 
-            // AltStore / SideStore JSON 源同样按内容识别，不依赖扩展名。
             if let data = smallData,
                (try? AltStoreSourceParser.parse(data: data, fallbackName: original)) != nil {
-                do {
-                    let source = try manager.importSharedSource(data: data, originalName: original)
-                    SharedInboxFiles.remove(file)
-                    summary.importedSources.append(source.name)
-                } catch {
-                    let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                    summary.errors.append("\(original)：\(reason)")
-                }
+                stagedItems.append(PendingItem(fileURL: file, kind: .source(name: original, data: data)))
                 continue
             }
 
-            if moveToSharedFiles(file, originalName: original) != nil {
-                summary.importedFiles.append(original)
-            } else {
-                summary.errors.append("\(original)：无法保存到共享文件目录")
-            }
+            stagedItems.append(PendingItem(fileURL: file, kind: .sharedFile(name: original, note: nil)))
         }
-        refreshSharedFiles()
-        return summary
+
+        guard !stagedItems.isEmpty else {
+            refreshSharedFiles()
+            return SharedInboxPreparation(message: nil, count: 0)
+        }
+        let lines = stagedItems.map { $0.kind.actionDescription }
+        let message = "收到 \(stagedItems.count) 个文件：\n" + lines.map { "• " + $0 }.joined(separator: "\n")
+            + "\n\n确认后才会执行上述操作；取消将忽略并删除本次分享副本。"
+        return SharedInboxPreparation(message: message, count: stagedItems.count)
     }
 
-    var hasPendingPrompt: Bool {
-        !pendingPairingFiles.isEmpty || !pendingInstallIDs.isEmpty
-    }
+    /// 用户确认后执行已识别的操作。
+    func confirmPending() async -> SharedInboxOutcome {
+        guard !isProcessing else { return SharedInboxOutcome() }
+        let items = stagedItems
+        stagedItems = []
+        guard !items.isEmpty else { return SharedInboxOutcome() }
+        isProcessing = true
+        defer { isProcessing = false }
 
-    var pendingActionTitle: String {
-        if !pendingPairingFiles.isEmpty && !pendingInstallIDs.isEmpty { return "导入配对并选择安装方式" }
-        if !pendingPairingFiles.isEmpty { return "导入配对文件" }
-        return "选择安装方式"
-    }
+        let manager = SideloadManager.shared
+        var outcome = SharedInboxOutcome()
+        var importedIPAs: [String] = []
+        var importedSources: [String] = []
+        var importedFiles: [String] = []
+        var importedPairings: [String] = []
+        var failedPairings: [String] = []
+        var errors: [String] = []
+        var installIDs: [UUID] = []
+        var installNames: [String] = []
 
-    func discardPendingPrompt() {
-        pendingInstallIDs.removeAll()
-        pendingInstallNames.removeAll()
-        pendingPairingFiles.removeAll()
-    }
-
-    /// 用户在提示框确认后执行：配对文件先备份再导入；安装包加入自动安装队列。
-    func confirmPendingPrompt() async -> String {
-        var messages: [String] = []
-        if !pendingPairingFiles.isEmpty {
-            var imported: [String] = []
-            var failed: [String] = []
-            for entry in pendingPairingFiles {
-                guard PairingFileKind.of(data: entry.data).isUsable else {
-                    failed.append(entry.name)
+        for item in items {
+            switch item.kind {
+            case .pairing(let name, let data):
+                guard PairingFileKind.of(data: data).isUsable else {
+                    failedPairings.append(name)
+                    SharedInboxFiles.remove(item.fileURL)
                     continue
                 }
                 PairingStore.backupCurrent()
                 do {
-                    try PairingStore.save(entry.data)
-                    imported.append(entry.name)
+                    try PairingStore.save(data)
+                    importedPairings.append(name)
+                    SharedInboxFiles.remove(item.fileURL)
                 } catch {
-                    failed.append(entry.name)
+                    errors.append("\(name)：保存配对文件失败")
+                }
+
+            case .ipa(let name, _):
+                while manager.isBusy {
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                    if Task.isCancelled { return outcome }
+                }
+                let idsBefore = Set(manager.library.map(\.id))
+                let ok = await manager.importIPA(from: item.fileURL, autoInstall: false)
+                if ok {
+                    SharedInboxFiles.remove(item.fileURL)
+                    importedIPAs.append(name)
+                    if let added = manager.library.first(where: { !idsBefore.contains($0.id) }) {
+                        installIDs.append(added.id)
+                        installNames.append(added.name)
+                    }
+                } else {
+                    let reason = manager.errorMessage ?? "IPA 无效"
+                    manager.errorMessage = nil
+                    if moveToSharedFiles(item.fileURL, originalName: name) != nil {
+                        errors.append("\(name)：\(reason)，已放入共享文件")
+                    } else {
+                        SharedInboxFiles.remove(item.fileURL)
+                        errors.append("\(name)：\(reason)")
+                    }
+                }
+
+            case .source(let name, let data):
+                do {
+                    let source = try manager.importSharedSource(data: data, originalName: name)
+                    SharedInboxFiles.remove(item.fileURL)
+                    importedSources.append(source.name)
+                } catch {
+                    let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                    errors.append("\(name)：\(reason)")
+                }
+
+            case .sharedFile(let name, _):
+                if moveToSharedFiles(item.fileURL, originalName: name) != nil {
+                    importedFiles.append(name)
+                } else {
+                    errors.append("\(name)：无法保存到共享文件目录")
                 }
             }
-            if !imported.isEmpty {
-                messages.append("已导入配对文件：\(imported.joined(separator: "、"))（旧配对已备份）")
-            }
-            if !failed.isEmpty {
-                messages.append("配对文件无效或保存失败：\(failed.joined(separator: "、"))")
-            }
         }
-        if !pendingInstallIDs.isEmpty {
-            let ids = pendingInstallIDs
-            let names = pendingInstallNames
-            SideloadManager.shared.requestInstallChoice(for: ids)
-            messages.append("请选择安装方式：\(names.joined(separator: "、"))")
+        refreshSharedFiles()
+
+        if !importedIPAs.isEmpty {
+            outcome.messages.append("已导入 IPA 书库：\(importedIPAs.joined(separator: "、"))")
         }
-        discardPendingPrompt()
-        return messages.joined(separator: "\n")
+        if !importedSources.isEmpty {
+            outcome.messages.append("已导入软件源：\(importedSources.joined(separator: "、"))")
+        }
+        if !importedFiles.isEmpty {
+            outcome.messages.append("已保存到共享文件：\(importedFiles.joined(separator: "、"))")
+        }
+        if !importedPairings.isEmpty {
+            outcome.messages.append("已导入配对文件：\(importedPairings.joined(separator: "、"))（旧配对已备份）")
+        }
+        if !failedPairings.isEmpty {
+            outcome.messages.append("配对文件无效：\(failedPairings.joined(separator: "、"))")
+        }
+        if !errors.isEmpty {
+            outcome.messages.append("未完成：\n" + errors.joined(separator: "\n"))
+        }
+        if !installIDs.isEmpty {
+            manager.requestInstallChoice(for: installIDs)
+            outcome.requestedInstallChoice = true
+        }
+        return outcome
+    }
+
+    /// 取消本次分享导入：删除分享扩展写入的收件箱副本，不执行任何操作。
+    func discardPending() {
+        for item in stagedItems {
+            SharedInboxFiles.remove(item.fileURL)
+        }
+        stagedItems = []
+        refreshSharedFiles()
     }
 
     private static func fileHasZipMagic(_ url: URL) -> Bool {

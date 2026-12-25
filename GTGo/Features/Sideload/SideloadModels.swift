@@ -47,6 +47,31 @@ struct SideloadedIPA: Codable, Identifiable, Equatable, Sendable {
     var ipaRelativePath: String { "IPAs/\(fileName)" }
 }
 
+struct SideloadCertificateInfo: Identifiable, Hashable, Sendable {
+    let id: String
+    let fileName: String
+    let commonName: String
+    let teamIdentifier: String
+    let serialNumber: String
+    let expiryDate: Date?
+    let isImported: Bool
+
+    var isExpired: Bool {
+        guard let expiryDate else { return false }
+        return expiryDate <= Date()
+    }
+
+    func isActive(for account: SideloadAccount?) -> Bool {
+        guard let account else { return false }
+        if account.certificateFileName == fileName { return true }
+        if let serial = account.certificateSerial, !serial.isEmpty,
+           serial.caseInsensitiveCompare(serialNumber) == .orderedSame {
+            return true
+        }
+        return false
+    }
+}
+
 enum SideloadInstallMode: Sendable {
     case overwrite
     case fresh

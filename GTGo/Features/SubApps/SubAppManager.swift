@@ -87,6 +87,10 @@ final class SubAppManager: ObservableObject {
                     apps.insert(record, at: 0)
                 }
                 try SubAppStore.save(apps)
+                // 已通过子应用方式安装：从独立应用（IPA 书库）移除，避免误点再次独立安装占用 Apple ID 名额。
+                if SideloadManager.shared.library.contains(where: { $0.id == item.id }) {
+                    SideloadManager.shared.deleteIPA(item)
+                }
                 installedCount += 1
                 statusMessage = "已安装子应用 \(record.name) \(record.versionDisplay)"
             } catch {

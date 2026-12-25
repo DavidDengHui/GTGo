@@ -128,6 +128,8 @@ public enum Constants {
     public enum Anisette {
         public static let defaultClientInfo     = AnisetteConstants.defaultClientInfo
         public static let defaultUserAgent      = AnisetteConstants.defaultUserAgent
+        public static let localODAClientInfo    = AnisetteConstants.localODAClientInfo
+        public static let localODAUserAgent     = AnisetteConstants.localODAUserAgent
 
         public enum URLs {
             public static let grandSlamLookup   = AnisetteConstants.URLs.grandSlamLookup

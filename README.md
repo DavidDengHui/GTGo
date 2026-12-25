@@ -47,13 +47,13 @@
 - **侧载**是 6.x 新增的功能选项卡（全新安装默认不启用，可在设置中按需开启/排序；旧版本升级保留原启用状态）。它与位置共用设置页一级的「设备配对」经典配对；入口仅在位置或侧载任一功能启用时显示，点按以上浮抽屉管理配对。主要能力：
   - IPA 书库支持从文件或 http(s) 链接导入，下载/读取后只按包内 Info.plist 的真实 Bundle ID 识别，不依赖文件名；
   - 软件源支持添加/刷新/删除 AltStore / SideStore 格式 JSON 源（兼容 `versions` 与 `releaseTracks`），首次启动默认加入「阿灰de小黑屋」软件源（`https://thub-sajbma2ryjz.qoder.zone/functions/v1/app/altstore.json`，仅加入一次，删除后不再自动恢复），浏览应用并按版本下载；下载后校验包内真实 Bundle ID 与源声明一致才进入 IPA 书库；导入 IPA（文件/链接/分享/软件源下载）后统一弹出「独立应用 / 子应用」安装方式选择，选择独立应用并已登录 Apple ID、完成设备配对后开始安装；
-  - **应用管理按钮**：账户应用与本机应用入口收进 IPA 书库下方的「应用管理」分组，分别打开上浮抽屉；「查看账户应用」展示当前 Apple Developer 账户签发的全部 App ID 与描述文件；「查看本机应用」本地快速扫描（hotd0g 容器 + 参考 WQ Files 的 LaunchServices 数据库名称/容器映射，不再等待设备安装服务），顶部显示进度条与阶段文字，并缓存上次扫描结果以便立即显示；支持名称/Bundle ID 搜索、渠道筛选（全部/侧载/企业/商店/残留数据）、归属 Apple ID 筛选与排序（使用日期/安装日期/占用大小/应用名称，升序/降序）；点击应用进入其数据文件夹，支持多选卸载（残留数据直接删容器，已安装应用经一次经典配对隧道顺序卸载）；
+  - **应用管理按钮**：账户应用与本机应用入口收进 IPA 书库下方的「应用管理」分组，分别打开上浮抽屉；「查看账户应用」展示当前 Apple Developer 账户签发的全部 App ID 与描述文件；「查看本机应用」真机通过经典配对调用系统 installation_proxy 读取安装服务返回的真实应用列表、签名身份与安装信息（模拟器保留本地容器扫描用于界面验证），再结合 hotd0g 容器扫描残留数据并缓存上次结果；顶部显示进度条与阶段文字；支持名称/Bundle ID 搜索、渠道筛选（全部/侧载/企业/商店/残留数据）、归属 Apple ID 筛选与排序（使用日期/安装日期/占用大小/应用名称，升序/降序）；归属 Apple ID 从商店安装的 `iTunesMetadata.plist`（`appleId` 等字段）读取，无法获取时显示未知；点击应用进入其数据文件夹，支持多选卸载（残留数据直接删容器，已安装应用经一次经典配对隧道顺序卸载）；
   - **缓存清理**：本机应用抽屉内提供「缓存清理」界面（原理同 WQ Files），统计每个应用 `Library/Caches` 与 `tmp` 占用，支持搜索、全选、多选清理并显示可释放总量；清理前二次确认，清空缓存与临时文件但不删除应用数据；
-  - **应用图标与分类**：本机应用通过 LaunchServices 元数据与 App Store iTunes Lookup（参考 WQ Files）补齐图标；按安装描述文件/签名身份区分侧载、企业、商店与残留数据；
-  - **本机 GT Go 自续签与证书**：侧载设置新增「本机续签」：使用当前 Apple ID 从官方 appcast 下载 GT Go IPA，重签并覆盖安装本机（仅原始包名 `com.ddh.GTGo` 独立安装版，需同一签名团队与经典配对文件；到期前自动检查）；支持导出/导入无密码 P12 证书，重新登录时优先复用远端仍存在的证书；
-  - **分享/导入识别**：分享扩展收到文件后在 App 回到前台时按内容识别（不依赖后缀）并弹出确认：安装包确认安装、配对文件确认导入（导入前自动备份旧配对，可在设备配对页还原）、AltStore JSON 自动加源、其他文件进共享文件；
+  - **应用图标与分类**：本机应用通过 LaunchServices 元数据与 App Store iTunes Lookup（参考 WQ Files）补齐图标；渠道分类依据安装服务返回的 `ProfileValidated`、`SignerIdentity`、`Entitlements`（`get-task-allow`）与 `iTunesMetadata` 精确区分侧载、企业、商店，卸载后残留容器单独标记为残留数据；
+  - **本机 GT Go 自续签与证书**：侧载设置新增「本机续签」：使用当前 Apple ID 从官方 appcast 下载 GT Go IPA，重签并覆盖安装本机（仅原始包名 `com.ddh.GTGo` 独立安装版，需同一签名团队与经典配对文件；到期前自动检查）；侧载设置显示本地全部证书（证书名、团队、到期时间、序列号、当前账号/已导入标记），每个手动导入的证书行提供导出与删除操作按钮；支持导出/导入无密码 P12 证书，重新登录时优先复用远端仍存在的证书；Apple ID 登录时在登录页显示当前登录进度，取消/关闭登录页会取消正在进行的登录与双重认证等待并清理状态；
+  - **分享/导入识别**：分享扩展收到文件后在 App 回到前台时先按内容识别（不依赖后缀）并弹出确认框逐项列出将执行的操作：安装包加入书库后选择安装方式、配对文件导入（导入前自动备份旧配对，可在设备配对页还原）、AltStore JSON 加源、其他文件存入共享文件；确认后才执行，取消会忽略并删除本次分享副本；
   - **简化的侧载主页**：Apple ID 账户信息与登录/切换/退出、证书导入导出移至「设置 → 侧载设置」；侧载主页仅保留独立应用列表、子应用列表、应用管理（查看账户应用/查看本机应用）、软件源，右上角 + 点击从文件安装、长按选择从 URL 安装；
-  - **子应用（内置 LiveContainer 运行时）**：安装 IPA 时可选择「子应用」；子应用保留原始 Bundle ID，不注册 App ID、不占用 Apple ID 签名名额，保存在 `Library/Application Support/SubApps`；GT Go 内置 LiveContainer 运行时（TweakLoader 注入、guest 引导、GTLiveProcess 扩展与签名流程），不依赖外部 LiveContainer App。全屏模式重启进入 guest；小窗口模式（iOS 16+）在 GT Go 内悬浮运行，支持拖动、缩放、最大化、关闭与切换全屏（iOS 15 仅全屏）。支持深链 `gtgo://subapps` 直接进入子应用列表、`gtgo://subapp?bundle-id=<Bundle ID>&mode=fullscreen|window` 启动指定子应用，以及快捷指令「打开子应用列表」「启动子应用」；子应用签名需与 GT Go 同团队证书（登录对应 Apple ID 或导入同团队 P12）；真机 Apple 证书签名与子应用兼容性待真机验收；
+  - **子应用（内置 LiveContainer 运行时）**：安装 IPA 时可选择「子应用」；子应用保留原始 Bundle ID，不注册 App ID、不占用 Apple ID 签名名额，保存在 `Library/Application Support/SubApps`；子应用安装成功后自动从独立应用（IPA 书库）移除并删除对应 IPA 文件，避免误点自动安装占用签名名额；重复安装会清理失效的 `tmp` 符号链接；GT Go 内置 LiveContainer 运行时（TweakLoader 注入、guest 引导、GTLiveProcess 扩展与签名流程），不依赖外部 LiveContainer App。全屏模式重启进入 guest；小窗口模式（iOS 16+）在 GT Go 内悬浮运行，支持拖动、缩放、最大化、关闭与切换全屏（iOS 15 仅全屏）。支持深链 `gtgo://subapps` 直接进入子应用列表、`gtgo://subapp?bundle-id=<Bundle ID>&mode=fullscreen|window` 启动指定子应用，以及快捷指令「打开子应用列表」「启动子应用」；子应用签名需与 GT Go 同团队证书（登录对应 Apple ID 或导入同团队 P12）；真机 Apple 证书签名与子应用兼容性待真机验收；
   - 已卸载但数据容器仍保留的应用会作为「残留数据」筛出，可查看数据文件夹或确认后删除残留数据；系统应用与隐藏应用的数据容器会被排除；
   - 系统分享支持（Share Extension「通广铁」）：从「文件」等 App 分享 IPA 自动进入 IPA 书库，分享 AltStore 格式 JSON 自动加入为本机软件源（支持 `versions` / `releaseTracks`），其他文件自动保存到文件页「共享文件」并复用文件浏览器继续操作；分享扩展与主 App 从嵌入式描述文件动态读取真实 App Group 标识，兼容 SideStore 等签名工具追加的 `.TEAMID` 后缀（SideStore 扩展选项选择「Keep App Extensions (Use Main Profile)」也可正常共享）；
   - 支持多 Apple ID 登录、切换与退出当前账号；退出后保留本地证书文件，重新登录时优先复用远端仍存在的证书，证书数量达上限时自动撤销本机以前创建的 `GTGo-` 旧证书后重试；
@@ -68,7 +68,7 @@
   - 本机应用：列表本地快速扫描（hotd0g 容器 + LaunchServices 信息 + getattrlistbulk 目录测量），卸载应用经 Wi-Fi/热点本机回环直连 RSD 安装服务执行，支持多选批量卸载；
   - 账户应用查询：显示 Apple Developer 账户下的 App ID（主应用与扩展各占一个，包含未安装到本机的应用）及描述文件数量，可区分已安装/书库/未安装；免费账号最多 10 个 App ID，约一周后过期，同包名会复用已有 App ID 不重复占用；
   - 指定应用续签：深链 `gtgo://renew?bundleId=com.example.app`、App Intent 可选「应用 ID」参数；主屏快捷「一键续签」可在侧载设置中选择具体目标应用（默认全部）；
-  - Anisette 模式：自动选择（服务列表故障转移）、手动选择、自定义服务器、本机（首次使用联网下载 ODA/ADI 组件）。远程模式把 Anisette 请求交给服务器；本机模式在设备内用 Unicorn/ADI 生成请求头，不需要远程 Anisette 服务器；
+  - Anisette 模式：自动选择（服务列表故障转移）、手动选择、自定义服务器、本机（首次使用联网下载 ODA/ADI 组件）。远程模式把 Anisette 请求交给服务器；本机模式在设备内用 Unicorn/ADI 生成请求头，不需要远程 Anisette 服务器；本机 ODA 的 Android ADI 库按要求以 Android 平台声明完成 Apple provisioning 并改走 gsa.apple.com，生成登录头时使用 Mac 平台声明，同时每次请求使用独立短连接，修复本机登录在 PTM/TK 阶段返回 HTTP 401/-29003 与间歇连接失败；
   - 自动续签：到期前按设置的提前天数自动重签并安装；回到前台会无感补执行；
   - 定时续签：关闭 / 每天 / 每 3 天 / 每周 / 自定义；自定义支持 1–168 小时或 1–30 天间隔，并可设置每日执行时间窗口（跨午夜窗口也支持），通过 `BGAppRefreshTask` 在系统允许时后台执行；
   - 到期提醒：到期前一天推送本地通知，点按通知直接进入续签；可在侧载设置中关闭；
@@ -123,6 +123,6 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.12.0-beta.197（Build 197，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.13.0-beta.198（Build 198，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
 
 6.12 子应用运行时源码位于 `GuestRuntime/`，构建脚本自动将 TweakLoader.dylib 与 GTLiveProcess.appex 编入 App；许可证与移植说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

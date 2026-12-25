@@ -439,17 +439,42 @@ public final class AnisetteDataManager: @unchecked Sendable {
             }
         }
 
-        let clientInfo = headers?.clientInfo ?? Constants.Anisette.defaultClientInfo
+        let usesLocalAndroidADI: Bool
+        switch resolvedMode {
+        case .localODA, .remoteODA:
+            usesLocalAndroidADI = true
+        case .remote:
+            usesLocalAndroidADI = false
+        }
+        // 本机 ODA 的 ADI 库来自 Apple Music for Android：provisioning 必须声明 Android 平台，
+        // 否则 Apple 返回 HTTP 401 / -29003；provisioning 完成后 GSA 与开发者接口要求 Mac 平台，
+        // 因此最终返回给登录流程的请求头使用 Mac 配置（可由调用方 headers 覆盖）。
+        let effectiveHeaders: AnisetteRequestHeaders? = {
+            guard usesLocalAndroidADI else { return headers }
+            let base = headers ?? AnisetteRequestHeaders()
+            return base.with {
+                $0.clientInfo = Constants.Anisette.localODAClientInfo
+                $0.userAgent = Constants.Anisette.localODAUserAgent
+            }
+        }()
+        let clientInfo = effectiveHeaders?.clientInfo ?? Constants.Anisette.defaultClientInfo
         let client = try await getClient(for: resolvedMode, clientInfo: clientInfo)
 
         do {
             let (rawHeaders, newBlob) = try await client.getAnisetteData(
                 identifier: identifier,
                 storage: .memory(existingBlob: existingAdiBlob),
-                headers: headers
+                headers: effectiveHeaders
             )
 
-            let anisetteData = try Self.validateAndCreateAnisetteData(from: rawHeaders)
+            var finalHeaders = rawHeaders
+            if usesLocalAndroidADI {
+                finalHeaders[Constants.Anisette.Headers.clientInfo] =
+                    headers?.clientInfo ?? Constants.Anisette.defaultClientInfo
+                finalHeaders[Constants.Anisette.Headers.userAgent] =
+                    headers?.userAgent ?? Constants.Anisette.defaultUserAgent
+            }
+            let anisetteData = try Self.validateAndCreateAnisetteData(from: finalHeaders)
 
             if case .remote(let serverURL) = resolvedMode {
                 remoteCache = RemoteAnisetteCacheEntry(

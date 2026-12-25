@@ -12,6 +12,10 @@ public enum AnisetteConstants {
     // Apple 从 2026-11 起拒绝 `<macOS;` 写法的客户端标识（HTTP 503），改用 `<Mac OS X;`。
     public static let defaultClientInfo     = "<MacBookPro18,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
     public static let defaultUserAgent      = "AuthKit/1 (Macintosh; OS X 26.6) (com.apple.akd/1.0)"
+    // 本机 ODA 的 libCoreADI/libstoreservicescore 来自 Apple Music for Android，
+    // Apple 会校验 X-MMe-Client-Info 声明的平台与 ADI 数据来源一致，否则 provisioning 返回 -29003。
+    public static let localODAClientInfo    = "<Pixel 8> <Android; 14; UQ1A.240205.004> <com.apple.AuthKit/1 (com.apple.android.music/4.9.6)>"
+    public static let localODAUserAgent     = "akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0"
     public static let defaultRoutingInfo    = "17106176"    // 0x01050500 default US routing code 
     public static let defaultLocalUserID    = "0000000000000000000000000000000000000000000000000000000000000001"
     public static let defaultSerialNumber   = "0"

@@ -486,59 +486,37 @@ struct RootView: View {
         }
     }
 
-    /// 处理系统分享扩展写入收件箱的文件：IPA 入库、AltStore JSON 加为软件源、其他文件进共享文件。
+    /// 处理系统分享扩展写入收件箱的文件：先展示确认框列出将执行的操作，确认后再导入。
     private func processSharedInboxIfNeeded() {
         guard !sharedInbox.isProcessing else { return }
         Task {
-            let summary = await sharedInbox.processPending()
-            if summary.skippedBusy {
-                try? await Task.sleep(nanoseconds: 2_500_000_000)
-                if !sharedInbox.isProcessing {
+            let preparation = await sharedInbox.preparePending()
+            if preparation.count == 0 {
+                if sharedInbox.isProcessing {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
                     processSharedInboxIfNeeded()
                 }
                 return
             }
-            guard let message = summary.message else { return }
-            let hasSideload = !summary.importedIPAs.isEmpty || !summary.importedSources.isEmpty
-            let hasFiles = !summary.importedFiles.isEmpty
-            let hasErrors = !summary.errors.isEmpty
-            let hasPrompt = sharedInbox.hasPendingPrompt
-            let actionTitle: String?
-            let action: (() -> Void)?
-            let onCancel: (() -> Void)?
-            if hasPrompt {
-                actionTitle = sharedInbox.pendingActionTitle
-                action = {
+            guard let message = preparation.message else { return }
+            model.alert = AlertPayload(
+                title: "确认导入分享文件？",
+                message: message,
+                actionTitle: "确认导入",
+                action: {
                     Task {
-                        let result = await sharedInbox.confirmPendingPrompt()
-                        if !result.isEmpty {
-                            if sideload.installChoiceRequest != nil {
+                        let outcome = await sharedInbox.confirmPending()
+                        if outcome.requestedInstallChoice {
+                            if let result = outcome.message, !result.isEmpty {
                                 sideload.statusMessage = result
-                            } else {
-                                model.alert = AlertPayload(title: "操作完成", message: result)
                             }
+                        } else if let result = outcome.message, !result.isEmpty {
+                            model.alert = AlertPayload(title: "导入完成", message: result)
                         }
                     }
-                }
-                onCancel = { sharedInbox.discardPendingPrompt() }
-            } else if hasSideload {
-                actionTitle = "打开侧载"
-                action = { router.enqueue(.sideload) }
-                onCancel = nil
-            } else if hasFiles || hasErrors {
-                actionTitle = "查看共享文件"
-                action = { router.enqueue(.sharedFiles) }
-                onCancel = nil
-            } else {
-                actionTitle = nil
-                action = nil
-                onCancel = nil
-            }
-            model.alert = AlertPayload(title: hasErrors ? "共享导入部分完成" : "共享导入",
-                                       message: message,
-                                       actionTitle: actionTitle,
-                                       action: action,
-                                       onCancel: onCancel)
+                },
+                onCancel: { sharedInbox.discardPending() }
+            )
         }
     }
 

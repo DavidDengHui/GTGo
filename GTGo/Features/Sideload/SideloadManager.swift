@@ -87,6 +87,7 @@ final class SideloadManager: ObservableObject {
     static let shared = SideloadManager()
 
     @Published private(set) var accounts: [SideloadAccount] = []
+    @Published private(set) var localCertificates: [SideloadCertificateInfo] = []
     @Published private(set) var activeAccountID: UUID?
     @Published private(set) var bundleOwners: [String: String] = [:]
     @Published private(set) var library: [SideloadedIPA] = []
@@ -251,9 +252,14 @@ final class SideloadManager: ObservableObject {
             bundleOwners = map
         }
         reloadFromDisk()
+        reloadLocalCertificates()
         #if DEBUG
         if isDemoMode { installDemoData() }
         #endif
+    }
+
+    func reloadLocalCertificates() {
+        localCertificates = SideloadStore.loadCertificateInfos()
     }
 
     var activeAccount: SideloadAccount? {
@@ -496,11 +502,17 @@ final class SideloadManager: ObservableObject {
             activeAccountID = account.id
             UserDefaults.standard.set(account.id.uuidString, forKey: Self.activeAccountIDKey)
             try SideloadStore.saveAccounts(accounts)
+            reloadLocalCertificates()
             statusMessage = "已登录 \(account.displayName)（\(account.teamName)）"
             if notificationsEnabled { requestNotificationPermissionIfNeeded() }
             rescheduleNotifications()
             await refreshAccountApps()
             return true
+        } catch is CancellationError {
+            cancelTwoFactor()
+            AnisetteDataManager.shared.clearCache()
+            errorMessage = nil
+            return false
         } catch {
             // 登录失败后自动清理 2FA 与 Anisette 缓存，下一次点击登录会使用全新临时身份。
             cancelTwoFactor()
@@ -574,6 +586,41 @@ final class SideloadManager: ObservableObject {
         }
     }
 
+    /// 导出本机列表中的证书为临时 P12，供系统分享面板保存或发送。
+    func exportCertificate(_ cert: SideloadCertificateInfo) -> URL? {
+        guard let data = SideloadStore.loadCertificate(cert.fileName), !data.isEmpty else { return nil }
+        let rawName = cert.commonName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = (rawName.isEmpty ? "Certificate" : rawName)
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: ":", with: "_")
+            .replacingOccurrences(of: " ", with: "_")
+        let team = cert.teamIdentifier.replacingOccurrences(of: "/", with: "_")
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GTGo-\(base)-\(team).p12")
+        try? FileManager.default.removeItem(at: url)
+        do {
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    /// 删除手动导入的本机证书文件；账号自身保存的证书不在此处删除。
+    func deleteCertificate(_ cert: SideloadCertificateInfo) -> String? {
+        guard cert.isImported else { return "只能删除手动导入的证书。" }
+        if let account = activeAccount, account.certificateFileName == cert.fileName {
+            return "该证书正在被当前 Apple ID 使用，无法删除。"
+        }
+        do {
+            try SideloadStore.deleteCertificate(fileName: cert.fileName)
+            reloadLocalCertificates()
+            return nil
+        } catch {
+            return "删除证书失败：\(error.localizedDescription)"
+        }
+    }
+
     /// 导入 P12 证书（无密码）；保存到本机证书目录供后续登录/续签复用。
     func importCertificate(from url: URL) -> String? {
         let accessing = url.startAccessingSecurityScopedResource()
@@ -585,6 +632,7 @@ final class SideloadManager: ObservableObject {
             let keyStore = try KeyStore(p12Data: data)
             _ = try SideloadStore.importCertificate(data)
             statusMessage = "已导入证书 \(keyStore.certificate.commonName ?? "P12")"
+            reloadLocalCertificates()
             return nil
         } catch {
             return "证书无效（需为无密码 P12）：\(error.localizedDescription)"
@@ -1333,39 +1381,92 @@ final class SideloadManager: ObservableObject {
                 self.installedAppsProgress = max(self.installedAppsProgress, min(1, progress))
             }
         }
+
+        #if targetEnvironment(simulator)
+        // 模拟器无设备安装服务，保留本地容器扫描用于界面验证。
         let base = await Task.detached(priority: .userInitiated) {
             Self.scanInstalledAppsFast(report: report)
         }.value
         guard activeInstalledAppsScanID == scanID else { return }
-        var apps = applyInstalledAppMetadata(base.apps)
-        if apps.isEmpty {
-            deviceMessage = base.error ?? "未读取到用户应用"
+        if base.apps.isEmpty {
             if installedApps.isEmpty {
                 installedApps = []
-            } else {
-                deviceMessage = "暂未读取到应用列表，当前显示上次扫描结果"
             }
-        } else {
-            installedApps = apps
-            let measured = await Task.detached(priority: .utility) {
-                Self.measureInstalledAppSizes(apps: apps, report: report)
-            }.value
-            guard activeInstalledAppsScanID == scanID else { return }
-            apps = installedApps.map { app in
-                var updated = app
-                if let bytes = measured[app.bundleIdentifier] {
-                    updated.usageBytes = bytes
-                }
-                return updated
-            }
-            installedApps = applyInstalledAppMetadata(apps)
+            deviceMessage = base.error ?? "未读取到用户应用"
+            finishInstalledAppsScan(scanID: scanID)
+            return
         }
+        installedApps = applyInstalledAppMetadata(base.apps)
+        let measured = await Task.detached(priority: .utility) {
+            Self.measureInstalledAppSizes(apps: base.apps, report: report)
+        }.value
+        guard activeInstalledAppsScanID == scanID else { return }
+        let merged = installedApps.map { app -> InstalledDeviceApp in
+            var updated = app
+            if let bytes = measured[app.bundleIdentifier] {
+                updated.usageBytes = bytes
+            }
+            return updated
+        }
+        installedApps = applyInstalledAppMetadata(merged)
         let now = Date()
         installedAppsLastScannedAt = now
         if !installedApps.isEmpty {
             try? SideloadStore.saveInstalledAppsCache(installedApps, generatedAt: now)
         }
         updateAccountAppFlags()
+        finishInstalledAppsScan(scanID: scanID)
+        return
+        #else
+        // 真机走 installation_proxy：应用列表、签名身份与安装信息由系统安装服务返回，
+        // 用于准确区分类别并读取 iTunesMetadata 中的 Apple ID 归属。
+        guard PairingStore.hasClassicPairing else {
+            installedApps = []
+            deviceMessage = "请在设置→设备配对导入经典配对文件"
+            finishInstalledAppsScan(scanID: scanID)
+            return
+        }
+        guard LocalLoopback.hasUsableInterface else {
+            installedApps = []
+            deviceMessage = "需连接 Wi-Fi 或个人热点"
+            finishInstalledAppsScan(scanID: scanID)
+            return
+        }
+        do {
+            report("正在读取应用列表…", 0.08)
+            let pairingPath = try PairingStore.fileURL().path
+            let snapshot = try await SideloadDeviceEngine.fetchInstalledAppsSnapshot(pairingPath: pairingPath)
+            guard activeInstalledAppsScanID == scanID else { return }
+            report("正在统计占用与安装信息…", 0.45)
+            let enriched = await Task.detached(priority: .utility) {
+                Self.enrichInstalledAppsMetrics(snapshot.apps)
+            }.value
+            guard activeInstalledAppsScanID == scanID else { return }
+            report("正在查找残留数据…", 0.82)
+            let leftovers = await Task.detached(priority: .utility) {
+                Self.scanLeftoverDataApps(allBundleIDs: snapshot.allBundleIdentifiers)
+            }.value
+            guard activeInstalledAppsScanID == scanID else { return }
+            report("正在整理应用列表…", 0.95)
+            installedApps = applyInstalledAppMetadata(enriched + leftovers)
+            deviceMessage = installedApps.isEmpty ? "未读取到用户应用" : ""
+            updateAccountAppFlags()
+            let now = Date()
+            installedAppsLastScannedAt = now
+            if !installedApps.isEmpty {
+                try? SideloadStore.saveInstalledAppsCache(installedApps, generatedAt: now)
+            }
+        } catch {
+            guard activeInstalledAppsScanID == scanID else { return }
+            installedApps = []
+            deviceMessage = friendly(error)
+        }
+        finishInstalledAppsScan(scanID: scanID)
+        #endif
+    }
+
+    private func finishInstalledAppsScan(scanID: UUID) {
+        guard activeInstalledAppsScanID == scanID else { return }
         installedAppsScanning = false
         installedAppsStatus = ""
         installedAppsProgress = 0
@@ -1661,9 +1762,9 @@ final class SideloadManager: ObservableObject {
             let folderURL = URL(fileURLWithPath: path, isDirectory: true)
             var name = bundleID
             var shortVersion = ""
+            var ownerAppleID: String? = nil
             let metadataURL = folderURL.appendingPathComponent("iTunesMetadata.plist")
-            if let data = try? Data(contentsOf: metadataURL),
-               let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] {
+            if let plist = readPlist(at: metadataURL) {
                 if let itemName = plist["itemName"] as? String, !itemName.isEmpty {
                     name = itemName
                 } else if let displayName = plist["CFBundleDisplayName"] as? String, !displayName.isEmpty {
@@ -1673,6 +1774,7 @@ final class SideloadManager: ObservableObject {
                     ?? (plist["CFBundleShortVersionString"] as? String), !version.isEmpty {
                     shortVersion = version
                 }
+                ownerAppleID = inferOwnerAppleID(fromPlist: plist)
             }
             let attrs = try? FileManager.default.attributesOfItem(atPath: path)
             leftovers.append(InstalledDeviceApp(
@@ -1688,7 +1790,7 @@ final class SideloadManager: ObservableObject {
                 installDate: attrs?[.creationDate] as? Date,
                 lastUsedDate: attrs?[.modificationDate] as? Date,
                 usageBytes: directorySize(at: folderURL),
-                ownerAppleID: nil,
+                ownerAppleID: ownerAppleID,
                 isLeftoverData: true
             ))
         }
@@ -1716,8 +1818,61 @@ final class SideloadManager: ObservableObject {
             if updated.usageBytes == nil {
                 updated.usageBytes = directorySize(at: containerURL)
             }
+            if updated.ownerAppleID == nil {
+                updated.ownerAppleID = inferOwnerAppleID(container: app.container, bundlePath: app.path)
+            }
             return updated
         }
+    }
+
+    /// 从 iTunesMetadata.plist 读取安装该应用的 Apple ID（仅商店安装的应用有该元数据）。
+    nonisolated private static func inferOwnerAppleID(container: String, bundlePath: String) -> String? {
+        var candidates: [URL] = []
+        if !container.isEmpty {
+            candidates.append(URL(fileURLWithPath: container, isDirectory: true)
+                .appendingPathComponent("iTunesMetadata.plist"))
+        }
+        if !bundlePath.isEmpty {
+            let bundleURL = URL(fileURLWithPath: bundlePath, isDirectory: true)
+            candidates.append(bundleURL.deletingLastPathComponent()
+                .appendingPathComponent("iTunesMetadata.plist"))
+            candidates.append(bundleURL.appendingPathComponent("iTunesMetadata.plist"))
+        }
+        for url in candidates {
+            if let plist = readPlist(at: url),
+               let owner = inferOwnerAppleID(fromPlist: plist) {
+                return owner
+            }
+        }
+        return nil
+    }
+
+    nonisolated private static func inferOwnerAppleID(fromPlist plist: Any, depth: Int = 0) -> String? {
+        guard depth <= 5 else { return nil }
+        if let dict = plist as? [String: Any] {
+            for (key, value) in dict {
+                let normalizedKey = key.lowercased()
+                if ["appleid", "ownerappleid", "accountname", "accountemail", "appleidemail", "email"].contains(normalizedKey),
+                   let raw = value as? String {
+                    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty, trimmed.count <= 254 {
+                        return trimmed
+                    }
+                }
+            }
+            for value in dict.values {
+                if let owner = inferOwnerAppleID(fromPlist: value, depth: depth + 1) {
+                    return owner
+                }
+            }
+        } else if let array = plist as? [Any] {
+            for value in array {
+                if let owner = inferOwnerAppleID(fromPlist: value, depth: depth + 1) {
+                    return owner
+                }
+            }
+        }
+        return nil
     }
 
     nonisolated private static func directorySize(at url: URL) -> Int64? {

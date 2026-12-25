@@ -186,8 +186,14 @@ enum SubAppStore {
     private static func ensureDataContainer(at url: URL) throws {
         let fm = FileManager.default
         for sub in ["Documents", "Library/Caches", "Library/Preferences", "tmp"] {
-            try fm.createDirectory(at: url.appendingPathComponent(sub, isDirectory: true),
-                                   withIntermediateDirectories: true)
+            let subURL = url.appendingPathComponent(sub, isDirectory: true)
+            // guest 启动时会把 tmp 换成指向宿主临时目录的符号链接；
+            // 宿主容器变化后旧链接会失效，重新安装前必须先清理再创建真实目录。
+            if let attrs = try? fm.attributesOfItem(atPath: subURL.path) {
+                if (attrs[.type] as? FileAttributeType) == .typeDirectory { continue }
+                try? fm.removeItem(at: subURL)
+            }
+            try fm.createDirectory(at: subURL, withIntermediateDirectories: true)
         }
     }
 

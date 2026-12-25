@@ -79,14 +79,14 @@ struct InstallChoiceSheet: View {
                     } label: {
                         installOption(symbol: "shippingbox.fill",
                                       title: "子应用",
-                                      subtitle: "保留原始 Bundle ID，不占用签名/App ID 名额，从 GT Go 启动。")
+                                      subtitle: "保留原始 Bundle ID，不占用签名/App ID 名额，从 GT Go 启动；安装后从独立应用书库移除。")
                     }
                     .buttonStyle(.plain)
                     .disabled(installingSubApp || subApps.isBusy)
                 } header: {
                     Text("选择安装方式")
                 } footer: {
-                    Text("子应用不修改 IPA 内的 Bundle ID，也不走 Apple ID 签名。")
+                    Text("子应用不修改 IPA 内的 Bundle ID，也不走 Apple ID 签名；安装成功后不再显示在独立应用列表。")
                 }
 
                 if installingSubApp || subApps.isBusy {

@@ -53,6 +53,7 @@ enum SideloadDeviceEngine {
                 let build = plistString(app, "CFBundleVersion") ?? shortVersion
                 let signer = plistString(app, "SignerIdentity")
                 let channel = detectChannel(app: app, signer: signer)
+                let owner = appleIDString(plist_dict_get_item(app, "iTunesMetadata"))
                 let staticUsage = plistUInt64(app, "StaticDiskUsage") ?? 0
                 let dynamicUsage = plistUInt64(app, "DynamicDiskUsage") ?? 0
                 let totalUsage = staticUsage + dynamicUsage
@@ -68,7 +69,8 @@ enum SideloadDeviceEngine {
                     signerIdentity: signer,
                     installDate: plistDate(app, "InstallDate"),
                     lastUsedDate: plistDate(app, "LastUsedDate"),
-                    usageBytes: totalUsage > 0 ? Int64(totalUsage) : nil
+                    usageBytes: totalUsage > 0 ? Int64(totalUsage) : nil,
+                    ownerAppleID: owner
                 ))
             }
             return InstalledAppsSnapshot(
@@ -487,26 +489,54 @@ enum SideloadDeviceEngine {
         return Date(timeIntervalSince1970: TimeInterval(seconds))
     }
 
+    private static func appleIDString(_ metadata: plist_t?) -> String? {
+        guard let metadata else { return nil }
+        let keys = ["appleId", "AppleID", "appleID", "ownerAppleID", "accountName", "email"]
+        var nodes: [plist_t] = [metadata]
+        for containerKey in ["com.apple.iTunesStore.downloadInfo", "AccountInfo", "accountInfo"] {
+            if let child = plist_dict_get_item(metadata, containerKey) {
+                nodes.append(child)
+                if let nested = plist_dict_get_item(child, "AccountInfo") {
+                    nodes.append(nested)
+                }
+            }
+        }
+        for node in nodes {
+            for key in keys {
+                if let value = plistString(node, key)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !value.isEmpty, value.count <= 254 {
+                    return value
+                }
+            }
+        }
+        return nil
+    }
+
     /// 依据安装描述文件校验、签名身份与 iTunesMetadata 区分侧载/企业/商店应用。
     private static func detectChannel(app: plist_t?, signer: String?) -> InstalledAppChannel {
-        let hasProfile = plist_dict_get_item(app, "ProfileValidated") != nil
+        let profileNode = plist_dict_get_item(app, "ProfileValidated")
+        let hasProfile = profileNode != nil
+        let profileValidated = profileNode.flatMap { plistBoolValue($0) } ?? hasProfile
         let hasITunes = plist_dict_get_item(app, "iTunesMetadata") != nil
         let signerText = (signer ?? "").lowercased()
         let entitlements: plist_t? = plist_dict_get_item(app, "Entitlements")
         let getTaskAllow: Bool? = entitlements.flatMap { entry in
             plist_dict_get_item(entry, "get-task-allow").flatMap(plistBoolValue)
         }
-
+        let enterpriseSigner = signerText.contains("enterprise")
+            || signerText.contains("iphone distribution")
+            || signerText.contains("provisionsalldevices")
+        let developmentSigner = getTaskAllow == true
+            || signerText.contains("iphone developer")
+            || signerText.contains("apple development")
+            || signerText.contains("development")
+            || signerText.contains("developer")
+        if developmentSigner { return .sideload }
+        if enterpriseSigner { return .enterprise }
+        if profileValidated || hasProfile { return .enterprise }
         if hasITunes || signerText.contains("apple iphone os application signing")
             || signerText.contains("apple iphone os application store") {
             return .appStore
-        }
-        if hasProfile {
-            let development = getTaskAllow == true
-                || signerText.contains("iphone developer")
-                || signerText.contains("apple development")
-                || signerText.contains("development")
-            return development ? .sideload : .enterprise
         }
         return .appStore
     }
