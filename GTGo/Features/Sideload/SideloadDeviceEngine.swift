@@ -154,8 +154,9 @@ enum SideloadDeviceEngine {
 
         let localHandle = try FileHandle(forReadingFrom: ipaURL)
         defer { try? localHandle.close() }
+        // 使用较小分块并通过 DirectDeviceTunnel 的加长超时（300s）上传，避免大文件单次 AFC 写入超时。
         while true {
-            let chunk = try localHandle.read(upToCount: 1024 * 1024) ?? Data()
+            let chunk = try localHandle.read(upToCount: 128 * 1024) ?? Data()
             if chunk.isEmpty { break }
             try chunk.withUnsafeBytes { buffer in
                 guard let base = buffer.bindMemory(to: UInt8.self).baseAddress else { return }
@@ -187,7 +188,7 @@ enum SideloadDeviceEngine {
         do {
             return try DirectDeviceTunnel.open(pairingPath: pairingPath,
                                                label: "GTGoSideload",
-                                               timeout: 20)
+                                               timeout: 300)
         } catch let error as DeviceLinkError {
             throw SideloadDeviceError.serviceFailed("建立本机直连", error.localizedDescription)
         } catch {

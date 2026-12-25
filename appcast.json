@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.8.0-beta.188",
+              "buildVersion": "188",
+              "date": "2026-12-25T06:10:00Z",
+              "size": 6124268,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.8.0-beta.188/GTGo-beta-6.8.0-188.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.8.0-beta.188/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 安装按钮简化为「安装」；IPA 导入（文件/链接/分享/软件源下载）成功后，若已登录 Apple ID 且已配对，自动排队安装；\n- 通过本 App 渠道安装的所有 IPA 包名统一追加单节 .GTGoXXXXXX 后缀（6 位大写字母/数字，如 com.dragon.read.GTGoABCDE1），方便辨认；覆盖安装复用已记录的 .GTGoXXXXXX 包名保留数据，全新安装生成新 .GTGoXXXXXX 独立空容器且原安装不动；\n- 修复上传安装包超时：直连隧道安装超时由 20 秒提高到 300 秒，AFC 分块由 1 MB 降为 128 KB，缓解 Socket(Kind(TimedOut))；\n- 自身更新仅 SideStore 使用 com.ddh.GTGo.ipa，其他渠道使用带版本号文件；Release 同时上传两个资产。\n最低系统 iOS 15.0；真实 Apple 账号安装/卸载与系统分享扩展 App Group 权限待真机验收。"
+            },
+            {
               "version": "6.7.4-beta.187",
               "buildVersion": "187",
               "date": "2026-12-25T05:20:00Z",

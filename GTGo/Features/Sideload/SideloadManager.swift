@@ -214,6 +214,8 @@ final class SideloadManager: ObservableObject {
     private let defaults = UserDefaults.standard
     private var twoFactorContinuation: CheckedContinuation<TwoFactorResponse, Error>?
     private var installChoiceContinuation: CheckedContinuation<SideloadInstallMode?, Never>?
+    private var autoInstallQueue: [UUID] = []
+    private var autoInstallWorkerRunning = false
     private var isDemoMode: Bool {
         #if DEBUG
         ProcessInfo.processInfo.environment["GT_SIDELOAD_DEMO"] != nil
@@ -540,7 +542,8 @@ final class SideloadManager: ObservableObject {
             let installedName = installed.name.isEmpty ? installed.bundleIdentifier : installed.name
             var lines = [
                 "检测到已安装相同应用：\(installedName)（\(installed.bundleIdentifier)）" + (matchCount > 1 ? "，共 \(matchCount) 个相关安装" : "") + "。",
-                "覆盖安装：优先使用原安装的包名（含已记录的 .GTGoXXXXXX 包名）直接覆盖并保留原数据；若原包名被其他账号占用而必须改用新的 .GTGoXXXXXX 包名，会在安装成功后移除被覆盖的旧版本（原数据无法迁移）。",
+                "通过本 App 安装的包名统一带 .GTGoXXXXXX 后缀，方便辨认。",
+                "覆盖安装：优先使用已记录的 .GTGoXXXXXX 包名直接覆盖并保留原数据；若现有安装不是本渠道包名，会改用 .GTGoXXXXXX 包名安装，安装成功后移除被覆盖的旧版本（原数据无法迁移）。",
                 "全新安装：生成新的 .GTGoXXXXXX 包名安装为独立新应用，系统会创建全新的空数据容器，不继承旧数据；原安装保持不变。"
             ]
             if matchCount > 1 { lines.insert("将同时处理检测到的多个安装版本。", at: 1) }
@@ -584,9 +587,40 @@ final class SideloadManager: ObservableObject {
         }
     }
 
+    /// 导入 IPA 成功后，在已登录 Apple ID 且已配对时自动排队安装；否则给出提示。
+    func scheduleAutoInstall(for itemIDs: [UUID]) {
+        guard !itemIDs.isEmpty else { return }
+        guard activeAccount != nil, PairingStore.hasClassicPairing else {
+            if let current = statusMessage, !current.isEmpty {
+                statusMessage = current + "；登录 Apple ID 并完成设备配对后点击安装"
+            } else {
+                statusMessage = "登录 Apple ID 并完成设备配对后点击安装"
+            }
+            return
+        }
+        autoInstallQueue.append(contentsOf: itemIDs)
+        guard !autoInstallWorkerRunning else { return }
+        autoInstallWorkerRunning = true
+        Task { @MainActor in
+            while !self.autoInstallQueue.isEmpty {
+                let next = self.autoInstallQueue.removeFirst()
+                while self.isBusy {
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                    if Task.isCancelled {
+                        self.autoInstallWorkerRunning = false
+                        return
+                    }
+                }
+                guard self.library.contains(where: { $0.id == next }) else { continue }
+                _ = await self.renewItem(id: next, silent: false)
+            }
+            self.autoInstallWorkerRunning = false
+        }
+    }
+
     // MARK: - IPA 书库
 
-    func importIPA(from source: URL) async -> Bool {
+    func importIPA(from source: URL, autoInstall: Bool = true) async -> Bool {
         guard !isBusy else { return false }
         isBusy = true
         busyText = "正在读取 IPA…"
@@ -603,6 +637,7 @@ final class SideloadManager: ObservableObject {
             library.insert(item, at: 0)
             try SideloadStore.saveLibrary(library)
             statusMessage = "已导入 \(item.name)（\(item.bundleIdentifier)）"
+            if autoInstall { scheduleAutoInstall(for: [item.id]) }
             return true
         } catch {
             errorMessage = "IPA 无效或读取失败：\(error.localizedDescription)"
@@ -641,6 +676,7 @@ final class SideloadManager: ObservableObject {
             library.insert(item, at: 0)
             try SideloadStore.saveLibrary(library)
             statusMessage = "已导入 \(item.name)（\(item.bundleIdentifier)）"
+            scheduleAutoInstall(for: [item.id])
             return nil
         } catch {
             return "IPA 无效或下载失败：\(error.localizedDescription)"
@@ -815,6 +851,7 @@ final class SideloadManager: ObservableObject {
             library.insert(item, at: 0)
             try SideloadStore.saveLibrary(library)
             statusMessage = "已从 \(source.name) 下载 \(item.name) \(item.version) 到 IPA 书库"
+            scheduleAutoInstall(for: [item.id])
             return nil
         } catch {
             return "IPA 下载或读取失败：\(error.localizedDescription)"

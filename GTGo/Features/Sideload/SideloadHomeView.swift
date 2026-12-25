@@ -284,7 +284,7 @@ struct SideloadHomeView: View {
         } header: {
             Text("IPA 书库")
         } footer: {
-            Text("点按查看重签名安装、续签与删除；按包内 Info.plist 的真实 Bundle ID 识别，不依赖文件名。")
+            Text("点按查看安装、续签与删除；按包内 Info.plist 的真实 Bundle ID 识别；通过本 App 安装的包名统一追加 .GTGoXXXXXX 后缀。")
         }
     }
 
@@ -753,7 +753,7 @@ struct SideloadAppDetailView: View {
                                     ProgressView()
                                         .controlSize(.small)
                                 }
-                                Label("重签名安装 / 续签", systemImage: "arrow.triangle.2.circlepath")
+                                Label("安装", systemImage: "arrow.down.circle")
                             }
                         }
                         .disabled(manager.isBusy)
@@ -769,9 +769,9 @@ struct SideloadAppDetailView: View {
                         if let error = item.lastError {
                             Text(error).foregroundStyle(BlinkTheme.danger)
                         } else if item.signedBundleIdentifier != nil {
-                            Text("原 Bundle ID 已被其他开发者账号占用，已使用带 .GTGo 的替换包名；续签会沿用该包名。")
+                            Text("通过本 App 安装的包名统一带 .GTGoXXXXXX 后缀，方便辨认；续签会沿用该包名。")
                         } else {
-                            Text("使用当前 Apple ID 与设备配对重签名后安装；若原 Bundle ID 被占用会自动改用带 .GTGo 的唯一替换包名。")
+                            Text("使用当前 Apple ID 与设备配对安装；通过本 App 安装会自动在包名末尾追加 .GTGoXXXXXX 后缀，后续续签沿用。")
                         }
                     }
                 }

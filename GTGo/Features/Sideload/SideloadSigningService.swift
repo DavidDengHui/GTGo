@@ -342,15 +342,17 @@ enum SideloadSigningService {
                 excluding: Set(matchedInstalledBundleIDs)
             )
         } else {
-            // 覆盖安装：优先复用被覆盖安装的原始包名（包含已记录的 .GTGoXXXXXX 包名），保留其原数据。
+            // 通过本 App 渠道安装的包名一律追加 .GTGoXXXXXX 后缀，方便辨认。
+            // 覆盖安装时优先复用本渠道已记录的 / 被覆盖安装的 .GTGoXXXXXX 包名，以保留原数据。
             if explicitInstallChoice && installMode == .overwrite,
-               let target = overwriteTargetBundleID, !target.isEmpty {
+               let target = overwriteTargetBundleID,
+               BundleIDRewriter.isGTGoSuffixed(target, original: originalMain) {
                 mainCandidates.append(target)
             }
-            if let saved = item.signedBundleIdentifier, !saved.isEmpty {
+            if let saved = item.signedBundleIdentifier,
+               BundleIDRewriter.isGTGoSuffixed(saved, original: originalMain) {
                 mainCandidates.append(saved)
             }
-            mainCandidates.append(originalMain)
             mainCandidates.append(contentsOf: BundleIDRewriter.mainCandidates(original: originalMain,
                                                                               teamIdentifier: team.identifier))
             mainCandidates = deduplicatedBundleIDs(mainCandidates)

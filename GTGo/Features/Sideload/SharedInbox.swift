@@ -129,6 +129,7 @@ final class SharedInboxStore: ObservableObject {
         defer { isProcessing = false }
 
         let manager = SideloadManager.shared
+        let idsBefore = Set(manager.library.map(\.id))
         var summary = SharedInboxSummary()
         for file in pending {
             let original = SharedInboxFiles.originalName(for: file)
@@ -138,7 +139,7 @@ final class SharedInboxStore: ObservableObject {
                     summary.skippedBusy = true
                     continue
                 }
-                let ok = await manager.importIPA(from: file)
+                let ok = await manager.importIPA(from: file, autoInstall: false)
                 if ok {
                     SharedInboxFiles.remove(file)
                     summary.importedIPAs.append(original)
@@ -176,6 +177,10 @@ final class SharedInboxStore: ObservableObject {
             } else {
                 summary.errors.append("\(original)：无法保存到共享文件目录")
             }
+        }
+        let newIPAs = manager.library.map(\.id).filter { !idsBefore.contains($0) }
+        if !newIPAs.isEmpty {
+            manager.scheduleAutoInstall(for: newIPAs)
         }
         refreshSharedFiles()
         return summary

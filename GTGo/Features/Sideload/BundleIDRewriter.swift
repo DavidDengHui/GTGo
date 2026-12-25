@@ -50,6 +50,15 @@ enum BundleIDRewriter {
         "\(original).GTGo\(code)"
     }
 
+    /// 判断某个 Bundle ID 是否是本渠道为 original 生成的 `.GTGoXXXXXX` 包名。
+    static func isGTGoSuffixed(_ bundleID: String, original: String) -> Bool {
+        let lower = bundleID.lowercased()
+        let prefix = (original + ".gtgo").lowercased()
+        guard lower.hasPrefix(prefix) else { return false }
+        let code = String(lower.dropFirst(prefix.count))
+        return code.count == 6 && code.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    }
+
     /// 给被占用的主 Bundle ID 生成候选包名（按优先级）。
     /// 尾缀固定为单节 `.GTGoXXXXXX`（GTGo + 6 位大写字母/数字），清晰且不冗长。
     static func mainCandidates(original: String, teamIdentifier: String) -> [String] {
