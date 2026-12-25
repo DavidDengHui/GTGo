@@ -213,6 +213,7 @@ final class SideloadManager: ObservableObject {
 
     private let defaults = UserDefaults.standard
     private var twoFactorContinuation: CheckedContinuation<TwoFactorResponse, Error>?
+    private var installChoiceContinuation: CheckedContinuation<SideloadInstallMode?, Never>?
     private var isDemoMode: Bool {
         #if DEBUG
         ProcessInfo.processInfo.environment["GT_SIDELOAD_DEMO"] != nil
@@ -503,6 +504,84 @@ final class SideloadManager: ObservableObject {
         twoFactorContinuation = nil
         twoFactorChallenge = nil
         continuation?.resume(throwing: DeveloperPortalError.userCancelled)
+    }
+
+    // MARK: - 安装方式选择（覆盖安装 / 全新安装）
+
+    private static func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.flatMap { $0.windows }.first(where: { $0.isKeyWindow })
+            ?? scenes.flatMap { $0.windows }.first
+        var top = window?.rootViewController
+        while let presented = top?.presentedViewController {
+            top = presented
+        }
+        return top
+    }
+
+    private func resumeInstallChoice(_ mode: SideloadInstallMode?) {
+        let continuation = installChoiceContinuation
+        installChoiceContinuation = nil
+        continuation?.resume(returning: mode)
+    }
+
+    /// 检测到设备已安装相同应用时弹窗询问：覆盖安装或全新安装。
+    private func askInstallChoice(appName: String, installed: InstalledDeviceApp, matchCount: Int) async -> SideloadInstallMode? {
+        if let pending = installChoiceContinuation {
+            installChoiceContinuation = nil
+            pending.resume(returning: nil)
+        }
+        return await withCheckedContinuation { continuation in
+            guard let top = Self.topViewController() else {
+                continuation.resume(returning: .overwrite)
+                return
+            }
+            installChoiceContinuation = continuation
+            let installedName = installed.name.isEmpty ? installed.bundleIdentifier : installed.name
+            var lines = [
+                "检测到已安装相同应用：\(installedName)（\(installed.bundleIdentifier)）" + (matchCount > 1 ? "，共 \(matchCount) 个相关安装" : "") + "。",
+                "覆盖安装：同包名直接升级并保留数据；若原包名被占用需要替换为 .GTGo 包名，会先卸载旧版本再安装（原数据无法迁移）。",
+                "全新安装：先卸载已安装版本及其数据，再重新安装。"
+            ]
+            if matchCount > 1 { lines.insert("将同时处理检测到的多个安装版本。", at: 1) }
+            let alert = UIAlertController(title: "已安装相同应用", message: lines.joined(separator: "\n"), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "覆盖安装", style: .default) { [weak self] _ in
+                self?.resumeInstallChoice(.overwrite)
+            })
+            alert.addAction(UIAlertAction(title: "全新安装", style: .destructive) { [weak self] _ in
+                self?.resumeInstallChoice(.fresh)
+            })
+            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in
+                self?.resumeInstallChoice(nil)
+            })
+            top.present(alert, animated: true)
+        }
+    }
+
+    #if DEBUG
+    func debugShowInstallChoice() {
+        let fake = InstalledDeviceApp(bundleIdentifier: "com.dragon.read.GTGo",
+                                      name: "番茄小说",
+                                      version: "7.4.5",
+                                      shortVersion: "7.4.5",
+                                      path: "",
+                                      container: "",
+                                      applicationType: "User",
+                                      channel: .sideload)
+        Task {
+            _ = await askInstallChoice(appName: "番茄小说", installed: fake, matchCount: 1)
+        }
+    }
+    #endif
+
+    private func installedMatches(for item: SideloadedIPA, installed: [InstalledDeviceApp]) -> [InstalledDeviceApp] {
+        let targets = Set([item.bundleIdentifier, item.signedBundleIdentifier]
+            .compactMap { $0?.lowercased() })
+        let generatedPrefix = item.bundleIdentifier.lowercased() + ".gtgo"
+        return installed.filter { app in
+            let id = app.bundleIdentifier.lowercased()
+            return targets.contains(id) || id.hasPrefix(generatedPrefix)
+        }
     }
 
     // MARK: - IPA 书库
@@ -927,12 +1006,26 @@ final class SideloadManager: ObservableObject {
             }
 
             let pairingPath = try PairingStore.fileURL().path
+            let installedSnapshot = (try? await SideloadDeviceEngine.fetchInstalledApps(pairingPath: pairingPath)) ?? []
+            let matches = installedMatches(for: item, installed: installedSnapshot)
+            var installMode: SideloadInstallMode = .overwrite
+            var explicitChoice = false
+            if !silent, let firstMatch = matches.first {
+                guard let choice = await askInstallChoice(appName: item.name,
+                                                         installed: firstMatch,
+                                                         matchCount: matches.count) else {
+                    statusMessage = "已取消安装 \(item.name)"
+                    return false
+                }
+                installMode = choice
+                explicitChoice = true
+            }
             let udid = try await SideloadDeviceEngine.fetchUDID(pairingPath: pairingPath)
             let ipaURL = try SideloadStore.ipaURL(for: item)
             guard FileManager.default.fileExists(atPath: ipaURL.path) else {
                 throw SideloadUserError("原始 IPA 文件已丢失，请重新导入。")
             }
-            let profile = try await SideloadSigningService.resignAndInstall(
+            let result = try await SideloadSigningService.resignAndInstall(
                 item: item,
                 ipaURL: ipaURL,
                 keyStore: ensured.keyStore,
@@ -941,16 +1034,20 @@ final class SideloadManager: ObservableObject {
                 portal: portal,
                 deviceUDID: udid,
                 deviceName: UIDevice.current.name,
-                pairingPath: pairingPath
+                pairingPath: pairingPath,
+                matchedInstalledBundleIDs: matches.map(\.bundleIdentifier),
+                installMode: installMode,
+                explicitInstallChoice: explicitChoice
             )
 
             updated = item
-            updated.expirationDate = profile.expirationDate
+            updated.expirationDate = result.profile.expirationDate
             updated.lastRenewedAt = Date()
             updated.lastError = nil
             updated.accountID = account.id
             updated.certificateSerial = ensured.keyStore.certificate.serialNumberHex
-            updated.profileName = profile.name
+            updated.profileName = result.profile.name
+            updated.signedBundleIdentifier = result.didRenameBundleIdentifier ? result.signedBundleIdentifier : nil
             library[index] = updated
             try SideloadStore.saveLibrary(library)
 
@@ -962,7 +1059,11 @@ final class SideloadManager: ObservableObject {
             if let appIndex = installedApps.firstIndex(where: { $0.bundleIdentifier == item.bundleIdentifier }) {
                 _ = appIndex
             }
-            statusMessage = silent ? "已自动续签 \(item.name)" : "已续签并安装 \(item.name)"
+            var doneMessage = silent ? "已自动续签 \(item.name)" : "已续签并安装 \(item.name)"
+            if result.didRenameBundleIdentifier {
+                doneMessage += "（原包名被占用，已改用 \(result.signedBundleIdentifier)）"
+            }
+            statusMessage = doneMessage
             rescheduleNotifications()
             return true
         } catch {

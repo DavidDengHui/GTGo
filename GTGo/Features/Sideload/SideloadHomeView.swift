@@ -724,6 +724,10 @@ struct SideloadAppDetailView: View {
                     Section {
                         CompatLabeledContent("名称", value: item.name)
                         CompatLabeledContent("Bundle ID", value: item.bundleIdentifier)
+                        if let signed = item.signedBundleIdentifier,
+                           signed.caseInsensitiveCompare(item.bundleIdentifier) != .orderedSame {
+                            CompatLabeledContent("安装 Bundle ID", value: signed)
+                        }
                         CompatLabeledContent("版本", value: item.version)
                         CompatLabeledContent("到期时间", value: item.expirationDate.map {
                             $0.formatted(date: .abbreviated, time: .shortened)
@@ -764,8 +768,10 @@ struct SideloadAppDetailView: View {
                     } footer: {
                         if let error = item.lastError {
                             Text(error).foregroundStyle(BlinkTheme.danger)
+                        } else if item.signedBundleIdentifier != nil {
+                            Text("原 Bundle ID 已被其他开发者账号占用，已使用带 .GTGo 的替换包名；续签会沿用该包名。")
                         } else {
-                            Text("使用当前 Apple ID 与设备配对重签名后安装。")
+                            Text("使用当前 Apple ID 与设备配对重签名后安装；若原 Bundle ID 被占用会自动改用带 .GTGo 的唯一替换包名。")
                         }
                     }
                 }

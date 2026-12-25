@@ -162,6 +162,11 @@ struct RootView: View {
                     router.showSharedFiles = true
                 }
             }
+            if ProcessInfo.processInfo.environment["GT_SHOW_INSTALL_CHOICE"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    SideloadManager.shared.debugShowInstallChoice()
+                }
+            }
             applyDebugRouteIfNeeded()
             #endif
         }

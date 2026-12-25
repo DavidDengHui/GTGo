@@ -36,6 +36,8 @@ struct SideloadedIPA: Codable, Identifiable, Equatable, Sendable {
     var lastError: String?
     var certificateSerial: String?
     var profileName: String?
+    /// 原 Bundle ID 被其他团队占用时，实际用于签名/安装的替换 Bundle ID。
+    var signedBundleIdentifier: String? = nil
 
     var isExpired: Bool {
         guard let expirationDate else { return false }
@@ -43,6 +45,11 @@ struct SideloadedIPA: Codable, Identifiable, Equatable, Sendable {
     }
 
     var ipaRelativePath: String { "IPAs/\(fileName)" }
+}
+
+enum SideloadInstallMode: Sendable {
+    case overwrite
+    case fresh
 }
 
 enum InstalledAppChannel: String, CaseIterable, Sendable {

@@ -2,6 +2,13 @@ import Foundation
 import UIKit
 import SideSign
 
+struct ResignedInstallResult: Sendable {
+    let profile: ProvisioningProfile
+    let signedBundleIdentifier: String
+    let signedExtensionBundleIdentifiers: [String]
+    let didRenameBundleIdentifier: Bool
+}
+
 enum SideloadSigningService {
     static let defaultServerCatalogURL = URL(string: "https://servers.sidestore.io/servers.json")!
     static let defaultODAMetadataURL = URL(string: "https://zzz.haus/oda.json")!
@@ -285,6 +292,8 @@ enum SideloadSigningService {
     }
 
     /// 完成一次签名并安装：注册设备/App ID、刷新描述文件、重签名 IPA、上传并安装。
+    /// 若原始 Bundle ID 已被其他开发者团队占用（Apple 9401），自动生成团队唯一的替换包名，
+    /// 同步改写主应用与扩展 Info.plist 后再签名安装。
     static func resignAndInstall(
         item: SideloadedIPA,
         ipaURL: URL,
@@ -294,8 +303,11 @@ enum SideloadSigningService {
         portal: DeveloperPortal,
         deviceUDID: String,
         deviceName: String,
-        pairingPath: String
-    ) async throws -> ProvisioningProfile {
+        pairingPath: String,
+        matchedInstalledBundleIDs: [String] = [],
+        installMode: SideloadInstallMode = .overwrite,
+        explicitInstallChoice: Bool = false
+    ) async throws -> ResignedInstallResult {
         var devices = try await portal.fetchDevices(for: team, types: .all, session: session)
         if !devices.contains(where: { $0.identifier.caseInsensitiveCompare(deviceUDID) == .orderedSame }) {
             do {
@@ -310,72 +322,169 @@ enum SideloadSigningService {
             }
         }
 
-        let bundleIDs = [item.bundleIdentifier] + item.extensionBundleIdentifiers
-        var profiles: [ProvisioningProfile] = []
-        var mainProfile: ProvisioningProfile?
-        for bundleID in bundleIDs {
-            let appID = try await ensureAppID(bundleID: bundleID,
-                                              displayName: item.name,
-                                              team: team,
-                                              session: session,
-                                              portal: portal)
-            let profile = try await portal.downloadProvisioningProfile(
-                for: appID,
-                isTeamProfile: true,
-                type: .iOS,
-                team: team,
-                session: session
-            )
-            profiles.append(profile)
-            if bundleID == item.bundleIdentifier { mainProfile = profile }
-        }
-        guard let mainProfile else {
-            throw SideloadUserError("未取得有效的描述文件。")
-        }
-
         let workDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("gtgo-sideload-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: workDir) }
 
         let appURL = try FileManager.default.unzipAppBundle(at: ipaURL, to: workDir)
+        let originalMain = item.bundleIdentifier
+        let extensionEntries = BundleIDRewriter.extensionEntries(inAppAt: appURL)
+        var existingAppIDs = try await portal.fetchAppIDs(for: team, session: session)
+
+        var mainCandidates: [String] = []
+        if let saved = item.signedBundleIdentifier, !saved.isEmpty {
+            mainCandidates.append(saved)
+        }
+        mainCandidates.append(originalMain)
+        mainCandidates.append(contentsOf: BundleIDRewriter.mainCandidates(original: originalMain,
+                                                                          teamIdentifier: team.identifier))
+        mainCandidates = deduplicatedBundleIDs(mainCandidates)
+
+        let resolvedMain = try await resolveAppID(candidates: mainCandidates,
+                                                   displayName: item.name,
+                                                   existing: existingAppIDs,
+                                                   team: team,
+                                                   session: session,
+                                                   portal: portal)
+        existingAppIDs.append(resolvedMain.appID)
+        let newMain = resolvedMain.bundleIdentifier
+        let mainProfile = try await portal.downloadProvisioningProfile(
+            for: resolvedMain.appID,
+            isTeamProfile: true,
+            type: .iOS,
+            team: team,
+            session: session
+        )
+
+        try BundleIDRewriter.updateBundleIdentifier(
+            infoPlistURL: appURL.appendingPathComponent("Info.plist"),
+            to: newMain
+        )
+
+        var profiles: [ProvisioningProfile] = [mainProfile]
+        var signedExtensionIDs: [String] = []
+        for entry in extensionEntries {
+            let candidates = BundleIDRewriter.extensionCandidates(
+                originalExtension: entry.bundleIdentifier,
+                originalMain: originalMain,
+                newMain: newMain,
+                teamIdentifier: team.identifier
+            )
+            let resolved = try await resolveAppID(candidates: candidates,
+                                                  displayName: item.name,
+                                                  existing: existingAppIDs,
+                                                  team: team,
+                                                  session: session,
+                                                  portal: portal)
+            existingAppIDs.append(resolved.appID)
+            let profile = try await portal.downloadProvisioningProfile(
+                for: resolved.appID,
+                isTeamProfile: true,
+                type: .iOS,
+                team: team,
+                session: session
+            )
+            profiles.append(profile)
+            try BundleIDRewriter.updateBundleIdentifier(
+                infoPlistURL: entry.infoPlistURL,
+                to: resolved.bundleIdentifier
+            )
+            signedExtensionIDs.append(resolved.bundleIdentifier)
+        }
+
         let signer = AppBundleSigner(team: team, keyStore: keyStore)
         try await signer.signApp(at: appURL, provisioningProfiles: profiles)
         let signedIPA = try FileManager.default.zipAppBundle(at: appURL, compressionLevel: .none)
 
+        if explicitInstallChoice && installMode == .fresh {
+            for existingID in matchedInstalledBundleIDs {
+                try? await SideloadDeviceEngine.uninstall(bundleID: existingID, pairingPath: pairingPath)
+            }
+        }
         try await SideloadDeviceEngine.install(ipaURL: signedIPA,
-                                               bundleID: item.bundleIdentifier,
+                                               bundleID: newMain,
                                                pairingPath: pairingPath)
-        return mainProfile
+        if explicitInstallChoice && installMode == .overwrite {
+            // 若因原包名被占用而替换为 .GTGo 包名，覆盖安装时移除旧包名的安装，避免出现两个图标。
+            for existingID in matchedInstalledBundleIDs
+            where existingID.caseInsensitiveCompare(newMain) != .orderedSame {
+                try? await SideloadDeviceEngine.uninstall(bundleID: existingID, pairingPath: pairingPath)
+            }
+        }
+        return ResignedInstallResult(
+            profile: mainProfile,
+            signedBundleIdentifier: newMain,
+            signedExtensionBundleIdentifiers: signedExtensionIDs,
+            didRenameBundleIdentifier: newMain.caseInsensitiveCompare(originalMain) != .orderedSame
+        )
     }
 
-    private static func ensureAppID(
-        bundleID: String,
+    private static func deduplicatedBundleIDs(_ ids: [String]) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for id in ids where !id.isEmpty {
+            if seen.insert(id.lowercased()).inserted {
+                result.append(id)
+            }
+        }
+        return result
+    }
+
+    private static func isBundleIdentifierUnavailable(_ error: Error) -> Bool {
+        if let e = error as? DeveloperPortalError, case .bundleIdentifierUnavailable = e {
+            return true
+        }
+        if let e = error as? ServerError, case .underlyingError(let code, _) = e, code == 9401 {
+            return true
+        }
+        let text = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        return text.contains("9401") || text.localizedCaseInsensitiveContains("is not available")
+    }
+
+    /// 依次尝试候选 Bundle ID：已在本团队注册则直接复用，未注册则创建；
+    /// 仅当 Apple 返回占用（9401）时尝试下一个候选，其余错误直接抛出。
+    private static func resolveAppID(
+        candidates: [String],
         displayName: String,
+        existing: [AppID],
         team: Team,
         session: Session,
         portal: DeveloperPortal
-    ) async throws -> AppID {
-        let existing = try await portal.fetchAppIDs(for: team, session: session)
-        if let match = existing.first(where: {
-            $0.bundleIdentifier.caseInsensitiveCompare(bundleID) == .orderedSame
-        }) {
-            return await prepareOwnAppGroup(appID: match,
-                                            bundleID: bundleID,
-                                            team: team,
-                                            session: session,
-                                            portal: portal)
+    ) async throws -> (appID: AppID, bundleIdentifier: String, created: Bool) {
+        guard !candidates.isEmpty else {
+            throw SideloadUserError("没有可用的 Bundle ID。")
         }
-        let name = appIDDisplayName(displayName: displayName, bundleID: bundleID)
-        let created = try await portal.addAppID(withName: name,
-                                                bundleIdentifier: bundleID,
-                                                team: team,
-                                                session: session)
-        return await prepareOwnAppGroup(appID: created,
-                                        bundleID: bundleID,
-                                        team: team,
-                                        session: session,
-                                        portal: portal)
+        for candidate in candidates {
+            if let match = existing.first(where: {
+                $0.bundleIdentifier.caseInsensitiveCompare(candidate) == .orderedSame
+            }) {
+                let prepared = await prepareOwnAppGroup(appID: match,
+                                                        bundleID: candidate,
+                                                        team: team,
+                                                        session: session,
+                                                        portal: portal)
+                return (prepared, candidate, false)
+            }
+            do {
+                let created = try await portal.addAppID(withName: appIDDisplayName(displayName: displayName, bundleID: candidate),
+                                                        bundleIdentifier: candidate,
+                                                        team: team,
+                                                        session: session)
+                let prepared = await prepareOwnAppGroup(appID: created,
+                                                        bundleID: candidate,
+                                                        team: team,
+                                                        session: session,
+                                                        portal: portal)
+                return (prepared, candidate, true)
+            } catch {
+                if isBundleIdentifierUnavailable(error) {
+                    continue
+                }
+                throw error
+            }
+        }
+        throw SideloadUserError("Bundle ID 已被其他 Apple 开发者账号占用，自动替换的包名也无法注册；请稍后重试或检查 Apple 账号状态。")
     }
 
     /// GTGo 本体与分享扩展需要共享 App Group（group.com.ddh.GTGo）来传递分享文件；
