@@ -117,64 +117,191 @@ enum SideloadDeviceEngine {
         #endif
     }
 
-    static func install(ipaURL: URL, bundleID: String, pairingPath: String) async throws {
+    static func install(appBundleURL: URL,
+                        bundleID: String,
+                        pairingPath: String,
+                        progress: (@Sendable (String) -> Void)? = nil) async throws {
         #if targetEnvironment(simulator)
         throw SideloadDeviceError.simulatorUnsupported
         #else
         try await run(pairingPath: pairingPath) { adapter, handshake in
-            try uploadIPA(adapter: adapter, handshake: handshake, ipaURL: ipaURL, bundleID: bundleID)
-            try installUploadedIPA(adapter: adapter, handshake: handshake, bundleID: bundleID)
+            let appName = appBundleURL.lastPathComponent
+            let remoteRoot = "/PublicStaging/\(appName)"
+            try uploadAppBundle(appBundleURL: appBundleURL,
+                                remoteRoot: remoteRoot,
+                                adapter: adapter,
+                                handshake: handshake,
+                                progress: progress)
+            try installStagedApp(remoteRoot: remoteRoot,
+                                 bundleID: bundleID,
+                                 adapter: adapter,
+                                 handshake: handshake,
+                                 progress: progress)
         }
         #endif
     }
 
     #if !targetEnvironment(simulator)
-    private static func uploadIPA(adapter: OpaquePointer, handshake: OpaquePointer,
-                                  ipaURL: URL, bundleID: String) throws {
+    private struct BundleEntry {
+        let relative: String
+        let isDirectory: Bool
+        let size: Int64
+    }
+
+    private static func bundleEntries(root: URL) throws -> [BundleEntry] {
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: []) else {
+            throw SideloadDeviceError.serviceFailed("读取安装包", "无法枚举应用包")
+        }
+        let rootPath = root.standardizedFileURL.path
+        var entries: [BundleEntry] = []
+        while let url = enumerator.nextObject() as? URL {
+            let path = url.standardizedFileURL.path
+            guard path.hasPrefix(rootPath + "/") else { continue }
+            let relative = String(path.dropFirst(rootPath.count + 1))
+            let isDir = (try? url.standardizedFileURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            let size: Int64
+            if isDir {
+                size = 0
+            } else {
+                let attrs = try? fm.attributesOfItem(atPath: path)
+                size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+            }
+            entries.append(BundleEntry(relative: relative, isDirectory: isDir, size: size))
+        }
+        return entries.sorted { lhs, rhs in
+            let lc = lhs.relative.split(separator: "/").count
+            let rc = rhs.relative.split(separator: "/").count
+            if lc != rc { return lc < rc }
+            return lhs.relative < rhs.relative
+        }
+    }
+
+    private static func uploadAppBundle(appBundleURL: URL,
+                                        remoteRoot: String,
+                                        adapter: OpaquePointer,
+                                        handshake: OpaquePointer,
+                                        progress: (@Sendable (String) -> Void)?) throws {
+        let entries = try bundleEntries(root: appBundleURL)
+        let files = entries.filter { !$0.isDirectory }
+        let totalBytes = max(1, files.reduce(Int64(0)) { $0 + $1.size })
+        var uploadedBytes: Int64 = 0
+        progress?("正在准备安装包…")
+
         var client: OpaquePointer?
         try check(afc_client_connect_rsd(adapter, handshake, &client), "连接文件服务")
         guard let client else { throw SideloadDeviceError.serviceFailed("连接文件服务", "未返回客户端") }
         defer { afc_client_free(client) }
 
-        let bundleDir = "PublicStaging/\(bundleID)"
-        let remotePath = "\(bundleDir)/app.ipa"
+        // 清理旧 staging 残留，创建 /PublicStaging/<AppName>.app 目录树。
+        _ = remoteRoot.withCString { afc_remove_path_and_contents(client, $0) }.map { idevice_error_free($0) }
+        _ = "PublicStaging".withCString { afc_make_directory(client, $0) }.map { idevice_error_free($0) }
+        _ = remoteRoot.withCString { afc_make_directory(client, $0) }.map { idevice_error_free($0) }
 
-        if let error = afc_remove_path_and_contents(client, bundleDir) {
-            idevice_error_free(error)
+        for entry in entries {
+            let remotePath = "\(remoteRoot)/\(entry.relative)"
+            if entry.isDirectory {
+                _ = remotePath.withCString { afc_make_directory(client, $0) }.map { idevice_error_free($0) }
+                continue
+            }
+            let localURL = appBundleURL.appendingPathComponent(entry.relative)
+            let data = try Data(contentsOf: localURL, options: .mappedIfSafe)
+            try uploadFile(client: client, remotePath: remotePath, data: data) { sent in
+                uploadedBytes += sent
+                let percent = Int(min(100, max(0, Double(uploadedBytes) * 100 / Double(totalBytes))))
+                progress?("正在上传安装包… \(percent)%")
+            }
         }
-        _ = afc_make_directory(client, "PublicStaging").map { idevice_error_free($0) }
-        _ = afc_make_directory(client, bundleDir).map { idevice_error_free($0) }
 
-        var fileHandle: OpaquePointer?
-        try remotePath.withCString { pointer in
-            try check(afc_file_open(client, pointer, AfcFopenMode(rawValue: 4), &fileHandle), "打开安装包")
-        }
-        guard let fileHandle else { throw SideloadDeviceError.serviceFailed("打开安装包", "未返回文件句柄") }
-        defer { afc_file_close(fileHandle) }
-
-        let localHandle = try FileHandle(forReadingFrom: ipaURL)
-        defer { try? localHandle.close() }
-        // 使用较小分块并通过 DirectDeviceTunnel 的加长超时（300s）上传，避免大文件单次 AFC 写入超时。
-        while true {
-            let chunk = try localHandle.read(upToCount: 128 * 1024) ?? Data()
-            if chunk.isEmpty { break }
-            try chunk.withUnsafeBytes { buffer in
-                guard let base = buffer.bindMemory(to: UInt8.self).baseAddress else { return }
-                try check(afc_file_write(fileHandle, base, chunk.count), "上传安装包")
+        // 与 SideInstaller/siboot 一致：安装前逐文件确认大小，避免不完整 bundle 被静默安装。
+        for entry in files {
+            let remotePath = "\(remoteRoot)/\(entry.relative)"
+            let remoteSize = try remoteFileSize(client: client, remotePath: remotePath)
+            guard remoteSize == entry.size else {
+                throw SideloadDeviceError.serviceFailed("上传安装包", "文件校验不一致：\(entry.relative)（设备 \(remoteSize)/\(entry.size) 字节）")
             }
         }
     }
 
-    private static func installUploadedIPA(adapter: OpaquePointer, handshake: OpaquePointer,
-                                           bundleID: String) throws {
+    private static func uploadFile(client: OpaquePointer,
+                                   remotePath: String,
+                                   data: Data,
+                                   onChunk: @escaping (Int64) -> Void) throws {
+        var fileHandle: OpaquePointer?
+        try remotePath.withCString { pointer in
+            // AfcWrOnly = 3，与 SideInstaller/siboot 一致。
+            try check(afc_file_open(client, pointer, AfcFopenMode(rawValue: 3), &fileHandle), "打开安装文件")
+        }
+        guard let fileHandle else { throw SideloadDeviceError.serviceFailed("打开安装文件", "未返回文件句柄") }
+        defer { _ = afc_file_close(fileHandle) }
+
+        let chunkSize = 512 * 1024
+        try data.withUnsafeBytes { raw in
+            guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return }
+            var offset = 0
+            while offset < raw.count {
+                let count = min(chunkSize, raw.count - offset)
+                try check(afc_file_write(fileHandle, base + offset, count), "上传安装包")
+                offset += count
+                onChunk(Int64(count))
+            }
+        }
+    }
+
+    private static func remoteFileSize(client: OpaquePointer, remotePath: String) throws -> Int64 {
+        var info = AfcFileInfo()
+        try remotePath.withCString { pointer in
+            try check(afc_get_file_info(client, pointer, &info), "校验安装文件")
+        }
+        defer { afc_file_info_free(&info) }
+        return Int64(info.size)
+    }
+
+    private static func installStagedApp(remoteRoot: String,
+                                         bundleID: String,
+                                         adapter: OpaquePointer,
+                                         handshake: OpaquePointer,
+                                         progress: (@Sendable (String) -> Void)?) throws {
         var client: OpaquePointer?
         try check(installation_proxy_connect_rsd(adapter, handshake, &client), "连接安装服务")
         guard let client else { throw SideloadDeviceError.serviceFailed("连接安装服务", "未返回客户端") }
         defer { installation_proxy_client_free(client) }
 
-        let path = "PublicStaging/\(bundleID)/app.ipa"
-        try path.withCString { pointer in
-            try check(installation_proxy_install(client, pointer, nil), "安装应用")
+        let options = plist_new_dict()
+        if let options, let value = plist_new_string("Developer") {
+            plist_dict_set_item(options, "PackageType", value)
+        }
+        defer { if let options { plist_free(options) } }
+
+        progress?("正在安装应用…")
+        let box = InstallProgressBox { percent in
+            progress?("正在安装应用… \(min(100, max(0, percent)))%")
+        }
+        let context = Unmanaged.passUnretained(box).toOpaque()
+        do {
+            try remoteRoot.withCString { pointer in
+                try withExtendedLifetime(box) {
+                    try check(installation_proxy_install_with_callback(client, pointer, options,
+                                                                       installProgressCallback, context),
+                              "安装应用")
+                }
+            }
+        } catch let error as SideloadDeviceError {
+            let text = error.localizedDescription.lowercased()
+            if text.contains("maximum number of installed apps") || text.contains("maximum number of apps for free development profiles") {
+                throw SideloadUserError("该设备已安装 3 个免费账号签名的应用，请先删除一个后重试。")
+            }
+            if text.contains("0xe8008015") || text.contains("provisioning") {
+                throw SideloadUserError("设备拒绝了描述文件，请确认设备已注册到描述文件并重试。")
+            }
+            throw error
+        }
+
+        // 安装成功后清理 staging 残留。
+        var afc: OpaquePointer?
+        if afc_client_connect_rsd(adapter, handshake, &afc) == nil, let afc {
+            _ = remoteRoot.withCString { afc_remove_path_and_contents(afc, $0) }.map { idevice_error_free($0) }
+            afc_client_free(afc)
         }
     }
 
@@ -283,3 +410,19 @@ enum SideloadDeviceEngine {
     private static func check(_ error: UnsafeMutablePointer<IdeviceFfiError>?, _ operation: String) throws {}
     #endif
 }
+
+
+#if !targetEnvironment(simulator)
+private final class InstallProgressBox: @unchecked Sendable {
+    let onProgress: @Sendable (Int) -> Void
+    init(_ onProgress: @escaping @Sendable (Int) -> Void) {
+        self.onProgress = onProgress
+    }
+}
+
+private let installProgressCallback: @convention(c) (UInt64, UnsafeMutableRawPointer?) -> Void = { progress, context in
+    guard let context else { return }
+    let box = Unmanaged<InstallProgressBox>.fromOpaque(context).takeUnretainedValue()
+    box.onProgress(Int(progress))
+}
+#endif

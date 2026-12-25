@@ -220,7 +220,7 @@ struct SideloadHomeView: View {
         } header: {
             Text("账户应用（\(manager.accountApps.count)）")
         } footer: {
-            Text("来自 Apple Developer 账户的 App ID，包含未安装到本机的应用。")
+            Text("来自 Apple Developer 账户的 App ID（主应用与扩展各占一个），包含未安装到本机的应用。免费账号最多 10 个 App ID，约一周后过期；相同包名会复用已有 App ID，不重复占用。")
         }
     }
 

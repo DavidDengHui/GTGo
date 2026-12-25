@@ -7,7 +7,7 @@ final class ShareViewController: UIViewController {
     private let doneButton = UIButton(type: .system)
     private var didStart = false
 
-    private let appGroupID = "group.com.ddh.GTGo"
+    private let appGroupBaseID = "group.com.ddh.GTGo"
     private let inboxFolderName = "ShareInbox"
 
     override func viewDidLoad() {
@@ -69,7 +69,7 @@ final class ShareViewController: UIViewController {
             return
         }
         guard let inbox = inboxDirectory() else {
-            showError("无法访问共享目录，请确认签名保留了 App Group（group.com.ddh.GTGo）。")
+            showError("无法访问共享目录。当前签名未包含可用的 App Group（group.com.ddh.GTGo 或其团队后缀）；请用 GTGo 重新安装，或在 SideStore 安装时选择「Keep App Extensions (Register App ID for Each Extension)」。")
             return
         }
 
@@ -140,8 +140,47 @@ final class ShareViewController: UIViewController {
         return providers
     }
 
+    /// 从嵌入式 provisioning profile 读取实际 App Group（SideStore 等会给标识追加 .TEAMID 后缀）。
+    private func embeddedAppGroupIdentifiers() -> [String] {
+        guard let profileURL = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: profileURL),
+              let xmlStart = data.range(of: Data("<?xml".utf8)),
+              let xmlEnd = data.range(of: Data("</plist>".utf8), options: .backwards,
+                                      in: xmlStart.lowerBound..<data.endIndex) else {
+            return []
+        }
+        let plistData = data.subdata(in: xmlStart.lowerBound..<xmlEnd.upperBound)
+        guard let plist = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any],
+              let groups = entitlements["com.apple.security.application-groups"] as? [String] else {
+            return []
+        }
+        return groups
+    }
+
+    private func appGroupIdentifiers() -> [String] {
+        var result = embeddedAppGroupIdentifiers()
+        if !result.contains(where: { $0.lowercased() == appGroupBaseID.lowercased() }) {
+            result.append(appGroupBaseID)
+        }
+        return result
+    }
+
+    private func sharedContainerURL() -> URL? {
+        let base = appGroupBaseID.lowercased()
+        let candidates = appGroupIdentifiers().filter {
+            $0.lowercased() == base || $0.lowercased().hasPrefix(base + ".")
+        } + [appGroupBaseID]
+        for identifier in candidates {
+            if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) {
+                return url
+            }
+        }
+        return nil
+    }
+
     private func inboxDirectory() -> URL? {
-        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) else {
+        guard let container = sharedContainerURL() else {
             return nil
         }
         let dir = container.appendingPathComponent(inboxFolderName, isDirectory: true)

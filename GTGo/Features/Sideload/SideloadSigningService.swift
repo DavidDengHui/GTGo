@@ -307,7 +307,8 @@ enum SideloadSigningService {
         matchedInstalledBundleIDs: [String] = [],
         overwriteTargetBundleID: String? = nil,
         installMode: SideloadInstallMode = .overwrite,
-        explicitInstallChoice: Bool = false
+        explicitInstallChoice: Bool = false,
+        progress: (@Sendable (String) -> Void)? = nil
     ) async throws -> ResignedInstallResult {
         var devices = try await portal.fetchDevices(for: team, types: .all, session: session)
         if !devices.contains(where: { $0.identifier.caseInsensitiveCompare(deviceUDID) == .orderedSame }) {
@@ -410,13 +411,16 @@ enum SideloadSigningService {
             signedExtensionIDs.append(resolved.bundleIdentifier)
         }
 
+        // 与 SideInstaller/siboot 一致：直接把已签名的 .app 目录逐文件上传到
+        // /PublicStaging/<AppName>.app，再由 installation_proxy 以 Developer 类型安装。
+        progress?("正在重签名应用…")
         let signer = AppBundleSigner(team: team, keyStore: keyStore)
         try await signer.signApp(at: appURL, provisioningProfiles: profiles)
-        let signedIPA = try FileManager.default.zipAppBundle(at: appURL, compressionLevel: .none)
 
-        try await SideloadDeviceEngine.install(ipaURL: signedIPA,
+        try await SideloadDeviceEngine.install(appBundleURL: appURL,
                                                bundleID: newMain,
-                                               pairingPath: pairingPath)
+                                               pairingPath: pairingPath,
+                                               progress: progress)
         if explicitInstallChoice && installMode == .overwrite,
            let targetID = overwriteTargetBundleID,
            targetID.caseInsensitiveCompare(newMain) != .orderedSame {

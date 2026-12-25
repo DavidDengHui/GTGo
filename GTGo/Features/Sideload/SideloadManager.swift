@@ -576,12 +576,11 @@ final class SideloadManager: ObservableObject {
             installChoiceContinuation = continuation
             let installedName = installed.name.isEmpty ? installed.bundleIdentifier : installed.name
             var lines = [
-                "检测到已安装相同应用：\(installedName)（\(installed.bundleIdentifier)）" + (matchCount > 1 ? "，共 \(matchCount) 个相关安装" : "") + "。",
-                "通过本 App 安装的包名统一带 .GTGoXXXXXX 后缀，方便辨认。",
-                "覆盖安装：优先使用已记录的 .GTGoXXXXXX 包名直接覆盖并保留原数据；若现有安装不是本渠道包名，会改用 .GTGoXXXXXX 包名安装，安装成功后移除被覆盖的旧版本（原数据无法迁移）。",
-                "全新安装：生成新的 .GTGoXXXXXX 包名安装为独立新应用，系统会创建全新的空数据容器，不继承旧数据；原安装保持不变。"
+                "已安装：\(installedName)（\(installed.bundleIdentifier)）" + (matchCount > 1 ? "，共 \(matchCount) 个相关安装" : ""),
+                "",
+                "覆盖安装：沿用现有包名并保留原数据（推荐）",
+                "全新安装：使用新的 .GTGoXXXXXX 包名，创建空数据副本；原安装不变"
             ]
-            if matchCount > 1 { lines.insert("将同时处理检测到的多个安装版本。", at: 1) }
             let alert = UIAlertController(title: "已安装相同应用", message: lines.joined(separator: "\n"), preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "覆盖安装", style: .default) { [weak self] _ in
                 self?.resumeInstallChoice(.overwrite)
@@ -1114,7 +1113,12 @@ final class SideloadManager: ObservableObject {
                 matchedInstalledBundleIDs: matches.map(\.bundleIdentifier),
                 overwriteTargetBundleID: targetMatch?.bundleIdentifier,
                 installMode: installMode,
-                explicitInstallChoice: explicitChoice
+                explicitInstallChoice: explicitChoice,
+                progress: { text in
+                    Task { @MainActor [weak self] in
+                        self?.busyText = text
+                    }
+                }
             )
 
             updated = item

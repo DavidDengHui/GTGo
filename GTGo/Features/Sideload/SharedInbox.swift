@@ -8,6 +8,46 @@ enum SharedInboxConstants {
 
 /// 系统分享扩展与主 App 之间的文件交换目录（App Group 容器）。
 enum SharedInboxFiles {
+    /// 从嵌入式 provisioning profile 读取实际 App Group（SideStore 等签名工具会追加 .TEAMID 后缀）。
+    static func embeddedAppGroupIdentifiers(bundle: Bundle = .main) -> [String] {
+        guard let profileURL = bundle.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: profileURL),
+              let xmlStart = data.range(of: Data("<?xml".utf8)),
+              let xmlEnd = data.range(of: Data("</plist>".utf8), options: .backwards,
+                                      in: xmlStart.lowerBound..<data.endIndex) else {
+            return []
+        }
+        let plistData = data.subdata(in: xmlStart.lowerBound..<xmlEnd.upperBound)
+        guard let plist = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any],
+              let groups = entitlements["com.apple.security.application-groups"] as? [String] else {
+            return []
+        }
+        return groups
+    }
+
+    /// SideStore 等签名工具会把 App Group 标识追加 `.TEAMID` 后缀，
+    /// 因此优先从嵌入式描述文件读取真实 App Group 标识。
+    static var appGroupIdentifiers: [String] {
+        var result = embeddedAppGroupIdentifiers()
+        if !result.contains(where: { $0.lowercased() == SharedInboxConstants.appGroupID.lowercased() }) {
+            result.append(SharedInboxConstants.appGroupID)
+        }
+        return result
+    }
+
+    static var sharedContainerURL: URL? {
+        let base = SharedInboxConstants.appGroupID.lowercased()
+        let candidates = appGroupIdentifiers.filter { $0.lowercased() == base || $0.lowercased().hasPrefix(base + ".") }
+            + [SharedInboxConstants.appGroupID]
+        for identifier in candidates {
+            if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) {
+                return url
+            }
+        }
+        return nil
+    }
+
     static var groupDirectory: URL? {
         #if DEBUG
         if let override = ProcessInfo.processInfo.environment["GT_SHARE_INBOX_DIR"], !override.isEmpty {
@@ -16,7 +56,7 @@ enum SharedInboxFiles {
             return dir
         }
         #endif
-        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: SharedInboxConstants.appGroupID) else {
+        guard let container = sharedContainerURL else {
             return nil
         }
         let dir = container.appendingPathComponent(SharedInboxConstants.folderName, isDirectory: true)
