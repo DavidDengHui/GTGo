@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.10.0-beta.194",
+              "buildVersion": "194",
+              "date": "2026-12-25T19:20:00Z",
+              "size": 6271113,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.10.0-beta.194/GTGo-beta-6.10.0-194.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.10.0-beta.194/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 侧载主页重组：账户应用内嵌卡片移除，与「查看本机应用」一起作为按钮放到 IPA 书库下方的「应用管理」分组；点击查看账户应用以上浮抽屉展示账户下全部 App ID 与描述文件。\n- 本机应用改为本地快速扫描（hotd0g 容器 + 参考 WQ Files 的 LaunchServices 数据库名称/容器映射 + getattrlistbulk 目录测量），顶部显示进度条与阶段文字并缓存上次结果，不再等待设备安装服务；支持多选卸载与批量卸载。\n- 本机应用抽屉新增「缓存清理」模式（原理同 WQ Files）：统计每个应用 Library/Caches 与 tmp 占用，支持搜索、全选、多选清理并提示可释放总量。\n- 文件页大标题改为「广铁通2.0」，底部 Tab 名称仍为「文件」。\n最低系统 iOS 15.0；真机应用扫描/缓存清理/多选卸载待真机验收。"
+            },
+            {
               "version": "6.9.0-beta.193",
               "buildVersion": "193",
               "date": "2026-12-25T17:50:00Z",
