@@ -329,15 +329,6 @@
               "localizedDescription": "gtgo-side 测试分支：\n- 定时续签新增自定义间隔与时间窗口（小时/天、开始/结束时间，支持跨午夜）；\n- 权限自检全面展示定位、通知、相机、相册、麦克风、本地网络与后台 App 刷新并支持请求/跳转设置；\n- 6.x 位置回环保持固定本地回环。\n最低系统 iOS 15.0；真机 Apple ID、权限与后台调度待真机验收。"
             },
             {
-              "version": "5.2.1-beta.175",
-              "buildVersion": "175",
-              "date": "2026-12-24T06:00:00Z",
-              "size": 2647617,
-              "minOSVersion": "15.0",
-              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v5.2.1-beta.175/com.ddh.GTGo.ipa",
-              "localizedDescription": "5.x 位置功能恢复两套逻辑：\n- 本地回环：Wi-Fi/热点本机回环，不依赖外部 VPN；\n- 三方回环：恢复 LocalDevVPN 自动调用、等待回环就绪与恢复/更新后自动断开，保留手动检测与安装入口；\n- 6.x 独立测试分支 gtgo-side 保持固定本地回环。\n最低系统 iOS 15.0；Siri 快捷指令需 iOS 16+；本机配对需 iOS 27+。"
-            },
-            {
               "version": "6.1.0-beta.174",
               "buildVersion": "174",
               "date": "2026-12-24T05:50:00Z",
@@ -354,6 +345,15 @@
               "minOSVersion": "15.0",
               "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.0.0-beta.173/com.ddh.GTGo.ipa",
               "localizedDescription": "6.0 独立测试分支首个版本（不覆盖 5.x）：\n- 位置回环在 6.x 固定为本地回环，不再提供回环方式选择；\n- 新增「侧载」选项卡：Apple ID 登录、证书/描述文件、IPA 书库、重签名安装、本机应用列表与卸载；\n- 新增到期前一天提醒、自动续签、提前续签天数与定时续签（关闭/每天/3天/每周）；\n- 新增深链 gtgo://renew / gtgo://sideload、App Intent 与主屏长按快捷「一键续签」；\n- 通过 Wi-Fi/热点本地回环访问设备服务，不依赖 LocalDevVPN。\n最低系统 iOS 15.0；真机 Apple ID 签名/安装链路需在设备上验收。"
+            },
+            {
+              "version": "5.2.1-beta.175",
+              "buildVersion": "175",
+              "date": "2026-12-24T06:00:00Z",
+              "size": 2647617,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v5.2.1-beta.175/com.ddh.GTGo.ipa",
+              "localizedDescription": "5.x 位置功能恢复两套逻辑：\n- 本地回环：Wi-Fi/热点本机回环，不依赖外部 VPN；\n- 三方回环：恢复 LocalDevVPN 自动调用、等待回环就绪与恢复/更新后自动断开，保留手动检测与安装入口；\n- 6.x 独立测试分支 gtgo-side 保持固定本地回环。\n最低系统 iOS 15.0；Siri 快捷指令需 iOS 16+；本机配对需 iOS 27+。"
             },
             {
               "version": "5.2.0-beta.172",
