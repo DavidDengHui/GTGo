@@ -65,7 +65,7 @@
 > 侧载 Apple ID 登录使用当前 Mac 客户端标识、非 Android Anisette 服务器与独立 GSA 短连接；失败自动清理缓存/2FA 并轮换服务器与临时身份重试。设置→设备配对的「自动配对」优先从 SideStore 自动获取经典配对（URL 回调或 LiveContainer 内置 SideStore），否则启动本机 RPPairing 自动配对。
 6. **侧载设置**：多 Apple ID 账户切换与退出、证书复用/旧证书自动替换、AltStore 软件源、本机应用渠道/归属/排序筛选与残留数据清理、到期提醒、自动续签、提前天数（1–7 天）、定时续签（含自定义间隔与时间窗口）、快捷续签目标与 Anisette（自动/手动/自定义/本机）。
 
-> 系统分享：`GTGoShare` Share Extension 接收文件并写入 App Group `group.com.ddh.GTGo` 的 `ShareInbox`；主 App 启动/回前台读取收件箱，IPA 自动进入 IPA 书库、AltStore JSON 保存为本地软件源、其他文件移入 `SharedFiles` 并在「文件 → 共享文件」中用文件浏览器操作。中文应用名创建 App ID 时名称统一转为 ASCII 安全字符。签名时若原始 Bundle ID 已被其他团队占用（Apple 9401），由 `BundleIDRewriter` 生成带 `.GTGo` 清晰标识与团队标识的唯一替换主包名（`<原包名>.GTGo` / `.GTGo.<team>`）并同步映射扩展包名、改写 Info.plist 后重签，替换包名持久化到 `SideloadedIPA.signedBundleIdentifier` 供续签沿用。手动安装前查询本机已安装应用，命中相同包名或 `.GTGo` 变体时弹窗选择覆盖安装（同包名直接升级保留数据；替换包名时安装成功后移除旧版）或全新安装（先卸载旧版及数据再安装）；自动续签保持无提示覆盖。
+> 系统分享：`GTGoShare` Share Extension 接收文件并写入 App Group `group.com.ddh.GTGo` 的 `ShareInbox`；主 App 启动/回前台读取收件箱，IPA 自动进入 IPA 书库、AltStore JSON 保存为本地软件源、其他文件移入 `SharedFiles` 并在「文件 → 共享文件」中用文件浏览器操作。中文应用名创建 App ID 时名称统一转为 ASCII 安全字符。签名时若原始 Bundle ID 已被其他团队占用（Apple 9401），由 `BundleIDRewriter` 生成单节尾缀的唯一替换主包名（`<原包名>.GTGoXXXXXX`，GTGo + 6 位小写字母/数字短码）并同步映射扩展包名、改写 Info.plist 后重签，替换包名持久化到 `SideloadedIPA.signedBundleIdentifier` 供续签沿用。手动安装前查询本机已安装应用，命中相同包名或 `.GTGo` 变体时弹窗选择覆盖安装（同包名直接升级保留数据；替换包名时安装成功后仅移除被覆盖旧版）或全新安装（原安装及数据保持不动，通过 `freshMainCandidates` 避开已安装 Bundle ID 生成新的 `.GTGo` 包名并行安装）；自动续签保持无提示覆盖。
 7. **权限自检**：定位、通知、相机、相册、麦克风、本地网络与后台 App 刷新逐项检测与跳转。
 7. **检查更新**：appcast 线路与安装策略；SideStore 自动更新前通过 10.7.0.1:49152 判断 LocalDevVPN 回环，未就绪时自动调用并等待，失败提供安装入口，本次自动启动的 VPN 在返回前台后关闭。
 8. **关于**：应用（GT Go）、名称（通广铁）、包名、版本（含构建号）、权限。

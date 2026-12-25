@@ -305,6 +305,7 @@ enum SideloadSigningService {
         deviceName: String,
         pairingPath: String,
         matchedInstalledBundleIDs: [String] = [],
+        overwriteTargetBundleID: String? = nil,
         installMode: SideloadInstallMode = .overwrite,
         explicitInstallChoice: Bool = false
     ) async throws -> ResignedInstallResult {
@@ -333,13 +334,22 @@ enum SideloadSigningService {
         var existingAppIDs = try await portal.fetchAppIDs(for: team, session: session)
 
         var mainCandidates: [String] = []
-        if let saved = item.signedBundleIdentifier, !saved.isEmpty {
-            mainCandidates.append(saved)
+        if explicitInstallChoice && installMode == .fresh {
+            // 全新安装：保留已安装版本不动，生成避开已安装 Bundle ID 的 .GTGo 新包名并行安装。
+            mainCandidates = BundleIDRewriter.freshMainCandidates(
+                original: originalMain,
+                teamIdentifier: team.identifier,
+                excluding: Set(matchedInstalledBundleIDs)
+            )
+        } else {
+            if let saved = item.signedBundleIdentifier, !saved.isEmpty {
+                mainCandidates.append(saved)
+            }
+            mainCandidates.append(originalMain)
+            mainCandidates.append(contentsOf: BundleIDRewriter.mainCandidates(original: originalMain,
+                                                                              teamIdentifier: team.identifier))
+            mainCandidates = deduplicatedBundleIDs(mainCandidates)
         }
-        mainCandidates.append(originalMain)
-        mainCandidates.append(contentsOf: BundleIDRewriter.mainCandidates(original: originalMain,
-                                                                          teamIdentifier: team.identifier))
-        mainCandidates = deduplicatedBundleIDs(mainCandidates)
 
         let resolvedMain = try await resolveAppID(candidates: mainCandidates,
                                                    displayName: item.name,
@@ -397,20 +407,14 @@ enum SideloadSigningService {
         try await signer.signApp(at: appURL, provisioningProfiles: profiles)
         let signedIPA = try FileManager.default.zipAppBundle(at: appURL, compressionLevel: .none)
 
-        if explicitInstallChoice && installMode == .fresh {
-            for existingID in matchedInstalledBundleIDs {
-                try? await SideloadDeviceEngine.uninstall(bundleID: existingID, pairingPath: pairingPath)
-            }
-        }
         try await SideloadDeviceEngine.install(ipaURL: signedIPA,
                                                bundleID: newMain,
                                                pairingPath: pairingPath)
-        if explicitInstallChoice && installMode == .overwrite {
-            // 若因原包名被占用而替换为 .GTGo 包名，覆盖安装时移除旧包名的安装，避免出现两个图标。
-            for existingID in matchedInstalledBundleIDs
-            where existingID.caseInsensitiveCompare(newMain) != .orderedSame {
-                try? await SideloadDeviceEngine.uninstall(bundleID: existingID, pairingPath: pairingPath)
-            }
+        if explicitInstallChoice && installMode == .overwrite,
+           let targetID = overwriteTargetBundleID,
+           targetID.caseInsensitiveCompare(newMain) != .orderedSame {
+            // 若因原包名被占用而替换为 .GTGo 包名，覆盖安装成功后移除被覆盖的旧包，避免出现两个同应用图标。
+            try? await SideloadDeviceEngine.uninstall(bundleID: targetID, pairingPath: pairingPath)
         }
         return ResignedInstallResult(
             profile: mainProfile,

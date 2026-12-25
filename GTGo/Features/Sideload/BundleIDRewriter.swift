@@ -22,26 +22,56 @@ enum BundleIDRewriter {
         return text.isEmpty ? "x" : String(text.prefix(10))
     }
 
-    static func shortHash(_ text: String) -> String {
+    /// 6 位小写字母/数字短码，用于 `.GTGoXXXXXX` 单节尾缀。
+    static func shortCode(_ text: String) -> String {
         var hash: UInt64 = 1469598103934665603
         for byte in text.utf8 {
             hash ^= UInt64(byte)
             hash = hash &* 1099511628211
         }
-        let hex = String(hash, radix: 16, uppercase: false)
-        return String(hex.suffix(6))
+        let base = String(hash, radix: 36, uppercase: false)
+        let padded = String(repeating: "0", count: max(0, 6 - base.count)) + base
+        return String(padded.suffix(6))
+    }
+
+    /// 团队短标识：取 Team ID 的 6 位小写字母/数字，长度固定为 6。
+    static func teamCode(from teamIdentifier: String) -> String {
+        let cleaned = teamIdentifier.lowercased().unicodeScalars.filter {
+            $0.isASCII && CharacterSet.alphanumerics.contains($0)
+        }
+        var text = String(String.UnicodeScalarView(cleaned))
+        if text.isEmpty {
+            text = shortCode("GTGo")
+        }
+        return String((text + "000000").prefix(6))
+    }
+
+    private static func suffixIdentifier(_ original: String, code: String) -> String {
+        "\(original).GTGo\(code)"
     }
 
     /// 给被占用的主 Bundle ID 生成候选包名（按优先级）。
-    /// 始终带有清晰的 `.GTGo` 标识；跨团队唯一性由团队标识与哈希兜底保证。
+    /// 尾缀固定为单节 `.GTGoXXXXXX`（GTGo + 6 位字母/数字），清晰且不冗长。
     static func mainCandidates(original: String, teamIdentifier: String) -> [String] {
-        let tag = teamTag(from: teamIdentifier)
-        let hash = shortHash(original + "|" + teamIdentifier)
-        return uniqueCapped([
-            "\(original).GTGo",
-            "\(original).GTGo.\(tag)",
-            "\(original).GTGo.\(tag).\(hash)"
-        ])
+        let team = teamCode(from: teamIdentifier)
+        let codes = [
+            team,
+            shortCode(original + "|" + teamIdentifier + "|1"),
+            shortCode(original + "|" + teamIdentifier + "|2"),
+            shortCode(original + "|" + teamIdentifier + "|3")
+        ]
+        return uniqueCapped(codes.map { suffixIdentifier(original, code: $0) })
+    }
+
+    /// 「全新安装」需要与已安装版本并行共存时，生成不包含任何已安装 Bundle ID 的新候选。
+    /// 同样保持单节 `.GTGoXXXXXX` 尾缀。
+    static func freshMainCandidates(original: String, teamIdentifier: String, excluding: Set<String>) -> [String] {
+        let excluded = Set(excluding.map { $0.lowercased() })
+        var raw = mainCandidates(original: original, teamIdentifier: teamIdentifier)
+        for index in 0...50 {
+            raw.append(suffixIdentifier(original, code: shortCode(original + "|" + teamIdentifier + "|fresh|\(index)")))
+        }
+        return uniqueCapped(raw).filter { !excluded.contains($0.lowercased()) }
     }
 
     /// 扩展包名映射：主包名被替换时把扩展前缀同步为新主包名；
@@ -52,8 +82,7 @@ enum BundleIDRewriter {
         newMain: String,
         teamIdentifier: String
     ) -> [String] {
-        let tag = teamTag(from: teamIdentifier)
-        let hash = shortHash(originalExtension + "|" + teamIdentifier)
+        let team = teamCode(from: teamIdentifier)
         let mainChanged = originalMain.caseInsensitiveCompare(newMain) != .orderedSame
         if mainChanged {
             let mapped: String
@@ -65,13 +94,13 @@ enum BundleIDRewriter {
             } else {
                 mapped = newMain + ".extension"
             }
-            return uniqueCapped([mapped, "\(mapped).\(hash)"])
+            return uniqueCapped([mapped, mapped + shortCode(mapped + "|" + teamIdentifier)])
         }
         return uniqueCapped([
             originalExtension,
-            originalExtension + ".GTGo",
-            originalExtension + ".GTGo.\(tag)",
-            originalExtension + ".GTGo.\(hash)"
+            originalExtension + ".GTGo" + team,
+            originalExtension + ".GTGo" + shortCode(originalExtension + "|" + teamIdentifier + "|1"),
+            originalExtension + ".GTGo" + shortCode(originalExtension + "|" + teamIdentifier + "|2")
         ])
     }
 
@@ -89,7 +118,7 @@ enum BundleIDRewriter {
 
     private static func capped(_ identifier: String) -> String {
         guard identifier.count > maxBundleIDLength else { return identifier }
-        let hash = shortHash(identifier)
+        let hash = shortCode(identifier)
         var prefix = String(identifier.prefix(maxBundleIDLength - hash.count - 1))
         while prefix.hasSuffix(".") || prefix.hasSuffix("-") {
             prefix.removeLast()

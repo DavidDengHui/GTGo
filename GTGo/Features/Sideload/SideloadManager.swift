@@ -540,8 +540,8 @@ final class SideloadManager: ObservableObject {
             let installedName = installed.name.isEmpty ? installed.bundleIdentifier : installed.name
             var lines = [
                 "检测到已安装相同应用：\(installedName)（\(installed.bundleIdentifier)）" + (matchCount > 1 ? "，共 \(matchCount) 个相关安装" : "") + "。",
-                "覆盖安装：同包名直接升级并保留数据；若原包名被占用需要替换为 .GTGo 包名，会先卸载旧版本再安装（原数据无法迁移）。",
-                "全新安装：先卸载已安装版本及其数据，再重新安装。"
+                "覆盖安装：覆盖当前安装；同包名直接升级并保留数据；若原包名被占用需要替换为 .GTGo 包名，会在安装成功后移除被覆盖的旧版本（原数据无法迁移）。",
+                "全新安装：保留已安装版本及其数据不动，自动生成新的 .GTGo 包名并行安装一份全新应用。"
             ]
             if matchCount > 1 { lines.insert("将同时处理检测到的多个安装版本。", at: 1) }
             let alert = UIAlertController(title: "已安装相同应用", message: lines.joined(separator: "\n"), preferredStyle: .alert)
@@ -1010,9 +1010,13 @@ final class SideloadManager: ObservableObject {
             let matches = installedMatches(for: item, installed: installedSnapshot)
             var installMode: SideloadInstallMode = .overwrite
             var explicitChoice = false
-            if !silent, let firstMatch = matches.first {
+            let signedTarget = item.signedBundleIdentifier.map { $0.lowercased() }
+            let targetMatch = matches.first(where: { signedTarget == $0.bundleIdentifier.lowercased() })
+                ?? matches.first(where: { $0.bundleIdentifier.caseInsensitiveCompare(item.bundleIdentifier) == .orderedSame })
+                ?? matches.first
+            if !silent, let targetMatch {
                 guard let choice = await askInstallChoice(appName: item.name,
-                                                         installed: firstMatch,
+                                                         installed: targetMatch,
                                                          matchCount: matches.count) else {
                     statusMessage = "已取消安装 \(item.name)"
                     return false
@@ -1036,6 +1040,7 @@ final class SideloadManager: ObservableObject {
                 deviceName: UIDevice.current.name,
                 pairingPath: pairingPath,
                 matchedInstalledBundleIDs: matches.map(\.bundleIdentifier),
+                overwriteTargetBundleID: targetMatch?.bundleIdentifier,
                 installMode: installMode,
                 explicitInstallChoice: explicitChoice
             )
