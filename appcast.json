@@ -128,6 +128,15 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.7.1-beta.184",
+              "buildVersion": "184",
+              "date": "2026-12-25T03:55:00Z",
+              "size": 6122685,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.7.1-beta.184/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 修复 Bundle ID 被其他开发者账号占用（Apple 9401，如 com.dragon.read）时安装失败：自动生成带清晰 .GTGo 标识的唯一替换主包名（优先 <原包名>.GTGo，冲突时追加团队标识），同步改写主应用与扩展 Info.plist 后再签名安装；\n- 替换包名持久化到 IPA 书库并在续签时沿用，详情页显示安装 Bundle ID 与说明；\n- 安装前识别设备已安装相同应用（原包名或 .GTGo 变体）时可选择「覆盖安装」或「全新安装」；自动续签保持无提示覆盖；\n- 保留 6.7.0 的中文应用名 App ID 修复、系统分享导入（IPA / AltStore 源 / 共享文件）、续签设置去重与提前 1–7 天选择。\n最低系统 iOS 15.0；真实 Apple 账号 9401 替换包名安装、覆盖/全新安装选择与系统分享扩展 App Group 权限待真机验收。"
+            },
+            {
               "version": "6.7.0-beta.183",
               "buildVersion": "183",
               "date": "2026-12-25T02:30:00Z",
