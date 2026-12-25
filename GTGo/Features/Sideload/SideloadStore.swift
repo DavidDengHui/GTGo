@@ -1,4 +1,5 @@
 import Foundation
+import SideSign
 
 enum SideloadStore {
     private static let encoder: JSONEncoder = {
@@ -42,6 +43,10 @@ enum SideloadStore {
         try rootDirectory().appendingPathComponent("library.json")
     }
 
+    private static func sourcesURL() throws -> URL {
+        try rootDirectory().appendingPathComponent("sources.json")
+    }
+
     static func loadAccounts() -> [SideloadAccount] {
         guard let url = try? accountsURL(), let data = try? Data(contentsOf: url) else { return [] }
         return (try? decoder.decode([SideloadAccount].self, from: data)) ?? []
@@ -60,6 +65,16 @@ enum SideloadStore {
     static func saveLibrary(_ library: [SideloadedIPA]) throws {
         let data = try encoder.encode(library)
         try LocalStore.write(data, to: libraryURL())
+    }
+
+    static func loadSources() -> [SideloadSource] {
+        guard let url = try? sourcesURL(), let data = try? Data(contentsOf: url) else { return [] }
+        return (try? decoder.decode([SideloadSource].self, from: data)) ?? []
+    }
+
+    static func saveSources(_ sources: [SideloadSource]) throws {
+        let data = try encoder.encode(sources)
+        try LocalStore.write(data, to: sourcesURL())
     }
 
     static func ipaURL(for item: SideloadedIPA) throws -> URL {
@@ -111,6 +126,19 @@ enum SideloadStore {
     static func loadCertificate(_ fileName: String) -> Data? {
         guard let dir = try? certificateDirectory() else { return nil }
         return try? Data(contentsOf: dir.appendingPathComponent(fileName))
+    }
+
+    /// 扫描已保存的证书私钥，用于退出后重新登录时优先复用现有远程证书。
+    static func localCertificateCandidates() -> [KeyStore] {
+        guard let dir = try? certificateDirectory(),
+              let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else {
+            return []
+        }
+        return files.compactMap { url -> KeyStore? in
+            guard url.pathExtension.lowercased() == "p12",
+                  let data = try? Data(contentsOf: url) else { return nil }
+            return try? KeyStore(p12Data: data)
+        }
     }
 
     static func deleteCertificate(_ fileName: String) {

@@ -87,7 +87,13 @@ final class SideloadManager: ObservableObject {
     static let shared = SideloadManager()
 
     @Published private(set) var accounts: [SideloadAccount] = []
+    @Published private(set) var activeAccountID: UUID?
+    @Published private(set) var bundleOwners: [String: String] = [:]
     @Published private(set) var library: [SideloadedIPA] = []
+    @Published private(set) var sources: [SideloadSource] = []
+    @Published private(set) var sourceFeeds: [UUID: AltStoreFeed] = [:]
+    @Published private(set) var sourceLoadingIDs: Set<UUID> = []
+    @Published private(set) var sourceErrors: [UUID: String] = [:]
     @Published private(set) var installedApps: [InstalledDeviceApp] = []
     @Published private(set) var accountApps: [SideloadAccountApp] = []
     @Published private(set) var isLoadingAccountApps = false
@@ -215,14 +221,49 @@ final class SideloadManager: ObservableObject {
         #endif
     }
 
+    private static let activeAccountIDKey = "sideload.activeAccountID"
+    private static let bundleOwnersKey = "sideload.bundleOwners"
+
     private init() {
+        if let raw = UserDefaults.standard.string(forKey: Self.activeAccountIDKey) {
+            activeAccountID = UUID(uuidString: raw)
+        }
+        if let data = UserDefaults.standard.data(forKey: Self.bundleOwnersKey),
+           let map = try? JSONDecoder().decode([String: String].self, from: data) {
+            bundleOwners = map
+        }
         reloadFromDisk()
         #if DEBUG
         if isDemoMode { installDemoData() }
         #endif
     }
 
-    var activeAccount: SideloadAccount? { accounts.first }
+    var activeAccount: SideloadAccount? {
+        if let id = activeAccountID, let match = accounts.first(where: { $0.id == id }) {
+            return match
+        }
+        return accounts.first
+    }
+
+    func switchAccount(to id: UUID) {
+        guard let account = accounts.first(where: { $0.id == id }) else { return }
+        activeAccountID = account.id
+        UserDefaults.standard.set(account.id.uuidString, forKey: Self.activeAccountIDKey)
+        accountApps = []
+        Task { await refreshAccountApps() }
+    }
+
+    /// 安装应用归属的 Apple ID：优先按书库关联账户，其次最近查询到的账户 App ID 映射。
+    func ownerAppleID(for app: InstalledDeviceApp) -> String? {
+        if let item = library.first(where: {
+            $0.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
+        }) {
+            if let id = item.accountID, let matched = accounts.first(where: { $0.id == id }) {
+                return matched.appleID
+            }
+        }
+        return bundleOwners[app.bundleIdentifier.lowercased()] ?? app.ownerAppleID
+    }
 
     var customIntervalMaxValue: Int { customIntervalUnit == .hours ? 168 : 30 }
 
@@ -290,6 +331,15 @@ final class SideloadManager: ObservableObject {
     func reloadFromDisk() {
         accounts = SideloadStore.loadAccounts()
         library = SideloadStore.loadLibrary()
+        sources = SideloadStore.loadSources()
+        if let id = activeAccountID, accounts.contains(where: { $0.id == id }) {
+            // keep current selection
+        } else {
+            activeAccountID = accounts.first?.id
+            if let id = activeAccountID {
+                UserDefaults.standard.set(id.uuidString, forKey: Self.activeAccountIDKey)
+            }
+        }
         rescheduleNotifications()
     }
 
@@ -383,6 +433,7 @@ final class SideloadManager: ObservableObject {
             let portal = DeveloperPortal()
             let result = try await SideloadSigningService.ensureKeyStore(
                 existing: nil,
+                localCandidates: SideloadStore.localCertificateCandidates(),
                 team: team,
                 session: auth.session,
                 portal: portal
@@ -394,6 +445,8 @@ final class SideloadManager: ObservableObject {
             account.certificateExpiry = result.keyStore.certificate.notAfter
             accounts = accounts.filter { $0.appleID.caseInsensitiveCompare(trimmed) != .orderedSame }
             accounts.insert(account, at: 0)
+            activeAccountID = account.id
+            UserDefaults.standard.set(account.id.uuidString, forKey: Self.activeAccountIDKey)
             try SideloadStore.saveAccounts(accounts)
             statusMessage = "已登录 \(account.displayName)（\(account.teamName)）"
             if notificationsEnabled { requestNotificationPermissionIfNeeded() }
@@ -409,17 +462,23 @@ final class SideloadManager: ObservableObject {
         }
     }
 
+    /// 退出当前 Apple ID；保留本地证书文件供下次登录复用，避免反复占满设备证书额度。
     func logout() {
         cancelTwoFactor()
-        for account in accounts {
-            if let file = account.certificateFileName {
-                SideloadStore.deleteCertificate(file)
-            }
+        guard let current = activeAccount else { return }
+        accounts.removeAll { $0.id == current.id }
+        activeAccountID = accounts.first?.id
+        if let id = activeAccountID {
+            UserDefaults.standard.set(id.uuidString, forKey: Self.activeAccountIDKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.activeAccountIDKey)
         }
-        accounts = []
         accountApps = []
-        try? SideloadStore.saveAccounts([])
-        statusMessage = "已退出登录"
+        try? SideloadStore.saveAccounts(accounts)
+        statusMessage = accounts.isEmpty ? "已退出登录" : "已退出 \(current.appleID)"
+        if activeAccount != nil {
+            Task { await refreshAccountApps() }
+        }
     }
 
     private func handleTwoFactor(_ request: TwoFactorRequest) async throws -> TwoFactorResponse {
@@ -506,6 +565,138 @@ final class SideloadManager: ObservableObject {
             return nil
         } catch {
             return "IPA 无效或下载失败：\(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - AltStore 软件源
+
+    private func normalizedSourceURL(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            .lowercased()
+    }
+
+    /// 添加 AltStore / SideStore 格式软件源，成功返回源信息，失败抛出中文错误。
+    func addSource(url raw: String) async throws -> SideloadSource {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            throw AltStoreSourceError.invalidURL
+        }
+        let key = normalizedSourceURL(trimmed)
+        if sources.contains(where: { normalizedSourceURL($0.url) == key }) {
+            throw AltStoreSourceError.duplicate
+        }
+        let feed = try await AltStoreSourceFetcher.fetch(urlString: trimmed)
+        let source = SideloadSource(id: UUID(),
+                                    name: feed.name,
+                                    identifier: feed.identifier,
+                                    subtitle: feed.subtitle,
+                                    iconURL: feed.iconURL,
+                                    website: feed.website,
+                                    url: trimmed,
+                                    addedAt: Date(),
+                                    lastRefreshedAt: Date())
+        var updated = sources
+        updated.append(source)
+        do {
+            try SideloadStore.saveSources(updated)
+        } catch {
+            throw AltStoreSourceError.requestFailed("保存软件源失败：\(error.localizedDescription)")
+        }
+        sources = updated
+        sourceFeeds[source.id] = feed
+        sourceErrors[source.id] = nil
+        statusMessage = "已添加软件源：\(source.name)"
+        return source
+    }
+
+    func refreshSource(_ id: UUID) async {
+        guard let index = sources.firstIndex(where: { $0.id == id }),
+              !sourceLoadingIDs.contains(id) else { return }
+        sourceLoadingIDs.insert(id)
+        sourceErrors[id] = nil
+        defer { sourceLoadingIDs.remove(id) }
+        do {
+            let feed = try await AltStoreSourceFetcher.fetch(urlString: sources[index].url)
+            guard let currentIndex = sources.firstIndex(where: { $0.id == id }) else { return }
+            sources[currentIndex].name = feed.name
+            sources[currentIndex].identifier = feed.identifier
+            sources[currentIndex].subtitle = feed.subtitle
+            sources[currentIndex].iconURL = feed.iconURL
+            sources[currentIndex].website = feed.website
+            sources[currentIndex].lastRefreshedAt = Date()
+            try? SideloadStore.saveSources(sources)
+            sourceFeeds[id] = feed
+            sourceErrors[id] = nil
+        } catch {
+            sourceErrors[id] = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    func refreshAllSources() async {
+        for source in sources where !sourceLoadingIDs.contains(source.id) {
+            await refreshSource(source.id)
+        }
+    }
+
+    func refreshSourcesIfNeeded() async {
+        for source in sources where sourceFeeds[source.id] == nil
+            && sourceErrors[source.id] == nil
+            && !sourceLoadingIDs.contains(source.id) {
+            await refreshSource(source.id)
+        }
+    }
+
+    func removeSource(_ id: UUID) {
+        sources.removeAll { $0.id == id }
+        sourceFeeds[id] = nil
+        sourceErrors[id] = nil
+        sourceLoadingIDs.remove(id)
+        try? SideloadStore.saveSources(sources)
+    }
+
+    func sourceName(for id: UUID) -> String {
+        sources.first(where: { $0.id == id })?.name ?? "软件源"
+    }
+
+    /// 从软件源下载指定版本 IPA，按包内 Info.plist 校验 Bundle ID 与源声明一致后入库。
+    func downloadSourceApp(app: AltStoreApp, version: AltStoreVersion, source: SideloadSource) async -> String? {
+        guard !isBusy else { return "正在处理中，请稍后再试。" }
+        guard let url = URL(string: version.downloadURL),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return "下载链接无效。"
+        }
+        isBusy = true
+        busyText = "正在下载 \(app.name) \(version.version)…"
+        errorMessage = nil
+        defer {
+            isBusy = false
+            busyText = nil
+        }
+        do {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 120
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            let (tempURL, response) = try await URLSession.shared.download(for: request)
+            defer { try? FileManager.default.removeItem(at: tempURL) }
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                return "下载失败：HTTP \(http.statusCode)"
+            }
+            busyText = "正在校验 IPA…"
+            let info = try SideloadIPAInspector.inspect(tempURL)
+            guard info.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame else {
+                return "IPA 包内 Bundle ID 为 \(info.bundleIdentifier)，与软件源声明的 \(app.bundleIdentifier) 不一致，已拒绝导入。"
+            }
+            let item = try SideloadStore.importIPA(from: tempURL, info: info)
+            library.insert(item, at: 0)
+            try SideloadStore.saveLibrary(library)
+            statusMessage = "已从 \(source.name) 下载 \(item.name) \(item.version) 到 IPA 书库"
+            return nil
+        } catch {
+            return "IPA 下载或读取失败：\(error.localizedDescription)"
         }
     }
 
@@ -675,6 +866,7 @@ final class SideloadManager: ObservableObject {
             }()
             let ensured = try await SideloadSigningService.ensureKeyStore(
                 existing: existingKeyStore,
+                localCandidates: SideloadStore.localCertificateCandidates(),
                 team: team,
                 session: auth.session,
                 portal: portal
@@ -774,12 +966,156 @@ final class SideloadManager: ObservableObject {
         deviceMessage = "正在读取应用列表…"
         do {
             let pairingPath = try PairingStore.fileURL().path
-            installedApps = try await SideloadDeviceEngine.fetchInstalledApps(pairingPath: pairingPath)
+            let snapshot = try await SideloadDeviceEngine.fetchInstalledAppsSnapshot(pairingPath: pairingPath)
+            let enriched = await Task.detached(priority: .utility) {
+                Self.enrichInstalledAppsMetrics(snapshot.apps)
+            }.value
+            let leftovers = await Task.detached(priority: .utility) {
+                Self.scanLeftoverDataApps(allBundleIDs: snapshot.allBundleIdentifiers)
+            }.value
+            installedApps = applyInstalledAppMetadata(enriched + leftovers)
             deviceMessage = installedApps.isEmpty ? "未读取到用户应用" : ""
             updateAccountAppFlags()
         } catch {
             installedApps = []
             deviceMessage = friendly(error)
+        }
+    }
+
+    /// 查找已卸载应用仍保留的数据容器。系统应用（含隐藏应用）的数据容器会被排除。
+    nonisolated private static func scanLeftoverDataApps(allBundleIDs: Set<String>) -> [InstalledDeviceApp] {
+        let sandbox = SandboxEscape.shared()
+        let entries = sandbox.dataContainers()
+        guard !entries.isEmpty else { return [] }
+        var seen = Set<String>()
+        var leftovers: [InstalledDeviceApp] = []
+        for entry in entries {
+            guard let bundleID = entry["bundleID"],
+                  let path = entry["path"],
+                  !bundleID.isEmpty, !path.isEmpty else { continue }
+            let key = bundleID.lowercased()
+            guard !allBundleIDs.contains(key), seen.insert(key).inserted else { continue }
+            _ = sandbox.grantAccess(path)
+            let folderURL = URL(fileURLWithPath: path, isDirectory: true)
+            var name = bundleID
+            var shortVersion = ""
+            let metadataURL = folderURL.appendingPathComponent("iTunesMetadata.plist")
+            if let data = try? Data(contentsOf: metadataURL),
+               let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] {
+                if let itemName = plist["itemName"] as? String, !itemName.isEmpty {
+                    name = itemName
+                } else if let displayName = plist["CFBundleDisplayName"] as? String, !displayName.isEmpty {
+                    name = displayName
+                }
+                if let version = (plist["bundleShortVersionString"] as? String)
+                    ?? (plist["CFBundleShortVersionString"] as? String), !version.isEmpty {
+                    shortVersion = version
+                }
+            }
+            let attrs = try? FileManager.default.attributesOfItem(atPath: path)
+            leftovers.append(InstalledDeviceApp(
+                bundleIdentifier: bundleID,
+                name: name,
+                version: shortVersion,
+                shortVersion: shortVersion,
+                path: "",
+                container: path,
+                applicationType: "Leftover",
+                channel: .leftover,
+                signerIdentity: nil,
+                installDate: attrs?[.creationDate] as? Date,
+                lastUsedDate: attrs?[.modificationDate] as? Date,
+                usageBytes: directorySize(at: folderURL),
+                ownerAppleID: nil,
+                isLeftoverData: true
+            ))
+        }
+        return leftovers.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// 补充安装信息缺失的创建/修改时间与容器体积；失败时保持系统返回的字段。
+    nonisolated private static func enrichInstalledAppsMetrics(_ apps: [InstalledDeviceApp]) -> [InstalledDeviceApp] {
+        let sandbox = SandboxEscape.shared()
+        return apps.map { app in
+            var updated = app
+            guard !app.container.isEmpty else { return updated }
+            _ = sandbox.grantAccess(app.container)
+            let containerURL = URL(fileURLWithPath: app.container, isDirectory: true)
+            if updated.installDate == nil || updated.lastUsedDate == nil {
+                if let attrs = try? FileManager.default.attributesOfItem(atPath: containerURL.path) {
+                    if updated.installDate == nil {
+                        updated.installDate = attrs[.creationDate] as? Date
+                    }
+                    if updated.lastUsedDate == nil {
+                        updated.lastUsedDate = attrs[.modificationDate] as? Date
+                    }
+                }
+            }
+            if updated.usageBytes == nil {
+                updated.usageBytes = directorySize(at: containerURL)
+            }
+            return updated
+        }
+    }
+
+    nonisolated private static func directorySize(at url: URL) -> Int64? {
+        let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey]
+        guard let enumerator = FileManager.default.enumerator(at: url,
+                                                             includingPropertiesForKeys: keys,
+                                                             options: [.skipsHiddenFiles]) else {
+            return nil
+        }
+        var total: Int64 = 0
+        var hasFile = false
+        for case let fileURL as URL in enumerator {
+            guard let values = try? fileURL.resourceValues(forKeys: Set(keys)),
+                  values.isRegularFile == true else { continue }
+            total += Int64(values.fileSize ?? 0)
+            hasFile = true
+        }
+        return hasFile ? total : nil
+    }
+
+    /// 合并本地书库/账户归属，并将书库内应用标记为侧载渠道。
+    private func applyInstalledAppMetadata(_ apps: [InstalledDeviceApp]) -> [InstalledDeviceApp] {
+        let libraryIDs = Set(library.map { $0.bundleIdentifier.lowercased() })
+        return apps.map { app in
+            var updated = app
+            let key = app.bundleIdentifier.lowercased()
+            if app.isLeftoverData {
+                if let item = library.first(where: { $0.bundleIdentifier.lowercased() == key }),
+                   !item.name.isEmpty {
+                    updated.name = item.name
+                }
+            } else if libraryIDs.contains(key) {
+                updated.channel = .sideload
+            }
+            if let owner = ownerAppleID(for: updated) {
+                updated.ownerAppleID = owner
+            }
+            return updated
+        }
+    }
+
+    /// 删除已卸载应用残留的数据容器。
+    func deleteLeftoverData(for app: InstalledDeviceApp) async -> Bool {
+        guard app.isLeftoverData, !app.container.isEmpty else { return false }
+        let sandbox = SandboxEscape.shared()
+        guard sandbox.grantAccess(app.container) else {
+            errorMessage = "无法访问残留数据文件夹：\(sandbox.statusDescription)"
+            return false
+        }
+        let path = app.container
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                try FileManager.default.removeItem(atPath: path)
+            }.value
+            installedApps.removeAll { $0.bundleIdentifier == app.bundleIdentifier && $0.isLeftoverData }
+            statusMessage = "已删除 \(app.name) 的残留数据"
+            return true
+        } catch {
+            errorMessage = "删除残留数据失败：\(error.localizedDescription)"
+            return false
         }
     }
 
@@ -817,7 +1153,7 @@ final class SideloadManager: ObservableObject {
                 guard let bundle = profile.bundleIdentifier else { continue }
                 profilesByBundle[bundle.lowercased(), default: []].append(profile.dateExpire)
             }
-            let installed = Set(installedApps.map { $0.bundleIdentifier.lowercased() })
+            let installed = Set(installedApps.filter { !$0.isLeftoverData }.map { $0.bundleIdentifier.lowercased() })
             let libraryIDs = Set(library.map { $0.bundleIdentifier.lowercased() })
             accountApps = apps.map { app in
                 let key = app.bundleIdentifier.lowercased()
@@ -833,6 +1169,12 @@ final class SideloadManager: ObservableObject {
                 if lhs.isInstalled != rhs.isInstalled { return lhs.isInstalled && !rhs.isInstalled }
                 return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
             }
+            var owners = bundleOwners
+            for app in apps { owners[app.bundleIdentifier.lowercased()] = account.appleID }
+            bundleOwners = owners
+            if let data = try? JSONEncoder().encode(owners) {
+                UserDefaults.standard.set(data, forKey: Self.bundleOwnersKey)
+            }
         } catch {
             errorMessage = friendly(error)
         }
@@ -840,7 +1182,7 @@ final class SideloadManager: ObservableObject {
 
     private func updateAccountAppFlags() {
         guard !accountApps.isEmpty else { return }
-        let installed = Set(installedApps.map { $0.bundleIdentifier.lowercased() })
+        let installed = Set(installedApps.filter { !$0.isLeftoverData }.map { $0.bundleIdentifier.lowercased() })
         let libraryIDs = Set(library.map { $0.bundleIdentifier.lowercased() })
         accountApps = accountApps.map { app in
             let key = app.bundleIdentifier.lowercased()
@@ -991,22 +1333,70 @@ final class SideloadManager: ObservableObject {
     }
 
     #if DEBUG
-    private static let demoInstalledApps: [InstalledDeviceApp] = [
-        InstalledDeviceApp(bundleIdentifier: "com.example.demoapp",
-                           name: "示例应用",
-                           version: "20",
-                           shortVersion: "2.0",
-                           path: "/private/var/containers/Bundle/Application/Demo/Demo.app",
-                           container: "",
-                           applicationType: "User"),
-        InstalledDeviceApp(bundleIdentifier: "com.example.sidestore",
-                           name: "SideStore",
-                           version: "10",
-                           shortVersion: "1.0",
-                           path: "/private/var/containers/Bundle/Application/SideStore/SideStore.app",
-                           container: "",
-                           applicationType: "User")
-    ]
+    private static let demoInstalledApps: [InstalledDeviceApp] = {
+        let now = Date()
+        return [
+            InstalledDeviceApp(bundleIdentifier: "com.example.demoapp",
+                               name: "示例应用",
+                               version: "20",
+                               shortVersion: "2.0",
+                               path: "/private/var/containers/Bundle/Application/Demo/Demo.app",
+                               container: "",
+                               applicationType: "User",
+                               channel: .sideload,
+                               installDate: now.addingTimeInterval(-6 * 24 * 3600),
+                               lastUsedDate: now.addingTimeInterval(-2 * 3600),
+                               usageBytes: 86_000_000,
+                               ownerAppleID: "demo@example.com"),
+            InstalledDeviceApp(bundleIdentifier: "com.example.sidestore",
+                               name: "SideStore",
+                               version: "10",
+                               shortVersion: "1.0",
+                               path: "/private/var/containers/Bundle/Application/SideStore/SideStore.app",
+                               container: "",
+                               applicationType: "User",
+                               channel: .sideload,
+                               installDate: now.addingTimeInterval(-2 * 24 * 3600),
+                               lastUsedDate: now.addingTimeInterval(-6 * 3600),
+                               usageBytes: 24_000_000,
+                               ownerAppleID: "demo@example.com"),
+            InstalledDeviceApp(bundleIdentifier: "com.example.enterprise",
+                               name: "企业示例",
+                               version: "3",
+                               shortVersion: "3.0",
+                               path: "/private/var/containers/Bundle/Application/Enterprise/Enterprise.app",
+                               container: "",
+                               applicationType: "User",
+                               channel: .enterprise,
+                               installDate: now.addingTimeInterval(-20 * 24 * 3600),
+                               lastUsedDate: now.addingTimeInterval(-24 * 3600),
+                               usageBytes: 132_000_000),
+            InstalledDeviceApp(bundleIdentifier: "com.example.store",
+                               name: "商店示例",
+                               version: "8",
+                               shortVersion: "1.8",
+                               path: "/private/var/containers/Bundle/Application/Store/Store.app",
+                               container: "",
+                               applicationType: "User",
+                               channel: .appStore,
+                               installDate: now.addingTimeInterval(-60 * 24 * 3600),
+                               lastUsedDate: now.addingTimeInterval(-30 * 60),
+                               usageBytes: 410_000_000),
+            InstalledDeviceApp(bundleIdentifier: "com.example.removed",
+                               name: "已卸载示例",
+                               version: "",
+                               shortVersion: "",
+                               path: "",
+                               container: "/private/var/mobile/Containers/Data/Application/DemoLeftover",
+                               applicationType: "Leftover",
+                               channel: .leftover,
+                               installDate: now.addingTimeInterval(-15 * 24 * 3600),
+                               lastUsedDate: now.addingTimeInterval(-7 * 24 * 3600),
+                               usageBytes: 58_000_000,
+                               ownerAppleID: nil,
+                               isLeftoverData: true)
+        ]
+    }()
 
     private func installDemoData() {
         let now = Date()
@@ -1026,7 +1416,24 @@ final class SideloadManager: ObservableObject {
             lastRenewedAt: now,
             lastError: nil
         )
-        accounts = [demoAccount]
+        let secondAccount = SideloadAccount(
+            id: UUID(),
+            appleID: "demo2@example.com",
+            displayName: "演示账户二",
+            teamIdentifier: "DEMO654321",
+            teamName: "Personal Team 2",
+            teamTypeRaw: TeamType.free.rawValue,
+            sessionData: Data(),
+            certificateFileName: nil,
+            certificateSerial: "DEMO-CERT-2",
+            certificateName: "Apple Development: Demo 2",
+            certificateExpiry: now.addingTimeInterval(150 * 24 * 3600),
+            createdAt: now.addingTimeInterval(-5 * 24 * 3600),
+            lastRenewedAt: now.addingTimeInterval(-5 * 24 * 3600),
+            lastError: nil
+        )
+        accounts = [demoAccount, secondAccount]
+        activeAccountID = demoAccount.id
         library = [
             SideloadedIPA(id: UUID(),
                           name: "示例应用",
@@ -1048,7 +1455,7 @@ final class SideloadManager: ObservableObject {
                           fileName: "sidestore.ipa",
                           extensionBundleIdentifiers: [],
                           importedAt: now.addingTimeInterval(-2 * 24 * 3600),
-                          accountID: demoAccount.id,
+                          accountID: secondAccount.id,
                           expirationDate: now.addingTimeInterval(4 * 24 * 3600),
                           lastRenewedAt: now.addingTimeInterval(-2 * 24 * 3600),
                           lastError: nil,
@@ -1057,6 +1464,68 @@ final class SideloadManager: ObservableObject {
         ]
         installedApps = Self.demoInstalledApps
         accountApps = Self.demoAccountApps
+        let demoSource = SideloadSource(id: UUID(),
+                                        name: "示例软件源",
+                                        identifier: "com.example.source",
+                                        subtitle: "用于预览 AltStore 格式软件源",
+                                        iconURL: nil,
+                                        website: "https://example.com",
+                                        url: "https://example.com/source.json",
+                                        addedAt: now,
+                                        lastRefreshedAt: now)
+        sources = [demoSource]
+        sourceFeeds = [demoSource.id: Self.demoSourceFeed]
+    }
+
+    private static var demoSourceFeed: AltStoreFeed {
+        let now = Date()
+        return AltStoreFeed(
+            name: "示例软件源",
+            identifier: "com.example.source",
+            subtitle: "用于预览 AltStore 格式软件源",
+            iconURL: nil,
+            website: "https://example.com",
+            apps: [
+                AltStoreApp(name: "示例应用",
+                            bundleIdentifier: "com.example.demoapp",
+                            developerName: "示例开发者",
+                            subtitle: "演示应用",
+                            localizedDescription: "这是用于验证软件源列表与版本下载界面的示例应用。",
+                            iconURL: nil,
+                            tintColor: nil,
+                            versions: [
+                                AltStoreVersion(version: "2.0",
+                                                buildVersion: "20",
+                                                date: now.addingTimeInterval(-3 * 24 * 3600),
+                                                localizedDescription: "新增软件源支持。",
+                                                downloadURL: "https://example.com/demo20.ipa",
+                                                size: 28_000_000,
+                                                minOSVersion: "15.0"),
+                                AltStoreVersion(version: "1.9",
+                                                buildVersion: "19",
+                                                date: now.addingTimeInterval(-30 * 24 * 3600),
+                                                localizedDescription: "上一个稳定版本。",
+                                                downloadURL: "https://example.com/demo19.ipa",
+                                                size: 27_000_000,
+                                                minOSVersion: "15.0")
+                            ]),
+                AltStoreApp(name: "SideStore",
+                            bundleIdentifier: "com.example.sidestore",
+                            developerName: "SideStore",
+                            subtitle: "演示应用商店",
+                            localizedDescription: "用于验证软件源中的应用详情与版本列表。",
+                            iconURL: nil,
+                            tintColor: nil,
+                            versions: [
+                                AltStoreVersion(version: "1.0",
+                                                buildVersion: "10",
+                                                date: now.addingTimeInterval(-10 * 24 * 3600),
+                                                localizedDescription: "初始版本。",
+                                                downloadURL: "https://example.com/sidestore.ipa",
+                                                size: 12_000_000,
+                                                minOSVersion: "15.0")
+                            ])
+            ])
     }
 
     private static let demoAccountApps: [SideloadAccountApp] = [

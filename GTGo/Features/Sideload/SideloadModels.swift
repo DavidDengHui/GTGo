@@ -45,14 +45,28 @@ struct SideloadedIPA: Codable, Identifiable, Equatable, Sendable {
     var ipaRelativePath: String { "IPAs/\(fileName)" }
 }
 
+enum InstalledAppChannel: String, CaseIterable, Sendable {
+    case sideload = "侧载"
+    case enterprise = "企业"
+    case appStore = "商店"
+    case leftover = "残留数据"
+}
+
 struct InstalledDeviceApp: Identifiable, Hashable, Sendable {
     let bundleIdentifier: String
-    let name: String
+    var name: String
     let version: String
     let shortVersion: String
     let path: String
     let container: String
     let applicationType: String
+    var channel: InstalledAppChannel = .appStore
+    var signerIdentity: String? = nil
+    var installDate: Date? = nil
+    var lastUsedDate: Date? = nil
+    var usageBytes: Int64? = nil
+    var ownerAppleID: String? = nil
+    var isLeftoverData: Bool = false
 
     var id: String { bundleIdentifier }
 }

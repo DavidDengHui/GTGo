@@ -8,6 +8,7 @@ struct SideloadHomeView: View {
     @State private var showImporter = false
     @State private var showLinkImport = false
     @State private var showInstalledApps = false
+    @State private var showSources = false
     @State private var selectedItemID: UUID?
 
     var body: some View {
@@ -16,6 +17,7 @@ struct SideloadHomeView: View {
             accountAppsSection
             SideloadSettingsSection(manager: manager)
             librarySection
+            sourcesSection
             installedSection
             if let status = manager.statusMessage, !status.isEmpty {
                 Section {
@@ -60,6 +62,29 @@ struct SideloadHomeView: View {
             if env["GT_SHOW_INSTALLED_APPS"] != nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { showInstalledApps = true }
             }
+            if env["GT_SHOW_SOURCES"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { showSources = true }
+            }
+            if let sourceURL = env["GT_SOURCE_ADD_URL"], !sourceURL.isEmpty {
+                Task {
+                    _ = try? await manager.addSource(url: sourceURL)
+                    if env["GT_SHOW_SOURCES"] != nil {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { showSources = true }
+                    }
+                }
+            }
+            if env["GT_SOURCE_DOWNLOAD_FIRST"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                    Task {
+                        guard let source = manager.sources.last,
+                              let feed = manager.sourceFeeds[source.id],
+                              let app = feed.apps.first,
+                              let version = app.latestVersion else { return }
+                        let error = await manager.downloadSourceApp(app: app, version: version, source: source)
+                        print("GT_SOURCE_DOWNLOAD_RESULT: \(error ?? "ok")")
+                    }
+                }
+            }
             if env["GT_SHOW_LINK_IMPORT"] != nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { showLinkImport = true }
             }
@@ -88,6 +113,9 @@ struct SideloadHomeView: View {
         }
         .sheet(isPresented: $showInstalledApps) {
             InstalledAppsSheet(manager: manager)
+        }
+        .sheet(isPresented: $showSources) {
+            SideloadSourcesSheet(manager: manager)
         }
         .sheet(item: Binding(
             get: { selectedItemID.flatMap { id in manager.library.first { $0.id == id } } },
@@ -129,7 +157,33 @@ struct SideloadHomeView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
-                Button("退出登录", role: .destructive) {
+                if manager.accounts.count > 1 {
+                    Menu {
+                        ForEach(manager.accounts) { account in
+                            Button {
+                                manager.switchAccount(to: account.id)
+                            } label: {
+                                Label(account.appleID + (account.id == manager.activeAccount?.id ? " ✓" : ""),
+                                      systemImage: account.id == manager.activeAccount?.id ? "checkmark.circle.fill" : "person.circle")
+                            }
+                        }
+                        Divider()
+                        Button {
+                            showLogin = true
+                        } label: {
+                            Label("登录另一个 Apple ID", systemImage: "person.badge.plus")
+                        }
+                    } label: {
+                        Label("切换 / 添加 Apple ID（\(manager.accounts.count)）", systemImage: "person.2")
+                    }
+                } else {
+                    Button {
+                        showLogin = true
+                    } label: {
+                        Label("登录另一个 Apple ID", systemImage: "person.badge.plus")
+                    }
+                }
+                Button("退出当前账号", role: .destructive) {
                     manager.logout()
                 }
             } else {
@@ -235,6 +289,48 @@ struct SideloadHomeView: View {
         }
     }
 
+    private var sourcesSection: some View {
+        Section {
+            Button {
+                showSources = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "tray.and.arrow.down.fill")
+                        .foregroundStyle(Theme.accent)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("软件源")
+                            .foregroundStyle(.primary)
+                        Text(manager.sources.isEmpty
+                             ? "添加 AltStore 格式软件源，浏览并下载应用"
+                             : "已添加 \(manager.sources.count) 个源，可浏览应用并下载 IPA")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } header: {
+            Text("软件源")
+        } footer: {
+            Text("支持 AltStore / SideStore 的 JSON 软件源，下载的 IPA 会校验包内真实 Bundle ID 后加入书库。")
+        }
+    }
+
+    private var installedSummaryText: String {
+        if manager.installedApps.isEmpty { return "打开应用抽屉并刷新列表" }
+        let leftovers = manager.installedApps.filter { $0.isLeftoverData }.count
+        let installedCount = manager.installedApps.count - leftovers
+        if leftovers > 0 {
+            return "已安装 \(installedCount) 个，残留数据 \(leftovers) 个，可搜索、筛选、续签或卸载"
+        }
+        return "已安装 \(installedCount) 个，可搜索、筛选、续签或卸载"
+    }
+
     private var installedSection: some View {
         Section {
             if !PairingStore.hasClassicPairing {
@@ -258,9 +354,7 @@ struct SideloadHomeView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("查看本机应用")
                             .foregroundStyle(.primary)
-                        Text(manager.installedApps.isEmpty
-                             ? "打开应用抽屉并刷新列表"
-                             : "已安装 \(manager.installedApps.count) 个，可搜索、续签或卸载")
+                        Text(installedSummaryText)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -749,36 +843,637 @@ struct IPAURLImportSheet: View {
     }
 }
 
+struct SideloadSourcesSheet: View {
+    @ObservedObject var manager: SideloadManager
+    @Environment(\.dismiss) private var dismiss
+    @State private var sourceURL = ""
+    @State private var adding = false
+    @State private var addError: String?
+    @State private var autoOpenFirstSource = false
+
+    private var trimmedURL: String {
+        sourceURL.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        CompatNavigationStack {
+            List {
+                Section {
+                    HStack(spacing: 8) {
+                        Image(systemName: "globe")
+                            .foregroundStyle(.secondary)
+                        TextField("https://example.com/source.json", text: $sourceURL)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        if adding {
+                            ProgressView()
+                        } else {
+                            Button("添加") {
+                                addSource()
+                            }
+                            .disabled(trimmedURL.isEmpty || manager.isBusy)
+                        }
+                    }
+                    if let addError, !addError.isEmpty {
+                        Text(addError)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.red)
+                    }
+                } header: {
+                    Text("添加软件源")
+                } footer: {
+                    Text("输入 AltStore / SideStore 格式的 JSON 源地址，确认格式有效后保存。")
+                }
+
+                Section {
+                    #if DEBUG
+                    if ProcessInfo.processInfo.environment["GT_SOURCE_OPEN_FIRST"] != nil,
+                       let first = manager.sources.first {
+                        NavigationLink(isActive: $autoOpenFirstSource) {
+                            SideloadSourceDetailView(manager: manager, sourceID: first.id)
+                        } label: {
+                            EmptyView()
+                        }
+                        .hidden()
+                    }
+                    #endif
+                    if manager.sources.isEmpty {
+                        Text("还没有添加软件源")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(manager.sources) { source in
+                            NavigationLink {
+                                SideloadSourceDetailView(manager: manager, sourceID: source.id)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Text(String(source.name.prefix(1)).uppercased())
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .frame(width: 32, height: 32)
+                                        .background(Theme.indigo, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(source.name)
+                                            .foregroundStyle(.primary)
+                                        Text(source.displaySubtitle)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                        if let error = manager.sourceErrors[source.id], !error.isEmpty {
+                                            Text(error)
+                                                .font(.caption2)
+                                                .foregroundStyle(Theme.red)
+                                                .lineLimit(2)
+                                        }
+                                    }
+                                    Spacer(minLength: 8)
+                                    if manager.sourceLoadingIDs.contains(source.id) {
+                                        ProgressView()
+                                    }
+                                }
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    manager.removeSource(source.id)
+                                } label: {
+                                    Label("删除", systemImage: "trash")
+                                }
+                                Button {
+                                    Task { await manager.refreshSource(source.id) }
+                                } label: {
+                                    Label("刷新", systemImage: "arrow.clockwise")
+                                }
+                                .tint(Theme.accent)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("已添加（\(manager.sources.count)）")
+                } footer: {
+                    Text("左滑软件源可刷新或删除；点按进入应用列表，选择版本下载到 IPA 书库。")
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("软件源")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("完成") { dismiss() }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("刷新全部") {
+                        Task { await manager.refreshAllSources() }
+                    }
+                    .disabled(manager.sources.isEmpty || manager.isBusy)
+                }
+            }
+            .task { await manager.refreshSourcesIfNeeded() }
+            .onAppear {
+                #if DEBUG
+                if ProcessInfo.processInfo.environment["GT_SOURCE_OPEN_FIRST"] != nil {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                        autoOpenFirstSource = true
+                    }
+                }
+                #endif
+            }
+            .overlay {
+                BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
+            }
+        }
+        .compatSheetDetentsMediumLarge()
+        .compatSheetDragIndicator()
+    }
+
+    private func addSource() {
+        let raw = trimmedURL
+        guard !raw.isEmpty else { return }
+        adding = true
+        addError = nil
+        Task { @MainActor in
+            do {
+                _ = try await manager.addSource(url: raw)
+                sourceURL = ""
+            } catch {
+                addError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
+            adding = false
+        }
+    }
+}
+
+struct SideloadSourceDetailView: View {
+    @ObservedObject var manager: SideloadManager
+    let sourceID: UUID
+    @State private var query = ""
+    @State private var autoOpenFirstApp = false
+
+    private var source: SideloadSource? {
+        manager.sources.first(where: { $0.id == sourceID })
+    }
+
+    private var feed: AltStoreFeed? {
+        manager.sourceFeeds[sourceID]
+    }
+
+    private var filteredApps: [AltStoreApp] {
+        guard let feed else { return [] }
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty else { return feed.apps }
+        return feed.apps.filter { app in
+            app.name.lowercased().contains(trimmed)
+                || app.bundleIdentifier.lowercased().contains(trimmed)
+                || (app.developerName ?? "").lowercased().contains(trimmed)
+        }
+    }
+
+    var body: some View {
+        List {
+            if let source {
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(source.name)
+                            .font(.headline)
+                        if let subtitle = source.subtitle, !subtitle.isEmpty {
+                            Text(subtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let identifier = source.identifier, !identifier.isEmpty {
+                            Text("标识：\(identifier)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Text(source.url)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                        if let refreshed = source.lastRefreshedAt {
+                            Text("最近刷新：\(refreshed.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    Button {
+                        Task { await manager.refreshSource(sourceID) }
+                    } label: {
+                        if manager.sourceLoadingIDs.contains(sourceID) {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                Text("正在刷新…")
+                            }
+                        } else {
+                            Label("刷新软件源", systemImage: "arrow.clockwise")
+                        }
+                    }
+                    .disabled(manager.sourceLoadingIDs.contains(sourceID))
+                } header: {
+                    Text("软件源")
+                }
+            }
+
+            if let error = manager.sourceErrors[sourceID], !error.isEmpty {
+                Section {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.red)
+                    Button {
+                        Task { await manager.refreshSource(sourceID) }
+                    } label: {
+                        Label("重新加载", systemImage: "arrow.clockwise")
+                    }
+                } header: {
+                    Text("加载失败")
+                }
+            }
+
+            if manager.sourceLoadingIDs.contains(sourceID) && feed == nil {
+                Section {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("正在读取软件源…")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            if feed != nil {
+                Section {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(.secondary)
+                        TextField("搜索应用名称、Bundle ID 或开发者", text: $query)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        if !query.isEmpty {
+                            Button {
+                                query = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("清除搜索")
+                        }
+                    }
+                }
+                Section {
+                    #if DEBUG
+                    if ProcessInfo.processInfo.environment["GT_SOURCE_OPEN_APP"] != nil,
+                       let firstApp = filteredApps.first {
+                        NavigationLink(isActive: $autoOpenFirstApp) {
+                            SideloadSourceAppDetailView(manager: manager, sourceID: sourceID, app: firstApp)
+                        } label: {
+                            EmptyView()
+                        }
+                        .hidden()
+                    }
+                    #endif
+                    if filteredApps.isEmpty {
+                        Text(query.isEmpty ? "软件源中没有应用" : "没有匹配的应用")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(filteredApps) { app in
+                            NavigationLink {
+                                SideloadSourceAppDetailView(manager: manager, sourceID: sourceID, app: app)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Text(String(app.name.prefix(1)).uppercased())
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .frame(width: 32, height: 32)
+                                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(app.name)
+                                        Text(app.bundleIdentifier)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                        if let developer = app.developerName, !developer.isEmpty {
+                                            Text(developer)
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    Spacer(minLength: 8)
+                                    if let latest = app.latestVersion {
+                                        Text(latest.version)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } header: {
+                    Text("应用（\(filteredApps.count)）")
+                } footer: {
+                    Text("点按应用查看介绍与各版本下载；下载后加入 IPA 书库。")
+                }
+            } else if source == nil {
+                Section {
+                    Text("软件源已被删除")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle(source?.name ?? "软件源")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            if manager.sourceFeeds[sourceID] == nil && manager.sourceErrors[sourceID] == nil {
+                await manager.refreshSource(sourceID)
+            }
+        }
+        .onAppear {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["GT_SOURCE_OPEN_APP"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                    autoOpenFirstApp = true
+                }
+            }
+            #endif
+        }
+        .overlay {
+            BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
+        }
+    }
+}
+
+struct SideloadSourceAppDetailView: View {
+    @ObservedObject var manager: SideloadManager
+    let sourceID: UUID
+    let app: AltStoreApp
+    @State private var downloadingVersionID: String?
+    @State private var alertTitle = ""
+    @State private var alertMessage: String?
+
+    private func sizeText(_ bytes: Int64?) -> String {
+        guard let bytes else { return "未知" }
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    private func dateText(_ date: Date?) -> String {
+        guard let date else { return "日期未知" }
+        return date.formatted(date: .abbreviated, time: .omitted)
+    }
+
+    var body: some View {
+        List {
+            Section {
+                HStack(spacing: 12) {
+                    Text(String(app.name.prefix(1)).uppercased())
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 52, height: 52)
+                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(app.name)
+                            .font(.headline)
+                        if let developer = app.developerName, !developer.isEmpty {
+                            Text(developer)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Text(app.bundleIdentifier)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                }
+                if let subtitle = app.subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.subheadline)
+                }
+                if let description = app.localizedDescription, !description.isEmpty {
+                    Text(description)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section {
+                ForEach(app.versions) { version in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(version.displayVersion)
+                                .font(.headline)
+                            Spacer()
+                            Text(dateText(version.date))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        HStack(spacing: 12) {
+                            Label(sizeText(version.size), systemImage: "internaldrive")
+                            if let minOS = version.minOSVersion, !minOS.isEmpty {
+                                Label("iOS \(minOS)+", systemImage: "iphone")
+                            }
+                        }
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        if let note = version.localizedDescription, !note.isEmpty {
+                            Text(note)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        Button {
+                            download(version)
+                        } label: {
+                            HStack(spacing: 6) {
+                                if downloadingVersionID == version.id {
+                                    ProgressView()
+                                    Text("正在下载…")
+                                } else {
+                                    Label("下载到 IPA 书库", systemImage: "arrow.down.circle")
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(manager.isBusy || downloadingVersionID != nil)
+                    }
+                    .padding(.vertical, 4)
+                }
+            } header: {
+                Text("版本（\(app.versions.count)）")
+            } footer: {
+                Text("下载后会校验包内真实 Bundle ID 与软件源声明一致，再加入 IPA 书库；可在侧载页重签名安装。")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle(app.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .overlay {
+            BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
+        }
+        .alert(alertTitle, isPresented: Binding(
+            get: { alertMessage != nil },
+            set: { if !$0 { alertMessage = nil } }
+        )) {
+            Button("好", role: .cancel) { alertMessage = nil }
+        } message: {
+            Text(alertMessage ?? "")
+        }
+    }
+
+    private func download(_ version: AltStoreVersion) {
+        guard let source = manager.sources.first(where: { $0.id == sourceID }) else {
+            alertTitle = "下载未完成"
+            alertMessage = "软件源已被删除，请返回后重新添加。"
+            return
+        }
+        downloadingVersionID = version.id
+        Task { @MainActor in
+            let error = await manager.downloadSourceApp(app: app, version: version, source: source)
+            downloadingVersionID = nil
+            if let error {
+                alertTitle = "下载未完成"
+                alertMessage = error
+            } else {
+                alertTitle = "已加入 IPA 书库"
+                alertMessage = "\(app.name) \(version.displayVersion) 已下载并校验，可在侧载页的 IPA 书库中重签名安装。"
+            }
+        }
+    }
+}
+
 struct InstalledAppsSheet: View {
     @ObservedObject var manager: SideloadManager
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
-    @State private var filter: Filter = .all
+    @State private var channelFilter: ChannelFilter = {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["GT_SIDELOAD_FILTER"] == "leftover" {
+            return .leftover
+        }
+        #endif
+        return .all
+    }()
+    @State private var ownerFilter = "all"
+    @State private var sortKey: SortKey = .installDate
+    @State private var sortDescending = true
     @State private var browsingApp: InstalledDeviceApp?
+    @State private var pendingLeftoverDeletion: InstalledDeviceApp?
 
-    enum Filter: String, CaseIterable, Identifiable {
+    enum ChannelFilter: String, CaseIterable, Identifiable {
         case all = "全部"
-        case inLibrary = "书库"
-        case other = "其他"
+        case sideload = "侧载"
+        case enterprise = "企业"
+        case appStore = "商店"
+        case leftover = "残留数据"
 
         var id: String { rawValue }
+
+        var channel: InstalledAppChannel? {
+            switch self {
+            case .all: return nil
+            case .sideload: return .sideload
+            case .enterprise: return .enterprise
+            case .appStore: return .appStore
+            case .leftover: return .leftover
+            }
+        }
+    }
+
+    enum SortKey: String, CaseIterable, Identifiable {
+        case lastUsed = "使用日期"
+        case installDate = "安装日期"
+        case size = "占用大小"
+        case name = "应用名称"
+
+        var id: String { rawValue }
+        var title: String { rawValue }
+    }
+
+    private var ownerOptions: [String] {
+        var set = Set(manager.accounts.map(\.appleID))
+        for app in manager.installedApps {
+            if let owner = manager.ownerAppleID(for: app), !owner.isEmpty {
+                set.insert(owner)
+            }
+        }
+        return set.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    private var isFiltering: Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || channelFilter != .all || ownerFilter != "all"
     }
 
     private var filteredApps: [InstalledDeviceApp] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let libraryIDs = Set(manager.library.map { $0.bundleIdentifier.lowercased() })
-        return manager.installedApps.filter { app in
-            let inLibrary = libraryIDs.contains(app.bundleIdentifier.lowercased())
-            switch filter {
-            case .all: break
-            case .inLibrary: guard inLibrary else { return false }
-            case .other: guard !inLibrary else { return false }
+        let filtered = manager.installedApps.filter { app in
+            if let channel = channelFilter.channel, app.channel != channel { return false }
+            if ownerFilter != "all" {
+                let owner = manager.ownerAppleID(for: app)
+                if ownerFilter == "unknown" {
+                    guard owner == nil || owner?.isEmpty == true else { return false }
+                } else if owner != ownerFilter {
+                    return false
+                }
             }
             guard !trimmed.isEmpty else { return true }
             return app.name.lowercased().contains(trimmed)
                 || app.bundleIdentifier.lowercased().contains(trimmed)
         }
+        return filtered.sorted(by: sortComparator)
     }
+
+    private func sortComparator(_ lhs: InstalledDeviceApp, _ rhs: InstalledDeviceApp) -> Bool {
+        switch sortKey {
+        case .lastUsed, .installDate:
+            let l = (sortKey == .lastUsed ? lhs.lastUsedDate : lhs.installDate) ?? .distantPast
+            let r = (sortKey == .lastUsed ? rhs.lastUsedDate : rhs.installDate) ?? .distantPast
+            if l == r {
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            }
+            return sortDescending ? l > r : l < r
+        case .size:
+            let l = lhs.usageBytes ?? -1
+            let r = rhs.usageBytes ?? -1
+            if l == r {
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            }
+            return sortDescending ? l > r : l < r
+        case .name:
+            let cmp = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+            if cmp == .orderedSame {
+                return lhs.bundleIdentifier.localizedCaseInsensitiveCompare(rhs.bundleIdentifier) == .orderedAscending
+            }
+            return sortDescending ? cmp == .orderedDescending : cmp == .orderedAscending
+        }
+    }
+
+    private var ownerLabel: String {
+        if ownerFilter == "all" { return "全部" }
+        if ownerFilter == "unknown" { return "未知" }
+        return ownerFilter
+    }
+
+    private var sortDirectionLabel: String {
+        sortDescending ? "降序" : "升序"
+    }
+
+    private func sizeText(_ bytes: Int64?) -> String {
+        guard let bytes else { return "未知" }
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    private func dateText(_ date: Date?) -> String {
+        guard let date else { return "未知" }
+        return Self.dateFormatter.string(from: date)
+    }
+
+    private static let dateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
 
     var body: some View {
         CompatNavigationStack {
@@ -801,12 +1496,61 @@ struct InstalledAppsSheet: View {
                             .accessibilityLabel("清除搜索")
                         }
                     }
-                    Picker("筛选", selection: $filter) {
-                        ForEach(Filter.allCases) { item in
+                    Picker("渠道", selection: $channelFilter) {
+                        ForEach(ChannelFilter.allCases) { item in
                             Text(item.rawValue).tag(item)
                         }
                     }
                     .pickerStyle(.segmented)
+                    HStack {
+                        Text("归属")
+                        Spacer()
+                        Menu {
+                            Button("全部") { ownerFilter = "all" }
+                            ForEach(ownerOptions, id: \.self) { owner in
+                                Button(owner) { ownerFilter = owner }
+                            }
+                            Button("未知") { ownerFilter = "unknown" }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(ownerLabel)
+                                    .lineLimit(1)
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.caption2)
+                            }
+                        }
+                    }
+                    HStack {
+                        Text("排序")
+                        Spacer()
+                        Menu {
+                            ForEach(SortKey.allCases) { key in
+                                Button {
+                                    sortKey = key
+                                } label: {
+                                    if key == sortKey {
+                                        Label(key.title, systemImage: "checkmark")
+                                    } else {
+                                        Text(key.title)
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(sortKey.title)
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.caption2)
+                            }
+                        }
+                        Button {
+                            sortDescending.toggle()
+                        } label: {
+                            Label(sortDirectionLabel, systemImage: sortDescending ? "arrow.down" : "arrow.up")
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Theme.accent)
+                        .accessibilityLabel("切换为\(sortDescending ? "升序" : "降序")")
+                    }
                 }
 
                 Section {
@@ -824,9 +1568,7 @@ struct InstalledAppsSheet: View {
                             .foregroundStyle(.secondary)
                     }
                     if filteredApps.isEmpty {
-                        Text(query.isEmpty && filter == .all
-                             ? "暂无可显示的应用"
-                             : "没有匹配的应用")
+                        Text(isFiltering ? "没有匹配的应用" : "暂无可显示的应用")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else {
@@ -844,9 +1586,22 @@ struct InstalledAppsSheet: View {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(app.name)
                                                 .foregroundStyle(.primary)
-                                            Text("\(app.bundleIdentifier) · \(app.shortVersion.isEmpty ? app.version : app.shortVersion)")
+                                            Text("\(app.bundleIdentifier) · \(app.shortVersion.isEmpty ? (app.version.isEmpty ? "—" : app.version) : app.shortVersion)")
                                                 .font(.caption2)
                                                 .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                            Text("\(app.channel.rawValue) · 归属：\(manager.ownerAppleID(for: app) ?? "未知")")
+                                                .font(.caption2)
+                                                .foregroundStyle(app.isLeftoverData ? Theme.amber : .secondary)
+                                                .lineLimit(1)
+                                            Text("占用 \(sizeText(app.usageBytes)) · 安装 \(dateText(app.installDate))")
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                                .lineLimit(1)
+                                            Text("最近使用 \(dateText(app.lastUsedDate))")
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                                .lineLimit(1)
                                         }
                                         Spacer(minLength: 8)
                                     }
@@ -859,19 +1614,27 @@ struct InstalledAppsSheet: View {
                                     } label: {
                                         Label("查看数据文件夹", systemImage: "folder")
                                     }
-                                    if let item = manager.library.first(where: {
-                                        $0.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
-                                    }) {
-                                        Button {
-                                            Task { _ = await manager.renewItem(id: item.id) }
+                                    if app.isLeftoverData {
+                                        Button(role: .destructive) {
+                                            pendingLeftoverDeletion = app
                                         } label: {
-                                            Label("续签", systemImage: "arrow.triangle.2.circlepath")
+                                            Label("删除残留数据", systemImage: "trash")
                                         }
-                                    }
-                                    Button(role: .destructive) {
-                                        Task { _ = await manager.uninstall(bundleID: app.bundleIdentifier) }
-                                    } label: {
-                                        Label("卸载", systemImage: "trash")
+                                    } else {
+                                        if let item = manager.library.first(where: {
+                                            $0.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
+                                        }) {
+                                            Button {
+                                                Task { _ = await manager.renewItem(id: item.id) }
+                                            } label: {
+                                                Label("续签", systemImage: "arrow.triangle.2.circlepath")
+                                            }
+                                        }
+                                        Button(role: .destructive) {
+                                            Task { _ = await manager.uninstall(bundleID: app.bundleIdentifier) }
+                                        } label: {
+                                            Label("卸载", systemImage: "trash")
+                                        }
                                     }
                                 } label: {
                                     Image(systemName: "ellipsis.circle")
@@ -885,7 +1648,7 @@ struct InstalledAppsSheet: View {
                 } header: {
                     Text("应用（\(filteredApps.count)）")
                 } footer: {
-                    Text("点击应用查看其数据文件夹；右侧菜单可续签或卸载。卸载由系统执行，会移除应用及其数据容器（Keychain/共享组数据可能保留）。")
+                    Text("点击应用查看其数据文件夹；右侧菜单可续签或卸载。卸载由系统执行，会移除应用及其数据容器（Keychain/共享组数据可能保留）。已卸载但保留数据的应用会标为「残留数据」，可在筛选中查看或删除。")
                 }
             }
             .listStyle(.insetGrouped)
@@ -899,6 +1662,21 @@ struct InstalledAppsSheet: View {
             .task { await manager.refreshInstalledApps() }
             .sheet(item: $browsingApp) { app in
                 AppDataBrowserView(app: app)
+            }
+            .confirmationDialog("删除残留数据？",
+                                isPresented: Binding(
+                                    get: { pendingLeftoverDeletion != nil },
+                                    set: { if !$0 { pendingLeftoverDeletion = nil } }
+                                ),
+                                titleVisibility: .visible) {
+                Button("删除残留数据", role: .destructive) {
+                    guard let target = pendingLeftoverDeletion else { return }
+                    pendingLeftoverDeletion = nil
+                    Task { _ = await manager.deleteLeftoverData(for: target) }
+                }
+                Button("取消", role: .cancel) { pendingLeftoverDeletion = nil }
+            } message: {
+                Text(pendingLeftoverDeletion.map { "将移除 \($0.name) 的数据容器，且无法恢复。" } ?? "")
             }
         }
         .compatSheetDetentsMediumLarge()

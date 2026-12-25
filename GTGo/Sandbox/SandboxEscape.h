@@ -21,6 +21,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Locate a container without touching the cached Guangtie container path.
 - (nullable NSString *)locateContainerForBundleID:(nonnull NSString *)bundleID;
 
+/// List all data containers with their bundle identifiers (including containers
+/// left behind by uninstalled apps). Each item has "bundleID" and "path" keys.
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)dataContainers;
+
 /// Grant sandbox read-write access to the given path via hotd0g.
 - (BOOL)grantAccess:(nonnull NSString *)path;
 

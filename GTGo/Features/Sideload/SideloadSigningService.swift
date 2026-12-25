@@ -238,12 +238,14 @@ enum SideloadSigningService {
 
     static func ensureKeyStore(
         existing: KeyStore?,
+        localCandidates: [KeyStore] = [],
         team: Team,
         session: Session,
         portal: DeveloperPortal
     ) async throws -> (keyStore: KeyStore, p12Data: Data) {
         let remoteCerts = try await portal.fetchCertificates(for: team, session: session)
-        if var keyStore = existing {
+        let candidates = ([existing].compactMap { $0 }) + localCandidates
+        for var keyStore in candidates {
             if let matched = remoteCerts.first(where: {
                 $0.serialNumberHex.caseInsensitiveCompare(keyStore.certificate.serialNumberHex) == .orderedSame
             }) {
@@ -262,16 +264,23 @@ enum SideloadSigningService {
                                                             session: session)
             return (keyStore, try keyStore.exportP12(password: nil))
         } catch DeveloperPortalError.tooManyCertificates {
-            if let old = existing?.certificate,
-               let matched = remoteCerts.first(where: { $0.serialNumberHex == old.serialNumberHex }) {
-                _ = try await portal.revokeCertificate(matched, for: team, session: session)
+            // 优先撤销本 App 以前创建的旧证书；只动本机已知或名称以 GTGo- 开头的证书。
+            let matchedByLocal = candidates.compactMap { candidate in
+                remoteCerts.first { $0.serialNumberHex.caseInsensitiveCompare(candidate.certificate.serialNumberHex) == .orderedSame }
+            }.first
+            let ownOld = remoteCerts
+                .filter { ($0.machineName ?? $0.name).hasPrefix("GTGo-") }
+                .sorted { $0.expiryDate < $1.expiryDate }
+                .first
+            if let target = matchedByLocal ?? ownOld {
+                _ = try await portal.revokeCertificate(target, for: team, session: session)
                 let keyStore = try await portal.addCertificate(machineName: machineName,
                                                                 type: .development,
                                                                 to: team,
                                                                 session: session)
                 return (keyStore, try keyStore.exportP12(password: nil))
             }
-            throw SideloadUserError("证书数量已达上限，请先在 Apple 开发者后台撤销旧证书后重试。")
+            throw SideloadUserError("证书数量已达上限，且没有可自动替换的 GTGo 旧证书；请先在 Apple 开发者后台撤销旧证书后重试。")
         }
     }
 

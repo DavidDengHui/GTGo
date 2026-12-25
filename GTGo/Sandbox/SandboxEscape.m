@@ -296,6 +296,37 @@ static NSString *GTReadMetadataIdentifier(NSString *containerPath) {
     return nil;
 }
 
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)dataContainers {
+    NSMutableArray<NSString *> *paths = [NSMutableArray array];
+    NSArray<NSString *> *directNames = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:kContainerParent error:nil];
+    for (NSString *name in directNames) {
+        if (name.length) [paths addObject:[kContainerParent stringByAppendingPathComponent:name]];
+    }
+    if (wq_hotdog_has_carrier()) {
+        NSArray<NSString *> *listed = wq_hotdog_list_dir(kContainerParent);
+        if (listed) [paths addObjectsFromArray:listed];
+    }
+    NSMutableArray<NSDictionary<NSString *, NSString *> *> *result = [NSMutableArray array];
+    NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    for (NSString *path in paths) {
+        NSString *key = GTNormalizePath(path);
+        if (!key.length || [seen containsObject:key]) continue;
+        [seen addObject:key];
+        NSString *ident = GTReadContainerIdentifier(path);
+        if (!ident.length) {
+            NSString *meta = [path stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"];
+            if (GTHotdogGrant(path) || GTHotdogGrant(meta)) {
+                GTHotdogGrant(meta);
+                ident = GTReadMetadataIdentifier(path);
+            }
+        }
+        if (ident.length) {
+            [result addObject:@{@"bundleID": ident, @"path": path}];
+        }
+    }
+    return result;
+}
+
 - (NSString *)findContainerForBundleID:(NSString *)bundleID {
     GTLog(@"lookup: %@ on %@", bundleID, NSProcessInfo.processInfo.operatingSystemVersionString);
 

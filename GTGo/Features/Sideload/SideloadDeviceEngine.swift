@@ -9,7 +9,17 @@ import Darwin
 enum SideloadDeviceEngine {
     private static let queue = DispatchQueue(label: "com.ddh.gtgo.sideload.device", qos: .userInitiated)
 
+    struct InstalledAppsSnapshot: Sendable {
+        let apps: [InstalledDeviceApp]
+        /// 包含系统应用在内的全部已安装 Bundle ID（小写），用于排除系统应用的数据容器。
+        let allBundleIdentifiers: Set<String>
+    }
+
     static func fetchInstalledApps(pairingPath: String) async throws -> [InstalledDeviceApp] {
+        try await fetchInstalledAppsSnapshot(pairingPath: pairingPath).apps
+    }
+
+    static func fetchInstalledAppsSnapshot(pairingPath: String) async throws -> InstalledAppsSnapshot {
         #if targetEnvironment(simulator)
         throw SideloadDeviceError.simulatorUnsupported
         #else
@@ -21,20 +31,31 @@ enum SideloadDeviceEngine {
 
             var outResult: UnsafeMutableRawPointer?
             var outLen: Int = 0
-            try check(installation_proxy_get_apps(client, "User", nil, 0, &outResult, &outLen), "读取已安装应用")
-            guard let result = outResult, outLen > 0 else { return [] }
+            try check(installation_proxy_get_apps(client, nil, nil, 0, &outResult, &outLen), "读取已安装应用")
+            guard let result = outResult, outLen > 0 else {
+                return InstalledAppsSnapshot(apps: [], allBundleIdentifiers: [])
+            }
             let items = result.assumingMemoryBound(to: plist_t?.self)
             defer { idevice_plist_array_free(items, UInt(outLen)) }
 
             var apps: [InstalledDeviceApp] = []
+            var allBundleIDs = Set<String>()
             for index in 0..<outLen {
                 guard let app = items[index] else { continue }
                 guard let bundleID = plistString(app, "CFBundleIdentifier"), !bundleID.isEmpty else { continue }
+                allBundleIDs.insert(bundleID.lowercased())
+                let applicationType = plistString(app, "ApplicationType") ?? "User"
+                guard applicationType == "User" else { continue }
                 let name = plistString(app, "CFBundleDisplayName")
                     ?? plistString(app, "CFBundleName")
                     ?? bundleID
                 let shortVersion = plistString(app, "CFBundleShortVersionString") ?? ""
                 let build = plistString(app, "CFBundleVersion") ?? shortVersion
+                let signer = plistString(app, "SignerIdentity")
+                let channel = detectChannel(app: app, signer: signer)
+                let staticUsage = plistUInt64(app, "StaticDiskUsage") ?? 0
+                let dynamicUsage = plistUInt64(app, "DynamicDiskUsage") ?? 0
+                let totalUsage = staticUsage + dynamicUsage
                 apps.append(InstalledDeviceApp(
                     bundleIdentifier: bundleID,
                     name: name,
@@ -42,10 +63,18 @@ enum SideloadDeviceEngine {
                     shortVersion: shortVersion,
                     path: plistString(app, "Path") ?? "",
                     container: plistString(app, "Container") ?? "",
-                    applicationType: plistString(app, "ApplicationType") ?? "User"
+                    applicationType: applicationType,
+                    channel: channel,
+                    signerIdentity: signer,
+                    installDate: plistDate(app, "InstallDate"),
+                    lastUsedDate: plistDate(app, "LastUsedDate"),
+                    usageBytes: totalUsage > 0 ? Int64(totalUsage) : nil
                 ))
             }
-            return apps.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            return InstalledAppsSnapshot(
+                apps: apps.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending },
+                allBundleIdentifiers: allBundleIDs
+            )
         }
         #endif
     }
@@ -200,6 +229,52 @@ enum SideloadDeviceEngine {
         guard let value else { return nil }
         defer { free(value) }
         return String(cString: value)
+    }
+
+    private static func plistUInt64(_ plist: plist_t?, _ key: String) -> UInt64? {
+        guard let plist, let child = plist_dict_get_item(plist, key) else { return nil }
+        var value: UInt64 = 0
+        plist_get_uint_val(child, &value)
+        return value
+    }
+
+    private static func plistBoolValue(_ node: plist_t?) -> Bool? {
+        guard let node else { return nil }
+        var value: UInt8 = 0
+        plist_get_bool_val(node, &value)
+        return value != 0
+    }
+
+    private static func plistDate(_ plist: plist_t?, _ key: String) -> Date? {
+        guard let plist, let child = plist_dict_get_item(plist, key) else { return nil }
+        var seconds: Int64 = 0
+        plist_get_unix_date_val(child, &seconds)
+        guard seconds > 0 else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(seconds))
+    }
+
+    /// 依据安装描述文件校验、签名身份与 iTunesMetadata 区分侧载/企业/商店应用。
+    private static func detectChannel(app: plist_t?, signer: String?) -> InstalledAppChannel {
+        let hasProfile = plist_dict_get_item(app, "ProfileValidated") != nil
+        let hasITunes = plist_dict_get_item(app, "iTunesMetadata") != nil
+        let signerText = (signer ?? "").lowercased()
+        let entitlements: plist_t? = plist_dict_get_item(app, "Entitlements")
+        let getTaskAllow: Bool? = entitlements.flatMap { entry in
+            plist_dict_get_item(entry, "get-task-allow").flatMap(plistBoolValue)
+        }
+
+        if hasITunes || signerText.contains("apple iphone os application signing")
+            || signerText.contains("apple iphone os application store") {
+            return .appStore
+        }
+        if hasProfile {
+            let development = getTaskAllow == true
+                || signerText.contains("iphone developer")
+                || signerText.contains("apple development")
+                || signerText.contains("development")
+            return development ? .sideload : .enterprise
+        }
+        return .appStore
     }
     #else
     private static func plistString(_ plist: plist_t?, _ key: String) -> String? { nil }
