@@ -52,7 +52,7 @@
   - 系统分享支持（Share Extension「通广铁」）：从「文件」等 App 分享 IPA 自动进入 IPA 书库，分享 AltStore 格式 JSON 自动加入为本机软件源（支持 `versions` / `releaseTracks`），其他文件自动保存到文件页「共享文件」并复用文件浏览器继续操作；分享扩展与主 App 从嵌入式描述文件动态读取真实 App Group 标识，兼容 SideStore 等签名工具追加的 `.TEAMID` 后缀（SideStore 扩展选项选择「Keep App Extensions (Use Main Profile)」也可正常共享）；
   - 支持多 Apple ID 登录、切换与退出当前账号；退出后保留本地证书文件，重新登录时优先复用远端仍存在的证书，证书数量达上限时自动撤销本机以前创建的 `GTGo-` 旧证书后重试；
   - 修复中文应用名创建 App ID 时 `appIdName` 非法导致安装失败（App ID 名称统一规范为 ASCII 安全字符）；续签设置仅保留在「设置 → 侧载设置」，侧载主页不再重复展示；提前续签支持 1–7 天；安装成功后首次按证书弹出信任引导（设置 → 通用 → VPN 与设备管理 → 开发者 App），详情页也附信任说明；
-  - 安装上传/安装逻辑对齐 SideInstaller 与 siboot：不再上传压缩 IPA，而是把签名后的 `.app` 目录逐文件通过 AFC（`AfcWrOnly`）传到 `/PublicStaging/<AppName>.app` 并逐文件校验大小，再由 `installation_proxy_install_with_callback` 传入 `PackageType: Developer` 安装并显示上传/安装进度，最后清理 staging；上传使用 4 条 AFC 通道并行 1 MB 分块并显示 MB 进度；安装/续签流程内复用同一持久 CoreDeviceProxy 隧道与心跳（不反复重建心跳），避免 iOS 在多次开关隧道后关闭连接；本机回环连接顺序对齐 SideInstaller（先不显式绑定源地址）；
+  - 安装上传/安装逻辑对齐 SideInstaller 与 siboot：不再上传压缩 IPA，而是把签名后的 `.app` 目录逐文件通过 AFC（`AfcWrOnly`）传到 `/PublicStaging/<AppName>.app` 并逐文件校验大小，再由 `installation_proxy_install_with_callback` 传入 `PackageType: Developer` 安装并显示 MB/百分比进度，最后清理 staging；安装/续签流程内复用同一持久 CoreDeviceProxy 隧道与心跳（不反复重建心跳）；本机回环连接顺序对齐 SideInstaller；**修复上传初期跳一下后卡死的根因：在 `libidevice_ffi.a` 的 CoreDeviceProxy TCP adapter 中把 MSS 上限钳为 `min(MTU, 8192) - 60`（与 SideInstaller 一致），避免隧道 MTU 过大导致后续分段被设备丢弃**；安装中对应书库行按钮显示「安装中」，进度浮层前缀软件名；
   - 通过本 App 渠道安装的所有 IPA 包名统一追加单节 `.GTGoXXXXXX` 尾缀（GTGo + 6 位大写字母/数字短码，如 `com.dragon.read.GTGoABCDE1`），不再只在冲突时添加，便于辨认；同步改写主应用与扩展 Info.plist 后再签名安装，替换包名持久化到书库供续签沿用；相同 Team ID 下已创建的 App ID 会被复用，不重复占用配额；安装前检测到设备已安装相同应用时弹窗选择「覆盖安装」（优先复用已记录的 `.GTGoXXXXXX` 包名直接覆盖并保留原数据；现有安装非本渠道包名时会改用 `.GTGoXXXXXX` 并在安装成功后移除被覆盖旧版，原数据无法迁移）或「全新安装」（生成新的 `.GTGoXXXXXX` 包名安装为独立新应用，系统新建空数据容器、不继承旧数据；原安装保持不变）；详情页显示实际安装 Bundle ID，操作按钮简化为「安装」；
   - 侧载主页 UI：移除右上角「续签全部 / 刷新」按钮；账户应用区保留「刷新账户应用」；IPA 书库每行右侧提供独立有效期倒计时/「安装」按钮，点按即可单独续签或安装，书库底部提供「全部续签」；
   - 双重认证验证按钮独立为大按钮行，位于「取消登录」上方；
@@ -117,4 +117,4 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.8.3-beta.191（Build 191，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.8.4-beta.192（Build 192，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。

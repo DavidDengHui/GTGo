@@ -59,6 +59,7 @@ The patch supplies the C ABI needed by Aurora Location:
 - DVT set and clear calls that do not wait for replies those methods do not send.
 - Borrowed ownership for the location client/server relationship.
 - Removal of private pairing-key logging.
+- Cap CoreDeviceProxy TCP adapter MSS at `min(MTU, 8192) - 60` (same as SideInstaller/upstream edf2587), preventing large AFC uploads over the direct tunnel from stalling after the initial burst when the reported tunnel MTU is much larger than the iPhone accepts.
 - Build includes heartbeat and classic lockdown pairing FFI (`heartbeat_*`, `lockdownd_pair`) so 6.x can use the VPN-free lockdownd → CoreDeviceProxy → RSD route.
 
 The process-wide pairing slot intentionally matches the app's single pairing
@@ -70,6 +71,16 @@ must be copied by the caller. Returned errors and handles use the matching free
 functions declared in `idevice.h`.
 
 ## Recorded artifacts
+
+Rebuilt on 2026-12-25 with Xcode 27.3, iPhoneOS 27.3 SDK and Rust 1.93.1 (crates.io mirror used for fetching):
+
+```text
+735ead5f87f6b44b2ba033abfef3159e0d27dbf7a1bad44da4a305378e4f1131  Cargo.lock
+59fe990e8fa5a240399aafeb44c6ca926df7dfa5bc9b75e3ff250ca85f9cb078  aurora-ios.patch
+6c42d428dd8a820d5ab073d472c41d1d10aa4cb62fcd609848bdff6b72e5506d  idevice.h
+b55fab2de077949bc299f17665ae4589775d32426fc348ea1377062f3f4f7d90  libidevice_ffi.a
+d98e25796e1135d892d81e6922a61e78e82b3d6c33322112e9eca1e089c7a300  module.modulemap
+```
 
 Rebuilt on 2026-12-24 with Xcode 27.3, iPhoneOS 27.3 SDK and Rust 1.93.1 (crates.io mirror used for fetching):
 

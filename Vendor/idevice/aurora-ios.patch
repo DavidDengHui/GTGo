@@ -1175,6 +1175,22 @@ index 1ac87c4..2df389a 100644
          let public_key = match p
              .remove("public_key")
              .and_then(|x| x.into_data())
+diff --git a/idevice/src/services/core_device_proxy.rs b/idevice/src/services/core_device_proxy.rs
+index d2c5a59..7dbb222 100644
+--- a/idevice/src/services/core_device_proxy.rs
++++ b/idevice/src/services/core_device_proxy.rs
+@@ -88,7 +88,10 @@ impl CoreDeviceProxy {
+         let mtu = self.tunnel.info.mtu as usize;
+         let stream: Box<dyn crate::ReadWrite> = self.tunnel.into_inner();
+         let mut adapter = crate::tcp::adapter::Adapter::new(Box::new(stream), our_ip, their_ip);
+-        adapter.set_mss(mtu.saturating_sub(60));
++        // Capped at 8192 (same as SideInstaller/upstream edf2587): the tunnel MTU
++        // can be far larger than the segments the iPhone's end accepts, causing
++        // large AFC uploads to stall after the initial burst.
++        adapter.set_mss(mtu.min(8192).saturating_sub(60));
+         Ok(adapter)
+     }
+ }
 diff --git a/idevice/src/services/dvt/location_simulation.rs b/idevice/src/services/dvt/location_simulation.rs
 index d10139b..da76c82 100644
 --- a/idevice/src/services/dvt/location_simulation.rs

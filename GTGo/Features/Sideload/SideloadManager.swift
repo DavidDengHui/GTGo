@@ -98,6 +98,7 @@ final class SideloadManager: ObservableObject {
     @Published private(set) var accountApps: [SideloadAccountApp] = []
     @Published private(set) var isLoadingAccountApps = false
     @Published private(set) var isBusy = false
+    @Published private(set) var activeInstallItemID: UUID?
     @Published var busyText: String?
     @Published var errorMessage: String?
     @Published var statusMessage: String?
@@ -1001,6 +1002,10 @@ final class SideloadManager: ObservableObject {
     private func renewItemUnlocked(id: UUID, silent: Bool) async -> Bool {
         guard let index = library.firstIndex(where: { $0.id == id }) else { return false }
         var item = library[index]
+        activeInstallItemID = id
+        defer {
+            if activeInstallItemID == id { activeInstallItemID = nil }
+        }
 
         #if DEBUG
         if isDemoMode {
@@ -1117,7 +1122,7 @@ final class SideloadManager: ObservableObject {
                 explicitInstallChoice: explicitChoice,
                 progress: { text in
                     Task { @MainActor [weak self] in
-                        self?.busyText = text
+                        self?.busyText = "正在安装 \(item.name)：\(text)"
                     }
                 }
             )

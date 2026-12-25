@@ -232,79 +232,43 @@ enum SideloadDeviceEngine {
         let entries = try bundleEntries(root: appBundleURL)
         let files = entries.filter { !$0.isDirectory }
         let totalBytes = files.reduce(Int64(0)) { $0 + $1.size }
+        let totalMB = Double(max(1, totalBytes)) / 1_048_576
         progress?("正在准备安装包…")
-        progress?("正在上传安装包… 0%")
+        progress?(String(format: "正在上传安装包… 0%%（0.0 / %.1f MB）", totalMB))
 
-        // 与 SideInstaller 一致：顺序打开 4 个 AFC 客户端（连接时独占 adapter），
-        // 再按文件大小均衡分配到 4 条通道并行上传，1 MB 分块。
-        let laneCount = 4
-        var clients: [OpaquePointer] = []
-        defer { clients.forEach { afc_client_free($0) } }
-        for _ in 0..<laneCount {
-            var client: OpaquePointer?
-            try check(afc_client_connect_rsd(adapter, handshake, &client), "连接文件服务")
-            guard let client else { throw SideloadDeviceError.serviceFailed("连接文件服务", "未返回客户端") }
-            clients.append(client)
-        }
+        // 与 siboot 一致：单条 AFC 连接顺序上传，减少同时多流写入的变量；
+        // 安装/续签流程内隧道与心跳持久复用（见 acquireTunnel），不会再反复重启心跳。
+        var client: OpaquePointer?
+        try check(afc_client_connect_rsd(adapter, handshake, &client), "连接文件服务")
+        guard let client else { throw SideloadDeviceError.serviceFailed("连接文件服务", "未返回客户端") }
+        defer { afc_client_free(client) }
 
-        // 清理旧 staging 残留，创建 /PublicStaging/<AppName>.app 目录树。
-        _ = remoteRoot.withCString { afc_remove_path_and_contents(clients[0], $0) }.map { idevice_error_free($0) }
-        _ = "PublicStaging".withCString { afc_make_directory(clients[0], $0) }.map { idevice_error_free($0) }
-        _ = remoteRoot.withCString { afc_make_directory(clients[0], $0) }.map { idevice_error_free($0) }
+        _ = remoteRoot.withCString { afc_remove_path_and_contents(client, $0) }.map { idevice_error_free($0) }
+        _ = "PublicStaging".withCString { afc_make_directory(client, $0) }.map { idevice_error_free($0) }
+        _ = remoteRoot.withCString { afc_make_directory(client, $0) }.map { idevice_error_free($0) }
         for entry in entries where entry.isDirectory {
             let remotePath = "\(remoteRoot)/\(entry.relative)"
-            _ = remotePath.withCString { afc_make_directory(clients[0], $0) }.map { idevice_error_free($0) }
-        }
-
-        // 大文件优先，均衡分配到各上传通道。
-        var lanes = Array(repeating: [BundleEntry](), count: laneCount)
-        var loads = Array(repeating: Int64(0), count: laneCount)
-        for entry in files.sorted(by: { $0.size > $1.size }) {
-            let lane = loads.indices.min { loads[$0] < loads[$1] } ?? 0
-            lanes[lane].append(entry)
-            loads[lane] += entry.size
+            _ = remotePath.withCString { afc_make_directory(client, $0) }.map { idevice_error_free($0) }
         }
 
         let state = UploadState(totalBytes: totalBytes, progress: progress)
-        DispatchQueue.concurrentPerform(iterations: laneCount) { lane in
-            for entry in lanes[lane] {
-                if state.shouldStop { return }
-                do {
-                    let localURL = appBundleURL.appendingPathComponent(entry.relative)
-                    let data = try Data(contentsOf: localURL, options: .mappedIfSafe)
-                    let remotePath = "\(remoteRoot)/\(entry.relative)"
-                    try uploadFile(client: clients[lane], remotePath: remotePath, data: data) { sent in
-                        state.add(sent)
-                    }
-                } catch {
-                    state.record(error)
-                    return
-                }
+        for entry in files {
+            let localURL = appBundleURL.appendingPathComponent(entry.relative)
+            let data = try Data(contentsOf: localURL, options: .mappedIfSafe)
+            let remotePath = "\(remoteRoot)/\(entry.relative)"
+            try uploadFile(client: client, remotePath: remotePath, data: data) { sent in
+                state.add(sent)
             }
         }
-        if let error = state.takeError() { throw error }
 
         // 与 SideInstaller/siboot 一致：安装前逐文件确认大小，避免不完整 bundle 被静默安装。
-        let verifyState = UploadState(totalBytes: 1, progress: nil)
-        DispatchQueue.concurrentPerform(iterations: laneCount) { lane in
-            var index = lane
-            while index < files.count {
-                if verifyState.shouldStop { return }
-                let entry = files[index]
-                do {
-                    let remotePath = "\(remoteRoot)/\(entry.relative)"
-                    let remoteSize = try remoteFileSize(client: clients[lane], remotePath: remotePath)
-                    guard remoteSize == entry.size else {
-                        throw SideloadDeviceError.serviceFailed("上传安装包", "文件校验不一致：\(entry.relative)（设备 \(remoteSize)/\(entry.size) 字节）")
-                    }
-                } catch {
-                    verifyState.record(error)
-                    return
-                }
-                index += laneCount
+        for entry in files {
+            let remotePath = "\(remoteRoot)/\(entry.relative)"
+            let remoteSize = try remoteFileSize(client: client, remotePath: remotePath)
+            guard remoteSize == entry.size else {
+                throw SideloadDeviceError.serviceFailed("上传安装包", "文件校验不一致：\(entry.relative)（设备 \(remoteSize)/\(entry.size) 字节）")
             }
         }
-        if let error = verifyState.takeError() { throw error }
     }
 
     private static func uploadFile(client: OpaquePointer,

@@ -264,7 +264,18 @@ struct SideloadHomeView: View {
                         Button {
                             Task { _ = await manager.renewItem(id: item.id) }
                         } label: {
-                            if item.expirationDate != nil {
+                            if manager.activeInstallItemID == item.id {
+                                HStack(spacing: 4) {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                    Text("安装中")
+                                        .font(.caption.weight(.semibold))
+                                }
+                                .foregroundStyle(Theme.accent)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Theme.accent.opacity(0.16), in: Capsule())
+                            } else if item.expirationDate != nil {
                                 HStack(spacing: 4) {
                                     Image(systemName: "clock")
                                         .font(.caption2)
@@ -286,7 +297,7 @@ struct SideloadHomeView: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(manager.isBusy)
-                        .accessibilityLabel(item.expirationDate != nil ? "续签 \(item.name)，\(expiryLabel(item))" : "安装 \(item.name)")
+                        .accessibilityLabel(manager.activeInstallItemID == item.id ? "正在安装 \(item.name)" : (item.expirationDate != nil ? "续签 \(item.name)，\(expiryLabel(item))" : "安装 \(item.name)"))
                     }
                 }
                 Button {
