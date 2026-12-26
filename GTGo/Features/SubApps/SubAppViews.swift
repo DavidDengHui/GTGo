@@ -198,12 +198,80 @@ struct InstallChoiceSheet: View {
     }
 }
 
+/// 子应用兼容性防护：对应 LiveContainer 的 SDK 版本伪装与隐藏注入痕迹。
+struct SubAppCompatibilitySheet: View {
+    let app: SubAppRecord
+    @ObservedObject var manager: SubAppManager = .shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var spoofSDKVersion: Bool
+    @State private var hideInjection: Bool
+    @State private var useHostBundleId: Bool
+    @State private var noTweakLoaderInject: Bool
+
+    init(app: SubAppRecord) {
+        self.app = app
+        _spoofSDKVersion = State(initialValue: app.isSDKVersionSpoofEnabled)
+        _hideInjection = State(initialValue: app.isHideInjectionEnabled)
+        _useHostBundleId = State(initialValue: app.isUseHostBundleIdEnabled)
+        _noTweakLoaderInject = State(initialValue: app.isTweakLoaderInjectionDisabled)
+    }
+
+    var body: some View {
+        CompatNavigationStack {
+            List {
+                Section {
+                    Toggle("伪装 SDK 版本", isOn: $spoofSDKVersion)
+                        .compatOnChange(of: spoofSDKVersion) { _, newValue in
+                            save(spoof: newValue, hide: hideInjection, hostBundleId: useHostBundleId, noInject: noTweakLoaderInject)
+                        }
+                    Toggle("隐藏注入痕迹", isOn: $hideInjection)
+                        .compatOnChange(of: hideInjection) { _, newValue in
+                            save(spoof: spoofSDKVersion, hide: newValue, hostBundleId: useHostBundleId, noInject: noTweakLoaderInject)
+                        }
+                    Toggle("使用宿主 Bundle ID", isOn: $useHostBundleId)
+                        .compatOnChange(of: useHostBundleId) { _, newValue in
+                            save(spoof: spoofSDKVersion, hide: hideInjection, hostBundleId: newValue, noInject: noTweakLoaderInject)
+                        }
+                    Toggle("不注入 TweakLoader", isOn: $noTweakLoaderInject)
+                        .compatOnChange(of: noTweakLoaderInject) { _, newValue in
+                            save(spoof: spoofSDKVersion, hide: hideInjection, hostBundleId: useHostBundleId, noInject: newValue)
+                        }
+                } header: {
+                    Text("反检测防护")
+                } footer: {
+                    Text("伪装 SDK 版本：让 dyld 按子应用构建时的 SDK 版本响应系统库，避免被识别为运行环境异常（LC 默认开启）。\n隐藏注入痕迹：从 dyld 镜像列表中隐藏 GT Go 宿主与注入的 TweakLoader，可能有助于绕过部分应用的注入检测（建议开启）。\n使用宿主 Bundle ID：用当前进程签名权限中的 Bundle ID 覆盖主 Bundle，修复部分应用因 Bundle ID 与进程权限不一致而判定异常的问题；开启后桌面快捷方式深链与列表仍按原标题 Bundle ID 识别，不影响启动。\n不注入 TweakLoader：移除主程序 Mach-O 的注入加载命令，改为运行时由引导代码加载钩子，规避检查主程序加载命令的注入检测；切换后下次启动会自动重写并重签，子应用内部分 GT Go 交互钩子可能受影响。\n修改将在下次启动该子应用时生效。")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("兼容性防护")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+        .compatSheetDetentsLarge()
+        .compatSheetDragIndicator()
+    }
+
+    private func save(spoof: Bool, hide: Bool, hostBundleId: Bool, noInject: Bool) {
+        manager.updateCompatibility(for: app,
+                                    spoofSDKVersion: spoof,
+                                    hideInjection: hide,
+                                    useHostBundleId: hostBundleId,
+                                    noTweakLoaderInject: noInject)
+    }
+}
+
 /// 子应用列表、启动方式与深链/快捷指令入口。
 struct SubAppsSheet: View {
     @ObservedObject var manager: SubAppManager = .shared
     @ObservedObject var router: AppRouter = .shared
     @Environment(\.dismiss) private var dismiss
     @State private var pendingDelete: SubAppRecord?
+    @State private var compatibilityApp: SubAppRecord?
     @State private var copiedHint: String?
 
     var body: some View {
@@ -281,6 +349,9 @@ struct SubAppsSheet: View {
         }
         .compatSheetDetentsLarge()
         .compatSheetDragIndicator()
+        .sheet(item: $compatibilityApp) { app in
+            SubAppCompatibilitySheet(app: app)
+        }
         .overlay {
             BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
         }
@@ -352,6 +423,11 @@ struct SubAppsSheet: View {
                 } label: {
                     Label("添加到主屏幕", systemImage: "square.and.arrow.up.on.square")
                 }
+                Button {
+                    compatibilityApp = app
+                } label: {
+                    Label("兼容性防护…", systemImage: "shield.lefthalf.filled")
+                }
                 Divider()
                 Button {
                     copy(SubAppManager.launchDeepLink(bundleID: app.bundleIdentifier, mode: .fullscreen),
@@ -398,6 +474,11 @@ struct SubAppsSheet: View {
                 sendToHomeScreen(app)
             } label: {
                 Label("添加到主屏幕", systemImage: "square.and.arrow.up.on.square")
+            }
+            Button {
+                compatibilityApp = app
+            } label: {
+                Label("兼容性防护…", systemImage: "shield.lefthalf.filled")
             }
             Button(role: .destructive) {
                 pendingDelete = app

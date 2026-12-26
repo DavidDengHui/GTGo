@@ -8,14 +8,16 @@ scope:
 source_files: []
 depends_on: []
 related_to:
+    - path: guest_runtime
+      reason: app_core 管理子应用入口与 Dock 回跳，guest_runtime 提供 GTLiveProcess 贴边 Dock 多窗口与 guest 引导。
     - path: support
-      reason: GTIntents 中的 AppIntent 通过 AppRouter.shared.enqueue 投递 PendingAction，由 app_core 的 GTGoApp 统一消费并路由。
-    - path: data_services
-      reason: AppModel 持有 FavoritesStore 并调用 ZipWriter.zip(directory:to:forceZIP64:) 导出目录归档。
+      reason: support 的 Siri 快捷指令经 AppRouter 路由跳转到 app_core 定义的核心功能入口。
     - path: share_extension
-      reason: ShareViewController 经 GTShareLauncher 以 gtgo:// 拉起主 App，app_core 的 AppDelegate/GTGoApp 处理该 URL 并调用 processSharedInboxIfNeeded。
+      reason: share_extension 将分享内容写入 group.com.ddh.GTGo 收件箱，app_core 的 GTGoApp.processSharedInboxIfNeeded() 读取并投递目标。
     - path: sandbox
-      reason: AppModel 通过 FileService/FileAccess 执行列举、搜索、哈希锁定与备份回滚等文件操作。
+      reason: app_core 的 AppModel.swift 多处实例化 sandbox 的 FileService(access:) 并调用其文件操作。
+    - path: file_features
+      reason: app_core 的 AppModel/AppRouter 承载全局状态与跨入口路由，file_features 以其编排文件、人资与侧载功能并投递待处理动作。
 kk_module_id: 04b2f4bc-374d-4d36-916a-b9c70a9c6ef3
 kk_cards:
     architecture_design:

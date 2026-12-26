@@ -106,6 +106,14 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.17.1 小窗、快捷方式、反检测与续签补强
+
+- 小窗顶栏：仿 macOS 左侧关闭/最小化/最大化三个圆形按钮，标题居中；右侧蓝色圆形四角方形线条独占按钮与感叹号圆形更多按钮（子应用列表独占模式图标同步为 `viewfinder`）；右下角缩放手柄改为贴角半透明小弧形；Dock 收缩竖条可点击展开、展开态无「全部最小化」按钮，「我的应用」执行全部最小化并进入侧载页；窗口根视图按活动窗口矩形透传触摸，修复背后窗口操作栏不可操作；应用快捷菜单「应用列表」及 `gtgo://applist` 同样先最小化所有小窗。
+- 桌面快捷方式：`SubAppHomeShortcut` 生成 LC 风格 WebClip（`FullScreen`/`IgnoreManifestScope`/`PayloadUUID`/`ConsentText` 等），`SubAppShortcutPresenter` 通过本地回环 HTTP 服务（`LocalProfileServer`）在 `SFSafariViewController` 提供 `application/x-apple-aspen-config`，系统弹出允许下载配置描述文件提示；允许后提示「已下载描述文件」，到设置安装即可，避免 iOS 27 data URL 导致 SFSafariViewController 异常。
+- 子应用兼容性防护：`SubAppRecord` 新增可选 `spoofSDKVersion`/`hideInjection`/`useHostBundleId`/`noTweakLoaderInject`（默认开启 SDK 伪装与隐藏注入）；`GTGuestRuntime.prepareGuestBundle` 解析 Mach-O `LC_BUILD_VERSION`/`LC_VERSION_MIN_IPHONEOS` 写入 `spoofSDKVersion`，`LCBootstrap` 清理 `__CFBundleIdentifier`/`__CFBundleName`，`GTGuestWindowManager`/`LCBootstrap` 支持隐藏注入与不注入 TweakLoader（`LCPatchRevision` 重置后重写加载命令并重签，运行时 dlopen 加载）；`SubAppViews` 提供「兼容性防护」设置页。
+- 本机应用续签：`SideloadStore` 新增 `AppBackups/<bundleID>/App.app`；`resignAndInstall` 签名后保存副本；`renewInstalledAppUnlocked` 通过本地缓存、授权后的已安装包路径、SideStore 共享 App Group / Application Support Apps 缓存解析来源，不再强制要求书库 IPA；覆盖安装沿用旧 Bundle ID 与数据容器。
+- 软件源图标：`AppIconStore` 新增 `remoteIcons` 与 `loadRemote`，按软件源描述 `iconURL` 并发下载并磁盘缓存；软件源列表、源应用列表、源应用详情优先显示远程图标并回退 App Store 查询图标/文字占位。
+
 ### 子应用（6.12+）
 
 - 安装方式：IPA 导入后选择「独立应用」或「子应用」。独立应用沿用 Apple ID 重签/安装流程；子应用保留 IPA 内原始 `CFBundleIdentifier`，不注册 App ID、不生成描述文件、不占用签名配额。

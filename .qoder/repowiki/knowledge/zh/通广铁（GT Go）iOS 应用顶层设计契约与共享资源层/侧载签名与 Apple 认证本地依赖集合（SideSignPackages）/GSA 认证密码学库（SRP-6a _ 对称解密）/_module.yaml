@@ -7,7 +7,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: vendor_sidesign/side_sign
-      reason: SideSign 的 CLI SessionManager/DeviceDataManager import GSACryptoKit 使用 SRP-6a 完成 GSA 认证。
+      reason: side_sign 的 Authentication.swift 调用 gsa_crypto_kit 的 SRP-6a 流程完成 GrandSlam 登录。
 kk_module_id: 2023a2e2-22ed-4d15-995d-7a6dbda57b7f
 kk_ordinal: 2
 kk_cards:

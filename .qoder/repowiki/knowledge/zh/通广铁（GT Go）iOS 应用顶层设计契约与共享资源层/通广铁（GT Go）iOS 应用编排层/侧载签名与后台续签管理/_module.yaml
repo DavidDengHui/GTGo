@@ -6,18 +6,14 @@ scope:
 source_files: []
 depends_on: []
 related_to:
-    - path: app_core
-      reason: GTGoApp 观察 SharedInboxStore.shared 并在 processSharedInboxIfNeeded 处理 App Group 分享收件，Store 定义于 SharedInbox.swift。
-    - path: support
-      reason: RenewSideloadedAppsIntent 调用 AppRouter.enqueue(.renewSideload(bundleID:))，触发 sideload_features 的续签流程。
+    - path: vendor_sidesign/anisette_kit
+      reason: sideload_features 使用 anisette_kit 的本地 AnisetteDataManager 生成 Apple 认证请求头，供 side_sign 登录。
     - path: share_extension
-      reason: ShareViewController 与 SharedInbox.swift 共用 App Group group.com.ddh.GTGo 下的 ShareInbox/ShareTargets 目录读写 apps.json 与 pending.json。
-    - path: vendor_idevice
-      reason: SideloadDeviceEngine import idevice 并调用 afc_make_directory、afc_remove_path 等 C ABI 向设备安装侧载应用。
+      reason: share_extension 写入 App Group 收件箱，sideload_features 的 SharedInbox 解析收件并转交侧载/子应用。
     - path: vendor_sidesign/side_sign
-      reason: SideloadSigningService/SideloadManager import SideSign，调用 AnisetteDataManager 与 AuthSession 完成 Apple ID 登录与重签。
+      reason: sideload_features 的 SideloadSigningService 导入 SideSign 并调用其重签名/Apple 认证接口。
     - path: file_features/subapps
-      reason: SubAppRuntime 读取 SideloadManager.shared.activeAccount 与 ensureGuestSigningCertificate，SubAppManager 复用 SideloadManager.shared.library。
+      reason: sideload_features 将分享收件与子应用转交交给 subapps，双方共用 SharedInbox/App Group 收件目录。
 kk_module_id: 00275544-bf7d-47b2-8046-9a66f9c231bd
 kk_ordinal: 3
 kk_cards:

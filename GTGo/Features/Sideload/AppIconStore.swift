@@ -9,10 +9,15 @@ final class AppIconStore: ObservableObject {
     static let shared = AppIconStore()
 
     @Published private(set) var icons: [String: UIImage] = [:]
+    /// 软件源 description 中 iconURL 指向的远程图标，键为规范化后的 URL 字符串。
+    @Published private(set) var remoteIcons: [String: UIImage] = [:]
 
     private var requested = Set<String>()
     private var pending = Set<String>()
     private var workerRunning = false
+    private var remoteRequested = Set<String>()
+    private var remotePending = Set<String>()
+    private var remoteWorkerRunning = false
     private let cacheDirectory: URL?
 
     private init() {
@@ -24,6 +29,82 @@ final class AppIconStore: ObservableObject {
 
     func icon(for bundleIdentifier: String) -> UIImage? {
         icons[bundleIdentifier.lowercased()]
+    }
+
+    func remoteIcon(for rawURL: String?) -> UIImage? {
+        guard let key = Self.normalizedRemoteURL(rawURL) else { return nil }
+        return remoteIcons[key]
+    }
+
+    /// 按软件源描述中的 iconURL 预取并缓存图标，支持软件源与应用图标。
+    func loadRemote(urlStrings: [String?]) {
+        var added = false
+        for raw in urlStrings {
+            guard let urlString = Self.normalizedRemoteURL(raw) else { continue }
+            if remoteIcons[urlString] != nil || remoteRequested.contains(urlString) || remotePending.contains(urlString) {
+                continue
+            }
+            if let cached = Self.readRemoteCached(urlString, directory: cacheDirectory) {
+                remoteIcons[urlString] = cached
+                remoteRequested.insert(urlString)
+                continue
+            }
+            remotePending.insert(urlString)
+            added = true
+        }
+        guard added, !remoteWorkerRunning else { return }
+        remoteWorkerRunning = true
+        Task { await drainRemote() }
+    }
+
+    private func drainRemote() async {
+        defer { remoteWorkerRunning = false }
+        while !remotePending.isEmpty {
+            let batch = Array(remotePending.prefix(12))
+            remotePending.subtract(batch)
+            for key in batch { remoteRequested.insert(key) }
+            await withTaskGroup(of: (String, UIImage?, Data?).self) { group in
+                for urlString in batch {
+                    group.addTask {
+                        let result = await Self.fetchRemoteImage(urlString)
+                        return (urlString, result.0, result.1)
+                    }
+                }
+                for await (urlString, image, data) in group {
+                    if let image {
+                        remoteIcons[urlString] = image
+                        if let data {
+                            Self.writeRemoteCached(data, urlString: urlString, directory: cacheDirectory)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    nonisolated private static func fetchRemoteImage(_ urlString: String) async -> (UIImage?, Data?) {
+        guard let url = URL(string: urlString),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              url.host != nil else { return (nil, nil) }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              data.count <= 2 * 1024 * 1024,
+              let image = UIImage(data: data) else { return (nil, nil) }
+        return (image, data)
+    }
+
+    private static func normalizedRemoteURL(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty, trimmed.count <= 2048,
+              let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              url.host != nil else { return nil }
+        return url.absoluteString
     }
 
     func load(bundleIDs: [String]) {
@@ -135,6 +216,28 @@ final class AppIconStore: ObservableObject {
 
     private static func writeCached(_ data: Data, key: String, directory: URL?) {
         guard let url = cacheURL(key, directory: directory) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+
+    private static func remoteCacheURL(_ urlString: String, directory: URL?) -> URL? {
+        guard let directory else { return nil }
+        var hash: UInt64 = 1469598103934665603
+        for byte in urlString.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 1099511628211
+        }
+        return directory.appendingPathComponent(String(format: "remote-%016llx.img", hash))
+    }
+
+    private static func readRemoteCached(_ urlString: String, directory: URL?) -> UIImage? {
+        guard let url = remoteCacheURL(urlString, directory: directory),
+              let data = try? Data(contentsOf: url),
+              data.count <= 2 * 1024 * 1024 else { return nil }
+        return UIImage(data: data)
+    }
+
+    private static func writeRemoteCached(_ data: Data, urlString: String, directory: URL?) {
+        guard let url = remoteCacheURL(urlString, directory: directory) else { return }
         try? data.write(to: url, options: .atomic)
     }
 }

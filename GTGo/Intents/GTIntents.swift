@@ -143,7 +143,7 @@ struct StartLocationSimulationIntent: AppIntent {
 @available(iOS 16.0, *)
 struct RenewSideloadedAppsIntent: AppIntent {
     static var title: LocalizedStringResource = "续签侧载应用"
-    static var description = IntentDescription("打开侧载并续签 IPA 书库中的应用；填写应用 ID（Bundle ID）时只续签该应用。")
+    static var description = IntentDescription("打开侧载并续签侧载应用（IPA 书库与本机已安装应用，直接使用本地应用副本重签，无需重新提供安装包）；填写应用 ID（Bundle ID）时只续签该应用。")
     static var openAppWhenRun: Bool = true
 
     @Parameter(title: "应用 ID", description: "可选，例如 com.example.app；留空续签全部")
@@ -169,8 +169,8 @@ enum SubAppModeIntent: String, AppEnum {
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "启动方式")
     static var caseDisplayRepresentations: [SubAppModeIntent: DisplayRepresentation] = [
-        .fullscreen: DisplayRepresentation(title: "全屏"),
-        .window: DisplayRepresentation(title: "小窗口")
+        .fullscreen: DisplayRepresentation(title: "独占模式", subtitle: "全屏独占运行"),
+        .window: DisplayRepresentation(title: "窗口模式", subtitle: "悬浮窗口运行")
     ]
 
     var launchMode: SubAppLaunchMode {
@@ -198,13 +198,13 @@ struct OpenSubAppsIntent: AppIntent {
 @available(iOS 16.0, *)
 struct LaunchSubAppIntent: AppIntent {
     static var title: LocalizedStringResource = "启动子应用"
-    static var description = IntentDescription("启动指定 Bundle ID 的子应用，可指定全屏或小窗口。")
+    static var description = IntentDescription("启动指定 Bundle ID 的子应用，可指定独占模式或窗口模式。")
     static var openAppWhenRun: Bool = true
 
     @Parameter(title: "子应用 Bundle ID", description: "例如 com.example.app")
     var bundleID: String
 
-    @Parameter(title: "启动方式")
+    @Parameter(title: "启动方式", description: "独占模式为全屏独占运行，窗口模式为小窗悬浮运行")
     var mode: SubAppModeIntent
 
     init() {}

@@ -501,6 +501,7 @@ struct RootView: View {
     /// - 选择了本体（或未指定目标）：展示确认框列出将执行的操作，确认后再导入。
     /// 快捷菜单「应用列表」：无论当前处于哪个 Tab 或正在展示其他弹层，都强制打开子应用列表抽屉。
     private func openSideloadForcingPresentation() {
+        GTGuestWindowManager.shared().minimizeAllWindows()
         model.share = nil
         model.chatSelection = nil
         model.info = nil

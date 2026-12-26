@@ -23,7 +23,7 @@ enum SubAppLaunchMode: String, CaseIterable, Codable, Identifiable, Sendable {
 
     var symbol: String {
         switch self {
-        case .fullscreen: return "arrow.up.left.and.arrow.down.right"
+        case .fullscreen: return "viewfinder"
         case .window: return "rectangle.on.rectangle"
         }
     }
@@ -73,9 +73,24 @@ struct SubAppRecord: Codable, Identifiable, Hashable, Sendable {
     var iconRelativePath: String?
     var originalIPAFileName: String?
     var sourceItemID: UUID?
+    /// 伪装 dyld 报告的 SDK 版本为子应用构建时的版本；nil 表示默认开启。
+    var spoofSDKVersion: Bool?
+    /// 从 dyld 镜像列表隐藏宿主与注入的 TweakLoader；nil 表示默认开启。
+    var hideInjection: Bool?
+    /// 对应 LiveContainer 的「使用宿主 Bundle ID」：用进程签名权限中的 Bundle ID 覆盖主 Bundle；
+    /// nil 表示默认关闭。
+    var useHostBundleId: Bool?
+    /// 对应 LiveContainer 的「不注入 TweakLoader」：不在主 Mach-O 写入加载命令，
+    /// 改为运行时由引导代码 dlopen；nil 表示默认关闭。
+    var noTweakLoaderInject: Bool?
 
     var bundlePathComponent: String { bundleFolderName }
     var containerPathComponent: String { dataFolderName }
+
+    var isSDKVersionSpoofEnabled: Bool { spoofSDKVersion ?? true }
+    var isHideInjectionEnabled: Bool { hideInjection ?? true }
+    var isUseHostBundleIdEnabled: Bool { useHostBundleId ?? false }
+    var isTweakLoaderInjectionDisabled: Bool { noTweakLoaderInject ?? false }
 
     var versionDisplay: String {
         build.isEmpty || build == version ? version : "\(version) (\(build))"

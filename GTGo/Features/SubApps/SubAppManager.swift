@@ -184,6 +184,23 @@ final class SubAppManager: ObservableObject {
         }
     }
 
+    func updateCompatibility(for app: SubAppRecord,
+                             spoofSDKVersion: Bool,
+                             hideInjection: Bool,
+                             useHostBundleId: Bool,
+                             noTweakLoaderInject: Bool) {
+        guard let index = apps.firstIndex(where: { $0.id == app.id }) else { return }
+        var updated = apps[index]
+        updated.spoofSDKVersion = spoofSDKVersion
+        updated.hideInjection = hideInjection
+        updated.useHostBundleId = useHostBundleId
+        updated.noTweakLoaderInject = noTweakLoaderInject
+        apps[index] = updated
+        try? SubAppStore.save(apps)
+        SubAppStore.applyCompatibilityOptions(for: updated)
+        statusMessage = "已更新「\(updated.name)」兼容性防护设置"
+    }
+
     func delete(_ app: SubAppRecord) {
         SubAppStore.delete(app)
         apps.removeAll { $0.id == app.id }

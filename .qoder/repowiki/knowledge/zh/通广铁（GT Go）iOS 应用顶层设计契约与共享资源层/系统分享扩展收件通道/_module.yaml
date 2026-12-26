@@ -5,11 +5,7 @@ scope:
     - GTGoShare/
 source_files: []
 depends_on: []
-related_to:
-    - path: file_features/subapps
-      reason: SubAppShareTargets 将子应用清单与图标写入 App Group 的 apps.json，ShareViewController 读取同一清单展示接收目标。
-    - path: build
-      reason: scripts/build_unsigned_ipa.sh 对 PlugIns/GTGoShare.appex 按 Config/GTGoShare.entitlements 重签打包。
+related_to: []
 kk_module_id: 7979c750-c0b8-4b23-99c8-b227ea9cdb8b
 kk_ordinal: 10
 kk_cards:

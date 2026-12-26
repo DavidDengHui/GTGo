@@ -9,7 +9,9 @@ source_files: []
 depends_on: []
 related_to:
     - path: data_services
-      reason: BrowserView 使用 data_services 的 DirectoryStatsStore 懒加载目录统计缓存。
+      reason: browsing_preview_attachments 的批量传输调用 data_services 的 ZipWriter 流式 ZIP 打包。
+    - path: sandbox
+      reason: browsing_preview_attachments 的 BrowserView 调用 sandbox 的 FileService 列举/搜索/批量文件操作。
 kk_module_id: 1f8441c0-21c5-4f51-b965-b7dea38d908b
 kk_cards:
     architecture_design:

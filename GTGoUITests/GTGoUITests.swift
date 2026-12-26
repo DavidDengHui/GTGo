@@ -204,6 +204,53 @@ final class GTGoUITests: XCTestCase {
         attach("subAppsDirectDefaultWindow")
     }
 
+    func testSubAppCompatibilitySheet() throws {
+        app.launchEnvironment["GT_SIDELOAD_DEMO"] = "1"
+        app.launchEnvironment["GT_SUBAPPS_DEMO"] = "1"
+        app.launchEnvironment["GT_DEMO_SCREEN"] = "settings"
+        app.launchEnvironment["GT_DEBUG_OPEN_URL"] = "gtgo://applist"
+        app.launchEnvironment["GT_SHOW_SUBAPP_COMPAT"] = "1"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["侧载"].waitForExistence(timeout: 35))
+        XCTAssertTrue(app.navigationBars["兼容性防护"].waitForExistence(timeout: 20), "应弹出子应用兼容性防护设置")
+        let spoof = app.switches["伪装 SDK 版本"]
+        let hide = app.switches["隐藏注入痕迹"]
+        let hostBundle = app.switches["使用宿主 Bundle ID"]
+        let noInject = app.switches["不注入 TweakLoader"]
+        XCTAssertTrue(spoof.waitForExistence(timeout: 5))
+        XCTAssertTrue(hide.exists)
+        XCTAssertTrue(hostBundle.exists)
+        XCTAssertTrue(noInject.exists)
+        XCTAssertEqual(spoof.value as? String, "1", "SDK 伪装应默认开启")
+        XCTAssertEqual(hide.value as? String, "1", "隐藏注入痕迹应默认开启")
+        XCTAssertEqual(hostBundle.value as? String, "0", "宿主 Bundle ID 默认关闭")
+        XCTAssertEqual(noInject.value as? String, "0", "不注入 TweakLoader 默认关闭")
+        attach("subAppCompatibilitySheet")
+    }
+
+    func testSubAppShortcutOpensSafariProfileInstaller() throws {
+        app.launchEnvironment["GT_SIDELOAD_DEMO"] = "1"
+        app.launchEnvironment["GT_SUBAPPS_DEMO"] = "1"
+        app.launchEnvironment["GT_DEMO_SCREEN"] = "settings"
+        app.launchEnvironment["GT_DEBUG_OPEN_URL"] = "gtgo://applist"
+        app.launchEnvironment["GT_SHOW_SUBAPP_SHORTCUT"] = "1"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["侧载"].waitForExistence(timeout: 35))
+        let alert = app.alerts["添加到主屏幕"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 20))
+        attach("subAppShortcutModeChooser")
+        alert.buttons["窗口模式"].tap()
+        let allow = app.buttons["允许"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 45), "应弹出系统配置描述文件下载允许提示")
+        attach("subAppShortcutSafariProfilePrompt")
+        allow.tap()
+        let downloaded = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS '已下载' OR label CONTAINS '描述文件' OR label CONTAINS '设置' OR label CONTAINS '关闭'")
+        ).firstMatch
+        XCTAssertTrue(downloaded.waitForExistence(timeout: 15), "允许后应完成描述文件下载并提示前往设置安装")
+        attach("subAppShortcutSafariProfileDownloaded")
+    }
+
     func testSideloadSettingsNewOptionsAndAccountOrder() throws {
         app.launchEnvironment["GT_SIDELOAD_DEMO"] = "1"
         app.launchEnvironment["GT_DEMO_SCREEN"] = "settings"

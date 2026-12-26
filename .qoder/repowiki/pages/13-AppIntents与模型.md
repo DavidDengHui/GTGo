@@ -63,7 +63,7 @@
 ```
 「续签侧载应用」：可选指定应用 ID（bundleId），调用 AppRouter.enqueue(.renewSideload(bundleID:))
 「打开子应用列表」：进入子应用列表（gtgo://subapps）
-「启动子应用」：参数 Bundle ID 与全屏/小窗口，调用 requestSubAppLaunch(bundleID:mode:)
+「启动子应用」：参数 Bundle ID 与启动方式（显示为「独占模式 / 窗口模式」），调用 requestSubAppLaunch(bundleID:mode:)
 ```
 另有「打开子应用列表」「启动子应用」「一键续签」等主屏快捷目标，目标可在设置→侧载设置中选择。App Intents 需 iOS 16+ 才可注册；iOS 15 仅支持深链/应用内入口。
 

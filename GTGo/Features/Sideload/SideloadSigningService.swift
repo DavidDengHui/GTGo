@@ -564,6 +564,7 @@ enum SideloadSigningService {
         progress?("正在重签名应用…")
         let signer = AppBundleSigner(team: team, keyStore: keyStore)
         try await signer.signApp(at: appURL, provisioningProfiles: profiles)
+        _ = SideloadStore.saveAppBackup(from: appURL, bundleID: newMain)
 
         try await SideloadDeviceEngine.install(appBundleURL: appURL,
                                                bundleID: newMain,

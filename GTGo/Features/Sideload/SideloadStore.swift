@@ -165,6 +165,52 @@ enum SideloadStore {
         }
     }
 
+    // MARK: - 已签应用副本缓存（续签无需原始 IPA）
+
+    static func appBackupsDirectory() throws -> URL {
+        let url = try rootDirectory().appendingPathComponent("AppBackups", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete,
+                                                             .posixPermissions: 0o700])
+        return url
+    }
+
+    private static func backupComponent(for bundleID: String) -> String {
+        let cleaned = bundleID.replacingOccurrences(of: "/", with: "_")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "unknown" : cleaned
+    }
+
+    /// 返回本地缓存的已签 .app 副本；存在且 Info.plist 可读时可用于直接续签。
+    static func appBackupURL(for bundleID: String) -> URL? {
+        guard let dir = try? appBackupsDirectory() else { return nil }
+        let app = dir.appendingPathComponent(backupComponent(for: bundleID), isDirectory: true)
+            .appendingPathComponent("App.app", isDirectory: true)
+        let info = app.appendingPathComponent("Info.plist")
+        return FileManager.default.fileExists(atPath: info.path) ? app : nil
+    }
+
+    /// 安装/续签完成后保存一份已签应用包，供后续直接重签续签（与 SideStore Apps 缓存一致）。
+    @discardableResult
+    static func saveAppBackup(from appURL: URL, bundleID: String) -> URL? {
+        let fm = FileManager.default
+        do {
+            let dir = try appBackupsDirectory().appendingPathComponent(backupComponent(for: bundleID), isDirectory: true)
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true,
+                                   attributes: [.protectionKey: FileProtectionType.complete,
+                                                .posixPermissions: 0o700])
+            let destination = dir.appendingPathComponent("App.app", isDirectory: true)
+            if fm.fileExists(atPath: destination.path) {
+                try fm.removeItem(at: destination)
+            }
+            try fm.copyItem(at: appURL, to: destination)
+            try? fm.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: destination.path)
+            return destination
+        } catch {
+            return nil
+        }
+    }
+
     static func saveCertificate(_ data: Data, accountID: UUID) throws -> String {
         let fileName = "\(accountID.uuidString).p12"
         let url = try certificateDirectory().appendingPathComponent(fileName)

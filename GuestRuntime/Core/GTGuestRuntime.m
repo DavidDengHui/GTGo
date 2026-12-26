@@ -8,6 +8,7 @@
 #import <crt_externs.h>
 #import <dlfcn.h>
 #import <mach-o/loader.h>
+#import <mach-o/dyld.h>
 #import <objc/runtime.h>
 #import <stdlib.h>
 
@@ -68,6 +69,41 @@ static BOOL GTSetFileProtection(NSString *path) {
                                               ofItemAtPath:path
                                                      error:&error];
     return ok;
+}
+
+/// 读取子应用 Mach-O 原始链接 SDK 版本；LC 默认开启 spoofSDKVersion，把 dyld 报告的 SDK
+/// 还原为子应用构建时的版本，避免系统库/反篡改逻辑发现进程 SDK 异常。
+static uint32_t GTGuestSDKVersionFromHeader(struct mach_header_64 *header) {
+    if (!header) return 0;
+    uint8_t *cursor = (uint8_t *)(header + 1);
+    for (uint32_t i = 0; i < header->ncmds; i++) {
+        struct load_command *command = (struct load_command *)cursor;
+        if (command->cmdsize < sizeof(struct load_command)) break;
+        if (command->cmd == LC_BUILD_VERSION) {
+            return ((struct build_version_command *)command)->sdk;
+        }
+        if (command->cmd == LC_VERSION_MIN_IPHONEOS) {
+            return ((struct version_min_command *)command)->sdk;
+        }
+        cursor += command->cmdsize;
+    }
+    return 0;
+}
+
+static uint32_t GTGuestSDKVersionForExecutable(NSString *execPath) {
+    __block uint32_t sdkVersion = 0;
+    LCParseMachO(execPath.fileSystemRepresentation, true,
+        ^(const char *path, struct mach_header_64 *header, int fd, void *filePtr, uint64_t sliceSize) {
+        if (header->cputype == CPU_TYPE_ARM64) {
+            uint32_t version = GTGuestSDKVersionFromHeader(header);
+            if (version > sdkVersion) sdkVersion = version;
+        }
+    });
+    uint32_t minSDK = 0xb0000;
+    if (sdkVersion && sdkVersion < minSDK) {
+        sdkVersion = minSDK;
+    }
+    return sdkVersion;
 }
 
 static NSString *GTPatchExecutableAndExtensions(NSString *appPath,
@@ -301,8 +337,19 @@ static NSString *GTPatchExecutableAndExtensions(NSString *appPath,
             NSString *appInfoPath = [bundlePath stringByAppendingPathComponent:@"LCAppInfo.plist"];
             NSMutableDictionary *appInfo = [[NSDictionary dictionaryWithContentsOfFile:appInfoPath] mutableCopy];
             if (!appInfo) appInfo = [NSMutableDictionary dictionary];
-            appInfo[@"doUseLCBundleId"] = @NO;
             appInfo[@"doSymlinkInbox"] = @NO;
+
+            NSString *executable = plist[@"CFBundleExecutable"];
+            NSString *execPath = [bundlePath stringByAppendingPathComponent:executable ?: @""];
+            if (appInfo[@"hideLiveContainer"] == nil) {
+                appInfo[@"hideLiveContainer"] = @YES;
+            }
+            if (appInfo[@"spoofSDKVersion"] == nil) {
+                uint32_t sdkVersion = GTGuestSDKVersionForExecutable(execPath);
+                if (sdkVersion) {
+                    appInfo[@"spoofSDKVersion"] = @(sdkVersion);
+                }
+            }
 
             BOOL wasPatched = [appInfo[@"LCPatchRevision"] intValue] >= 8;
             NSString *patchError = GTPatchExecutableAndExtensions(bundlePath, appInfo, plist);
@@ -318,9 +365,6 @@ static NSString *GTPatchExecutableAndExtensions(NSString *appPath,
                 });
                 return;
             }
-
-            NSString *executable = plist[@"CFBundleExecutable"];
-            NSString *execPath = [bundlePath stringByAppendingPathComponent:executable ?: @""];
 
             if (wasPatched && checkCodeSignature(execPath.UTF8String)) {
                 dispatch_async(dispatch_get_main_queue(), ^{

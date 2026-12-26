@@ -8,10 +8,8 @@ scope:
 source_files: []
 depends_on: []
 related_to:
-    - path: attendance_features
-      reason: AttendanceSettingsView 调试并调用 WeChatSessionSync.importToWebView 并写入 HCMPage.quickMode，HCMWebViewPage 读取该 UserDefaults 落页。
     - path: sandbox
-      reason: AccessSetupView/HotdogSupport 调用 SandboxEscape.shared() 的 probeHotdogService、setHotdogCarrierURL 与 hotdogStatus。
+      reason: access_storage_settings 的沙箱访问状态与 hotd0g 诊断调用 sandbox 的 FileAccess/FileService。
 kk_module_id: 4928fed5-f676-4715-b955-669bcf0b6736
 kk_ordinal: 2
 kk_cards:

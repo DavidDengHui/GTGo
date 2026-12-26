@@ -190,7 +190,11 @@ enum SubAppStore {
             sizeBytes: bytes,
             iconRelativePath: iconRelativePath,
             originalIPAFileName: originalFileName ?? existing?.originalIPAFileName,
-            sourceItemID: sourceItemID ?? existing?.sourceItemID
+            sourceItemID: sourceItemID ?? existing?.sourceItemID,
+            spoofSDKVersion: existing?.spoofSDKVersion,
+            hideInjection: existing?.hideInjection,
+            useHostBundleId: existing?.useHostBundleId,
+            noTweakLoaderInject: existing?.noTweakLoaderInject
         )
     }
 
@@ -244,6 +248,56 @@ enum SubAppStore {
         if base.isEmpty { base = "SubApp" }
         let short = id.uuidString.replacingOccurrences(of: "-", with: "").prefix(6)
         return "\(base)-\(short).app"
+    }
+
+    /// 把子应用的兼容性防护选项同步到 LCAppInfo.plist（不修改 Info.plist，也无需重签）。
+    static func applyCompatibilityOptions(for app: SubAppRecord) {
+        guard let bundle = bundleURL(for: app) else { return }
+        let url = bundle.appendingPathComponent("LCAppInfo.plist")
+        var info = (NSDictionary(contentsOf: url) as? [String: Any]) ?? [:]
+        info["hideLiveContainer"] = app.isHideInjectionEnabled
+        if app.isSDKVersionSpoofEnabled {
+            if let current = info["spoofSDKVersion"] as? NSNumber, current.uint32Value != 0 {
+                // 保留已计算出的 SDK 版本
+            } else {
+                info.removeValue(forKey: "spoofSDKVersion")
+            }
+        } else {
+            info["spoofSDKVersion"] = 0
+        }
+        let infoPlistURL = bundle.appendingPathComponent("Info.plist")
+        var infoPlist = (try? PropertyListSerialization.propertyList(from: Data(contentsOf: infoPlistURL),
+                                                                     options: [],
+                                                                     format: nil) as? [String: Any]) ?? [:]
+        if app.isUseHostBundleIdEnabled {
+            if info["LCOrignalBundleIdentifier"] == nil {
+                info["LCOrignalBundleIdentifier"] = app.bundleIdentifier
+            }
+            info["doUseLCBundleId"] = true
+        } else {
+            if !infoPlist.isEmpty && (infoPlist["CFBundleIdentifier"] as? String) != app.bundleIdentifier {
+                infoPlist["CFBundleIdentifier"] = app.bundleIdentifier
+                if let plistData = try? PropertyListSerialization.data(fromPropertyList: infoPlist,
+                                                                        format: .binary,
+                                                                        options: 0) {
+                    try? plistData.write(to: infoPlistURL, options: [.atomic])
+                }
+            }
+            info["doUseLCBundleId"] = false
+            info.removeValue(forKey: "LCOrignalBundleIdentifier")
+        }
+        let oldDontInject = (info["dontInjectTweakLoader"] as? Bool)
+            ?? (info["dontInjectTweakLoader"] as? NSNumber)?.boolValue
+            ?? false
+        let newDontInject = app.isTweakLoaderInjectionDisabled
+        info["dontInjectTweakLoader"] = newDontInject
+        if oldDontInject != newDontInject, info["LCPatchRevision"] != nil {
+            // 注入方式改变需要重新改写 Mach-O 加载命令并重签。
+            info["LCPatchRevision"] = 0
+        }
+        if let data = try? PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0) {
+            try? data.write(to: url, options: [.atomic])
+        }
     }
 
     /// 只写 LiveContainer 约定元数据，不改 Info.plist 的 CFBundleIdentifier。

@@ -51,6 +51,53 @@
 - (void)minimizeWindow;
 @end
 
+@interface GTGuestWindowRootView : UIView
+@property (nonatomic, weak) UIView *activeWindowView;
+@end
+
+/// 窗口右下角的缩放手柄：只绘制贴角的半透明小弧形，不使用箭头图标。
+@interface GTGuestResizeHandleView : UIView
+@end
+
+@implementation GTGuestResizeHandleView
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = UIColor.clearColor;
+        self.opaque = NO;
+        self.contentMode = UIViewContentModeRedraw;
+    }
+    return self;
+}
+
+- (void)drawRect:(CGRect)rect {
+    CGFloat side = MIN(self.bounds.size.width, self.bounds.size.height);
+    if (side <= 0) return;
+    CGPoint center = CGPointMake(self.bounds.size.width - 14.0, self.bounds.size.height - 14.0);
+    CGFloat radius = MAX(5.0, side - 14.0 - 12.0);
+    UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:center
+                                                       radius:radius
+                                                   startAngle:0.0
+                                                     endAngle:M_PI_2
+                                                    clockwise:YES];
+    arc.lineWidth = 1.6;
+    arc.lineCapStyle = kCGLineCapRound;
+    [[UIColor.labelColor colorWithAlphaComponent:0.38] setStroke];
+    [arc stroke];
+}
+@end
+
+
+@implementation GTGuestWindowRootView
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    if (!self.userInteractionEnabled || self.hidden || self.alpha <= 0.01) return nil;
+    if (self.activeWindowView && !CGRectContainsPoint(self.activeWindowView.frame, point)) {
+        return nil;
+    }
+    return [super hitTest:point withEvent:event];
+}
+@end
+
 @interface GTGuestDockEffectView : UIVisualEffectView
 @property (nonatomic, assign) BOOL collapsedBar;
 @property (nonatomic, assign) NSInteger edgeSide;
@@ -100,6 +147,7 @@
 - (void)dockMinimizeAllTapped;
 - (void)dockShowAppListTapped;
 - (void)handleDockPan:(UIPanGestureRecognizer *)gesture;
+- (void)handleDockTap:(UITapGestureRecognizer *)gesture;
 - (void)layoutDockAnimated:(BOOL)animated;
 - (void)applyDockWidth:(CGFloat)width height:(CGFloat)height x:(CGFloat)x centerY:(CGFloat)centerY;
 @end
@@ -349,6 +397,11 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
         pan.cancelsTouchesInView = YES;
         pan.delaysTouchesBegan = NO;
         [blur addGestureRecognizer:pan];
+        UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleDockTap:)];
+        tap.numberOfTapsRequired = 1;
+        tap.cancelsTouchesInView = NO;
+        [tap requireGestureRecognizerToFail:pan];
+        [blur addGestureRecognizer:tap];
     }
     if (self.dockView.superview != window) {
         [window addSubview:self.dockView];
@@ -395,21 +448,10 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
     ]];
     [self.dockStack addArrangedSubview:pseudoButton];
 
-    UIButton *minimizeAll = [UIButton buttonWithType:UIButtonTypeSystem];
-    [minimizeAll setImage:[UIImage systemImageNamed:@"rectangle.compress.vertical"] forState:UIControlStateNormal];
-    minimizeAll.tintColor = UIColor.systemYellowColor;
-    minimizeAll.accessibilityLabel = @"全部最小化";
-    [minimizeAll addTarget:self action:@selector(dockMinimizeAllTapped) forControlEvents:UIControlEventTouchUpInside];
-    [NSLayoutConstraint activateConstraints:@[
-        [minimizeAll.widthAnchor constraintEqualToConstant:30.0],
-        [minimizeAll.heightAnchor constraintEqualToConstant:30.0]
-    ]];
-    [self.dockStack addArrangedSubview:minimizeAll];
-
     UIButton *appList = [UIButton buttonWithType:UIButtonTypeSystem];
     [appList setImage:[UIImage systemImageNamed:@"square.grid.2x2.fill"] forState:UIControlStateNormal];
     appList.tintColor = UIColor.systemBlueColor;
-    appList.accessibilityLabel = @"显示应用列表";
+    appList.accessibilityLabel = @"我的应用（全部最小化并回到侧载）";
     [appList addTarget:self action:@selector(dockShowAppListTapped) forControlEvents:UIControlEventTouchUpInside];
     [NSLayoutConstraint activateConstraints:@[
         [appList.widthAnchor constraintEqualToConstant:30.0],
@@ -417,7 +459,7 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
     ]];
     [self.dockStack addArrangedSubview:appList];
 
-    self.dockExpandedHeight = MIN(window.bounds.size.height - 120.0, 108.0 + ordered.count * 39.0);
+    self.dockExpandedHeight = MIN(window.bounds.size.height - 120.0, 73.0 + ordered.count * 39.0);
     [self layoutDockAnimated:NO];
 #if DEBUG
     if (NSProcessInfo.processInfo.environment[@"GT_GUEST_WINDOW_KEEP_DOCK"] != nil) return;
@@ -573,7 +615,20 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
     }
 }
 
+- (void)minimizeAllWindows {
+    [self dockMinimizeAllTapped];
+}
+
+- (void)handleDockTap:(UITapGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateEnded) return;
+    if (!self.dockCollapsed) return;
+    self.dockAutoCollapseScheduled = YES;
+    self.dockCollapsed = NO;
+    [self layoutDockAnimated:YES];
+}
+
 - (void)dockShowAppListTapped {
+    [self dockMinimizeAllTapped];
     [[NSNotificationCenter defaultCenter] postNotificationName:@"GTGuestDockShowAppListNotification" object:nil];
 }
 
@@ -721,6 +776,12 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
 
 @implementation GTGuestWindowController
 
+- (void)loadView {
+    GTGuestWindowRootView *rootView = [[GTGuestWindowRootView alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    rootView.backgroundColor = UIColor.clearColor;
+    self.view = rootView;
+}
+
 - (instancetype)initWithDisplayName:(NSString *)displayName
                   bundleFolderName:(NSString *)bundleFolderName
                containerFolderName:(NSString *)containerFolderName
@@ -765,6 +826,9 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
     _windowView.layer.shadowOffset = CGSizeMake(0, 8);
     _windowView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
     _windowView.layer.borderColor = UIColor.separatorColor.CGColor;
+    if ([self.view isKindOfClass:GTGuestWindowRootView.class]) {
+        ((GTGuestWindowRootView *)self.view).activeWindowView = _windowView;
+    }
     [self.view addSubview:_windowView];
 
     _headerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, initial.size.width, 44.0)];
@@ -783,12 +847,24 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
     _titleLabel.textColor = UIColor.labelColor;
     _titleLabel.text = _displayTitle;
     _titleLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    _titleLabel.textAlignment = NSTextAlignmentCenter;
     [_headerView addSubview:_titleLabel];
 
     _titleLabel.userInteractionEnabled = YES;
     [_titleLabel addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(titleTapped)]];
-    _fullscreenButton = [self headerButtonWithSymbol:@"arrow.up.left.and.arrow.down.right" tint:[UIColor systemBlueColor] action:@selector(switchToFullscreen)];
-    _menuButton = [self headerButtonWithSymbol:@"chevron.down" tint:[UIColor secondaryLabelColor] action:@selector(showWindowMenu)];
+    _fullscreenButton = [self headerButtonWithSymbol:nil tint:UIColor.whiteColor action:@selector(switchToFullscreen)];
+    CAShapeLayer *fullscreenDisc = [CAShapeLayer layer];
+    fullscreenDisc.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(3.0, 3.0, 22.0, 22.0)].CGPath;
+    fullscreenDisc.fillColor = UIColor.systemBlueColor.CGColor;
+    [_fullscreenButton.layer addSublayer:fullscreenDisc];
+    UIImageConfiguration *fullscreenConfig = [UIImageSymbolConfiguration configurationWithPointSize:9.0 weight:UIImageSymbolWeightSemibold];
+    UIImageView *fullscreenIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"viewfinder" withConfiguration:fullscreenConfig]];
+    fullscreenIcon.tintColor = UIColor.whiteColor;
+    fullscreenIcon.contentMode = UIViewContentModeCenter;
+    fullscreenIcon.frame = _fullscreenButton.bounds;
+    fullscreenIcon.userInteractionEnabled = NO;
+    [_fullscreenButton addSubview:fullscreenIcon];
+    _menuButton = [self headerButtonWithSymbol:@"exclamationmark.circle.fill" tint:[UIColor systemGrayColor] action:@selector(showWindowMenu)];
     _closeButton = [self headerButtonWithSymbol:@"xmark.circle.fill" tint:[UIColor systemRedColor] action:@selector(closeWindow)];
     _maximizeButton = [self headerButtonWithSymbol:@"arrow.up.left.and.arrow.down.right.circle.fill" tint:[UIColor systemGreenColor] action:@selector(toggleMaximize)];
     _minimizeButton = [self headerButtonWithSymbol:@"minus.circle.fill" tint:[UIColor systemYellowColor] action:@selector(minimizeWindow)];
@@ -813,13 +889,8 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
     }
     [_windowView addSubview:_contentContainer];
 
-    _resizeHandle = [[UIView alloc] initWithFrame:CGRectMake(initial.size.width - 30.0, initial.size.height - 30.0, 30.0, 30.0)];
+    _resizeHandle = [[GTGuestResizeHandleView alloc] initWithFrame:CGRectMake(initial.size.width - 34.0, initial.size.height - 34.0, 34.0, 34.0)];
     _resizeHandle.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleTopMargin;
-    _resizeHandle.backgroundColor = UIColor.clearColor;
-    UIImageView *grip = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"arrow.down.right"]];
-    grip.tintColor = UIColor.secondaryLabelColor;
-    grip.frame = CGRectMake(11, 11, 14, 14);
-    [_resizeHandle addSubview:grip];
     UIPanGestureRecognizer *resize = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleResize:)];
     [_resizeHandle addGestureRecognizer:resize];
     [_windowView addSubview:_resizeHandle];
@@ -827,7 +898,9 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
 
 - (UIButton *)headerButtonWithSymbol:(NSString *)symbol tint:(UIColor *)tint action:(SEL)action {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-    [button setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
+    if (symbol.length) {
+        [button setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
+    }
     button.tintColor = tint;
     button.frame = CGRectMake(0, 8, 28, 28);
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
@@ -837,11 +910,12 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
 
 - (void)layoutHeaderButtons {
     CGFloat width = _headerView.bounds.size.width;
-    _fullscreenButton.frame = CGRectMake(8.0, 8, 28, 28);
-    _menuButton.frame = CGRectMake(40.0, 8, 28, 28);
-    _closeButton.frame = CGRectMake(width - 38.0, 8, 28, 28);
-    _maximizeButton.frame = CGRectMake(width - 70.0, 8, 28, 28);
-    _minimizeButton.frame = CGRectMake(width - 102.0, 8, 28, 28);
+    // 仿 macOS 窗口：左侧红/黄/绿三个操作按钮，右侧独占与更多两个圆形按钮。
+    _closeButton.frame = CGRectMake(10.0, 8, 28, 28);
+    _minimizeButton.frame = CGRectMake(40.0, 8, 28, 28);
+    _maximizeButton.frame = CGRectMake(70.0, 8, 28, 28);
+    _fullscreenButton.frame = CGRectMake(width - 70.0, 8, 28, 28);
+    _menuButton.frame = CGRectMake(width - 38.0, 8, 28, 28);
 }
 
 - (void)layoutContentFrames {
@@ -855,8 +929,11 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
         _headerView.frame = CGRectMake(0, 0, width, 44.0);
         _contentContainer.frame = CGRectMake(0, 44.0, width, MAX(0, height - 44.0));
     }
-    _titleLabel.frame = CGRectMake(70.0, 0, MAX(52.0, _headerView.bounds.size.width - 70.0 - 112.0), 44.0);
-    _resizeHandle.frame = CGRectMake(width - 30.0, height - 30.0, 30.0, 30.0);
+    CGFloat headerWidth = _headerView.bounds.size.width;
+    CGFloat titleWidth = MAX(80.0, headerWidth - 200.0);
+    _titleLabel.frame = CGRectMake((headerWidth - titleWidth) / 2.0, 0, titleWidth, 44.0);
+    _resizeHandle.frame = CGRectMake(width - 34.0, height - 34.0, 34.0, 34.0);
+    [_resizeHandle setNeedsDisplay];
 }
 
 - (void)viewDidLayoutSubviews {

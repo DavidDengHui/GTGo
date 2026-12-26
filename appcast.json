@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.17.1-beta.205",
+              "buildVersion": "205",
+              "date": "2026-12-26T16:20:00Z",
+              "size": 6866275,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.17.1-beta.205/GTGo-beta-6.17.1-205.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.17.1-beta.205/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 小窗顶栏改为 macOS 布局（左侧红/黄/绿关闭、最小化、最大化，标题居中，右侧蓝色圆形四角方形线条独占按钮与感叹号更多按钮），子应用列表独占图标同步为纯色线条 viewfinder；右下角箭头改为贴角半透明小弧形缩放手柄；Dock 收缩竖条支持点击展开，展开态移除全部最小化按钮，我的应用执行全部最小化并回侧载页；修复背后窗口操作栏不可操作；应用快捷菜单应用列表同步最小化所有小窗；快捷指令启动方式文案改为独占模式/窗口模式。\n- 桌面快捷方式改用本地回环 HTTP + 内置 Safari 触发系统配置描述文件下载允许提示，允许后前往设置安装，无需文件 App 中转（修复 iOS 27 data URL 崩溃）。\n- 子应用反检测防护：默认开启 SDK 版本伪装与隐藏注入痕迹，兼容性防护可切换伪装 SDK 版本、隐藏注入痕迹、使用宿主 Bundle ID、不注入 TweakLoader（运行时 dlopen 加载并重写 Mach-O），清理宿主/扩展环境标识。\n- 本机已安装应用续签：安装/续签后缓存已签 App.app，续签直接使用本地缓存/已安装应用包/SideStore 缓存重签覆盖，无需原始 IPA 且保留 Bundle ID 与数据容器。\n- 软件源列表、源应用列表与详情显示 iconURL 远程图标并缓存。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.17.0-beta.204",
               "buildVersion": "204",
               "date": "2026-12-26T13:02:00Z",

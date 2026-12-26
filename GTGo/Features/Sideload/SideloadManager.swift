@@ -1257,9 +1257,8 @@ final class SideloadManager: ObservableObject {
             guard PairingStore.hasClassicPairing else {
                 throw SideloadUserError("免 VPN 直连需要经典配对文件，请在设置→设备配对导入。")
             }
-            guard !app.path.isEmpty,
-                  FileManager.default.fileExists(atPath: app.path + "/Info.plist") else {
-                throw SideloadUserError("无法读取已安装应用包，可能已被卸载或系统限制访问。")
+            guard let sourceURL = renewSourceURL(for: app) else {
+                throw SideloadUserError("未找到可用于续签的应用副本。请重新导入一次该应用的 IPA，之后可直接续签，无需再次提供安装包。")
             }
             guard let auth = await freshAuthSession(for: account) else {
                 throw SideloadUserError("Apple ID 会话无效，请重新登录。")
@@ -1295,8 +1294,7 @@ final class SideloadManager: ObservableObject {
             pruneDuplicateCertificates(keepingFileName: p12Name,
                                        serial: ensured.keyStore.certificate.serialNumberHex)
 
-            let appURL = URL(fileURLWithPath: app.path, isDirectory: true)
-            _ = SandboxEscape.shared().grantAccess(app.path)
+            let appURL = sourceURL
             let extensionIDs = BundleIDRewriter.extensionEntries(inAppAt: appURL).map(\.bundleIdentifier)
             let item = SideloadedIPA(id: UUID(),
                                      name: app.name,
@@ -1359,6 +1357,78 @@ final class SideloadManager: ObservableObject {
             }
             return false
         }
+    }
+
+    /// 续签应用包来源：优先 GTGo 本地已签副本，其次尝试已安装 .app（授权后），
+    /// 最后尝试 SideStore 的应用缓存，整个过程不再要求用户重新提供 IPA。
+    private func renewSourceURL(for app: InstalledDeviceApp) -> URL? {
+        let fm = FileManager.default
+        if let backup = SideloadStore.appBackupURL(for: app.bundleIdentifier) {
+            return backup
+        }
+        if !app.path.isEmpty {
+            let sandbox = SandboxEscape.shared()
+            _ = sandbox.grantAccess(app.path)
+            _ = sandbox.grantAccess((app.path as NSString).deletingLastPathComponent)
+            if fm.fileExists(atPath: app.path + "/Info.plist") {
+                return URL(fileURLWithPath: app.path, isDirectory: true)
+            }
+        }
+        return findExternalCachedAppBundle(for: app.bundleIdentifier)
+    }
+
+    private func bundleIdentifierMatches(_ cached: String, _ target: String) -> Bool {
+        let a = cached.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let b = target.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if a == b { return true }
+        // 安装后的包名可能带团队后缀（如 >.A8Z56T9V7S），缓存副本保留原始或已签包名。
+        return b.hasPrefix(a + ".") || a.hasPrefix(b + ".")
+    }
+
+    private func findExternalCachedAppBundle(for bundleID: String) -> URL? {
+        guard SandboxEscape.shared().available else { return nil }
+        let fm = FileManager.default
+        let sandbox = SandboxEscape.shared()
+        func bundle(at url: URL) -> URL? {
+            _ = sandbox.grantAccess(url.path)
+            let infoURL = url.appendingPathComponent("Info.plist")
+            guard let data = try? Data(contentsOf: infoURL),
+                  let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+                  let cachedID = plist["CFBundleIdentifier"] as? String else { return nil }
+            return bundleIdentifierMatches(cachedID, bundleID) ? url : nil
+        }
+        // SideStore 把已安装应用缓存在共享 App Group / Application Support 的 Apps 目录。
+        let groupRoot = "/private/var/mobile/Containers/Shared/AppGroup"
+        if let groups = wq_hotdog_list_dir(groupRoot) as? [String] {
+            for group in groups {
+                let apps = URL(fileURLWithPath: group, isDirectory: true)
+                    .appendingPathComponent("Apps", isDirectory: true)
+                if let found = bundle(at: apps.appendingPathComponent(bundleID, isDirectory: true)
+                    .appendingPathComponent("App.app", isDirectory: true)) {
+                    return found
+                }
+                let payloads = apps.appendingPathComponent("Payloads", isDirectory: true)
+                _ = sandbox.grantAccess(payloads.path)
+                if let dirs = try? fm.contentsOfDirectory(at: payloads, includingPropertiesForKeys: nil) {
+                    for dir in dirs {
+                        if let found = bundle(at: dir.appendingPathComponent("App.app", isDirectory: true)) {
+                            return found
+                        }
+                    }
+                }
+            }
+        }
+        // 兼容未启用 App Group 的 SideStore：Application Support/Apps。
+        for entry in sandbox.dataContainers() {
+            guard let path = entry["path"], !path.isEmpty else { continue }
+            let apps = URL(fileURLWithPath: path, isDirectory: true)
+                .appendingPathComponent("Library/Application Support/Apps", isDirectory: true)
+            if let found = bundle(at: apps.appendingPathComponent(bundleID, isDirectory: true)
+                .appendingPathComponent("App.app", isDirectory: true)) {
+                return found
+            }
+        }
+        return nil
     }
 
     private func accountForInstalledApp(_ app: InstalledDeviceApp) -> SideloadAccount? {

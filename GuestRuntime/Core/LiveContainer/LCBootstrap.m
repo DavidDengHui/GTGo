@@ -726,6 +726,16 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         return appError;
     }
 
+    // 抹去宿主/扩展的环境标识，避免反篡改检测通过环境变量识别真实宿主
+    NSString *guestBundleID = appBundle.bundleIdentifier;
+    if (guestBundleID.length) {
+        setenv("__CFBundleIdentifier", guestBundleID.UTF8String, 1);
+    }
+    NSString *guestBundleName = appBundle.infoDictionary[@"CFBundleName"];
+    if (guestBundleName.length) {
+        setenv("__CFBundleName", guestBundleName.UTF8String, 1);
+    }
+
     // Go!
     NSLog(@"[LCBootstrap] jumping to main %p", appMain);
     int ret;

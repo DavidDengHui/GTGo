@@ -16,6 +16,7 @@ struct SideloadHomeView: View {
     @State private var selectedItemID: UUID?
     @State private var selectedInstalledBundleID: String?
     @State private var pendingUninstallApp: InstalledDeviceApp?
+    @State private var subAppCompatibilityTarget: SubAppRecord?
 
     var body: some View {
         List {
@@ -90,6 +91,9 @@ struct SideloadHomeView: View {
             }
             if env["GT_SHOW_SUBAPP_SHORTCUT"] != nil, let app = subApps.apps.first {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 11.5) { sendToHomeScreen(app) }
+            }
+            if env["GT_SHOW_SUBAPP_COMPAT"] != nil, let app = subApps.apps.first {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 11.5) { subAppCompatibilityTarget = app }
             }
             if let sourceURL = env["GT_SOURCE_ADD_URL"], !sourceURL.isEmpty {
                 Task {
@@ -168,6 +172,9 @@ struct SideloadHomeView: View {
         }
         .sheet(isPresented: $showSources) {
             SideloadSourcesSheet(manager: manager)
+        }
+        .sheet(item: $subAppCompatibilityTarget) { app in
+            SubAppCompatibilitySheet(app: app)
         }
         .sheet(item: Binding(
             get: { selectedItemID.flatMap { id in manager.library.first { $0.id == id } } },
@@ -555,6 +562,11 @@ struct SideloadHomeView: View {
             Label("添加到主屏幕", systemImage: "square.and.arrow.up.on.square")
         }
         Button {
+            subAppCompatibilityTarget = app
+        } label: {
+            Label("兼容性防护…", systemImage: "shield.lefthalf.filled")
+        }
+        Button {
             UIPasteboard.general.string = SubAppManager.launchDeepLink(bundleID: app.bundleIdentifier,
                                                                         mode: SubAppPreferences.defaultLaunchMode)
             subApps.statusMessage = "已复制启动深链"
@@ -908,7 +920,7 @@ struct SideloadSettingsView: View {
             } header: {
                 Text("子应用")
             } footer: {
-                Text("点按子应用列表行时使用该方式；独占模式会重启进入全屏子应用，窗口模式在悬浮窗口运行。长按/菜单仍可临时选择任一模式。")
+                Text("点按子应用列表行时使用该方式；独占模式会重启并全屏独占运行子应用，窗口模式在悬浮窗口运行。长按/菜单仍可临时选择任一模式。")
                     .fixedSize(horizontal: false, vertical: true)
             }
             Section {
@@ -1504,6 +1516,7 @@ struct IPAURLImportSheet: View {
 
 struct SideloadSourcesSheet: View {
     @ObservedObject var manager: SideloadManager
+    @ObservedObject private var iconStore = AppIconStore.shared
     @Environment(\.dismiss) private var dismiss
     @State private var sourceURL = ""
     @State private var adding = false
@@ -1567,11 +1580,8 @@ struct SideloadSourcesSheet: View {
                                 SideloadSourceDetailView(manager: manager, sourceID: source.id)
                             } label: {
                                 HStack(spacing: 12) {
-                                    Text(String(source.name.prefix(1)).uppercased())
-                                        .font(.system(size: 15, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .frame(width: 32, height: 32)
-                                        .background(Theme.indigo, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    AppIconView(image: iconStore.remoteIcon(for: source.iconURL),
+                                                name: source.name, size: 32)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(source.name)
                                             .foregroundStyle(.primary)
@@ -1628,6 +1638,9 @@ struct SideloadSourcesSheet: View {
                 }
             }
             .task { await manager.refreshSourcesIfNeeded() }
+            .task(id: manager.sources.map { $0.iconURL ?? "" }.joined(separator: "|")) {
+                iconStore.loadRemote(urlStrings: manager.sources.map(\.iconURL))
+            }
             .onAppear {
                 #if DEBUG
                 if ProcessInfo.processInfo.environment["GT_SOURCE_OPEN_FIRST"] != nil {
@@ -1664,6 +1677,7 @@ struct SideloadSourcesSheet: View {
 
 struct SideloadSourceDetailView: View {
     @ObservedObject var manager: SideloadManager
+    @ObservedObject private var iconStore = AppIconStore.shared
     let sourceID: UUID
     @State private var query = ""
     @State private var autoOpenFirstApp = false
@@ -1685,6 +1699,15 @@ struct SideloadSourceDetailView: View {
                 || app.bundleIdentifier.lowercased().contains(trimmed)
                 || (app.developerName ?? "").lowercased().contains(trimmed)
         }
+    }
+
+    private var sourceIconRequestKey: String {
+        let feedURLs = (feed?.apps ?? []).map { $0.iconURL ?? "" }
+        return ([source?.iconURL ?? ""] + feedURLs).joined(separator: "|")
+    }
+
+    private func sourceAppIcon(_ app: AltStoreApp) -> UIImage? {
+        iconStore.remoteIcon(for: app.iconURL) ?? iconStore.icon(for: app.bundleIdentifier)
     }
 
     var body: some View {
@@ -1800,11 +1823,7 @@ struct SideloadSourceDetailView: View {
                                 SideloadSourceAppDetailView(manager: manager, sourceID: sourceID, app: app)
                             } label: {
                                 HStack(spacing: 12) {
-                                    Text(String(app.name.prefix(1)).uppercased())
-                                        .font(.system(size: 15, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .frame(width: 32, height: 32)
-                                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    AppIconView(image: sourceAppIcon(app), name: app.name, size: 32)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(app.name)
                                         Text(app.bundleIdentifier)
@@ -1848,6 +1867,10 @@ struct SideloadSourceDetailView: View {
                 await manager.refreshSource(sourceID)
             }
         }
+        .task(id: sourceIconRequestKey) {
+            iconStore.loadRemote(urlStrings: [source?.iconURL] + (feed?.apps ?? []).map(\.iconURL))
+            iconStore.load(bundleIDs: (feed?.apps ?? []).map(\.bundleIdentifier))
+        }
         .onAppear {
             #if DEBUG
             if ProcessInfo.processInfo.environment["GT_SOURCE_OPEN_APP"] != nil {
@@ -1865,6 +1888,7 @@ struct SideloadSourceDetailView: View {
 
 struct SideloadSourceAppDetailView: View {
     @ObservedObject var manager: SideloadManager
+    @ObservedObject private var iconStore = AppIconStore.shared
     let sourceID: UUID
     let app: AltStoreApp
     @State private var downloadingVersionID: String?
@@ -1885,11 +1909,8 @@ struct SideloadSourceAppDetailView: View {
         List {
             Section {
                 HStack(spacing: 12) {
-                    Text(String(app.name.prefix(1)).uppercased())
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 52, height: 52)
-                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    AppIconView(image: iconStore.remoteIcon(for: app.iconURL) ?? iconStore.icon(for: app.bundleIdentifier),
+                                name: app.name, size: 52, fontSize: 20, cornerRadius: 12)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(app.name)
                             .font(.headline)
@@ -1966,6 +1987,10 @@ struct SideloadSourceAppDetailView: View {
         .listStyle(.insetGrouped)
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: app.iconURL ?? "") {
+            iconStore.loadRemote(urlStrings: [app.iconURL])
+            iconStore.load(bundleIDs: [app.bundleIdentifier])
+        }
         .overlay {
             BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
         }
@@ -2217,6 +2242,9 @@ struct AccountAppsSheet: View {
 private struct AppIconView: View {
     let image: UIImage?
     let name: String
+    var size: CGFloat = 36
+    var fontSize: CGFloat = 15
+    var cornerRadius: CGFloat = 8
 
     var body: some View {
         Group {
@@ -2226,14 +2254,14 @@ private struct AppIconView: View {
                     .scaledToFill()
             } else {
                 Text(String(name.prefix(1)).uppercased())
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: fontSize, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.accent)
             }
         }
-        .frame(width: 36, height: 36)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 }
 

@@ -20,6 +20,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)closeAllWindows;
 
+/// 最小化所有正在运行的小窗子应用（用于「应用列表」快捷操作与 Dock 我的应用）。
+- (void)minimizeAllWindows;
+
 @end
 
 NS_ASSUME_NONNULL_END

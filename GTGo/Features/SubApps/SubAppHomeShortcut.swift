@@ -1,5 +1,7 @@
 import Foundation
 import UIKit
+import SafariServices
+import Network
 
 struct SubAppShortcutFile: Identifiable {
     let id = UUID()
@@ -8,18 +10,107 @@ struct SubAppShortcutFile: Identifiable {
     let mode: SubAppLaunchMode
 }
 
-/// 弹出系统分享面板，用于保存/交给系统安装已自动生成的桌面图标描述文件。
-@MainActor
-final class SubAppShortcutPresenter: NSObject {
-    static let shared = SubAppShortcutPresenter()
-    private var fallbackShare: UIActivityViewController?
+/// 在本机回环端口临时提供描述文件；Safari 对 http(s) 地址的
+/// application/x-apple-aspen-config 响应会弹出系统配置描述文件下载确认。
+final class LocalProfileServer {
+    private let body: Data
+    private let queue = DispatchQueue(label: "com.ddh.GTGo.profile-server")
+    private var listener: NWListener?
+    private var connections: [NWConnection] = []
+    private var port: UInt16 = 0
 
-    static func present(_ url: URL) {
-        shared.showShare(url)
+    init(body: Data) {
+        self.body = body
     }
 
-    static func present(url: URL, appName: String, mode: SubAppLaunchMode) {
-        shared.showGuide(url: url, appName: appName, mode: mode)
+    func start() async throws -> URL {
+        let listener = try NWListener(using: .tcp, on: .any)
+        self.listener = listener
+        listener.newConnectionHandler = { [weak self] connection in
+            self?.handle(connection)
+        }
+        let port: UInt16 = try await withCheckedThrowingContinuation { continuation in
+            var resumed = false
+            listener.stateUpdateHandler = { [weak self] state in
+                guard !resumed else { return }
+                switch state {
+                case .ready:
+                    resumed = true
+                    guard let rawPort = self?.listener?.port?.rawValue else {
+                        continuation.resume(throwing: CocoaError(.fileWriteUnknown))
+                        return
+                    }
+                    self?.port = rawPort
+                    continuation.resume(returning: rawPort)
+                case .failed(let error):
+                    resumed = true
+                    continuation.resume(throwing: error)
+                default:
+                    break
+                }
+            }
+            listener.start(queue: queue)
+        }
+        guard let url = URL(string: "http://127.0.0.1:\(port)/profile.mobileconfig") else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return url
+    }
+
+    func stop() {
+        listener?.cancel()
+        listener = nil
+        connections.forEach { $0.cancel() }
+        connections.removeAll()
+    }
+
+    private func handle(_ connection: NWConnection) {
+        connections.append(connection)
+        connection.stateUpdateHandler = { [weak self, weak connection] state in
+            guard let connection else { return }
+            switch state {
+            case .ready:
+                connection.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] _, _, _, _ in
+                    self?.respond(over: connection)
+                }
+            case .failed, .cancelled:
+                self?.connections.removeAll { $0 === connection }
+            default:
+                break
+            }
+        }
+        connection.start(queue: queue)
+    }
+
+    private func respond(over connection: NWConnection) {
+        let header = "HTTP/1.1 200 OK\r\n"
+            + "Content-Type: application/x-apple-aspen-config\r\n"
+            + "Content-Length: \(body.count)\r\n"
+            + "Content-Disposition: attachment; filename=\"GTGo.mobileconfig\"\r\n"
+            + "Cache-Control: no-store\r\n"
+            + "Connection: close\r\n\r\n"
+        var response = Data(header.utf8)
+        response.append(body)
+        connection.send(content: response, completion: .contentProcessed { [weak self, weak connection] _ in
+            connection?.cancel()
+            if let connection {
+                self?.connections.removeAll { $0 === connection }
+            }
+        })
+    }
+}
+
+/// 弹出模式选择后，通过内置 Safari 打开本机临时 HTTP 描述文件链接，
+/// 直接触发系统配置描述文件下载与安装流程，无需保存到「文件」再手动打开。
+@MainActor
+final class SubAppShortcutPresenter: NSObject, SFSafariViewControllerDelegate {
+    static let shared = SubAppShortcutPresenter()
+    private var profileServer: LocalProfileServer?
+    private var safariController: SFSafariViewController?
+    private var cleanupWorkItem: DispatchWorkItem?
+
+    static func present(_ url: URL) {
+        shared.showInstall(url)
     }
 
     /// 先让用户选择桌面快捷方式的启动模式，再生成对应 WebClip 描述文件。
@@ -30,9 +121,12 @@ final class SubAppShortcutPresenter: NSObject {
                                       preferredStyle: .alert)
         for mode in [SubAppLaunchMode.window, .fullscreen] {
             alert.addAction(UIAlertAction(title: mode.title, style: .default, handler: { _ in
-                DispatchQueue.main.async {
+                // 等模式选择弹窗完全消失后再由宿主界面展示 Safari。
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                     if let url = SubAppHomeShortcut.makeProfile(for: app, mode: mode) {
-                        present(url: url, appName: app.name, mode: mode)
+                        present(url)
+                    } else {
+                        SubAppShortcutPresenter.showError("无法生成桌面快捷方式描述文件。")
                     }
                 }
             }))
@@ -41,35 +135,67 @@ final class SubAppShortcutPresenter: NSObject {
         top.present(alert, animated: true)
     }
 
-    private func showGuide(url: URL, appName: String, mode: SubAppLaunchMode) {
-        guard let top = Self.topViewController() else { return }
-        let alert = UIAlertController(
-            title: "添加到主屏幕",
-            message: "将生成「\(appName)（\(mode.title)）」桌面图标描述文件（.mobileconfig）。\n点「继续」后在系统分享面板选择「保存到“文件”」，再到「文件」中打开保存的描述文件并点按安装；完成后桌面会出现图标，点击即以\(mode.title)启动。",
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel, handler: nil))
-        alert.addAction(UIAlertAction(title: "继续", style: .default, handler: { [weak self] _ in
-            DispatchQueue.main.async {
-                self?.showShare(url)
-            }
-        }))
+    fileprivate static func showError(_ message: String) {
+        guard let top = topViewController() else { return }
+        let alert = UIAlertController(title: "添加到主屏幕失败", message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "好", style: .default, handler: nil))
         top.present(alert, animated: true)
     }
 
-    private func showShare(_ url: URL) {
-        guard let top = Self.topViewController() else { return }
-        let share = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        if let popover = share.popoverPresentationController {
-            popover.sourceView = top.view
-            popover.sourceRect = CGRect(x: top.view.bounds.midX,
-                                        y: top.view.bounds.midY,
-                                        width: 1,
-                                        height: 1)
-            popover.permittedArrowDirections = []
+    private func showInstall(_ url: URL) {
+        guard let data = try? Data(contentsOf: url) else {
+            Self.showError("无法读取描述文件。")
+            return
         }
-        self.fallbackShare = share
-        top.present(share, animated: true)
+        cleanupWorkItem?.cancel()
+        profileServer?.stop()
+        let server = LocalProfileServer(body: data)
+        profileServer = server
+        Task { @MainActor in
+            do {
+                let profileURL = try await server.start()
+                guard profileServer === server else {
+                    server.stop()
+                    return
+                }
+                presentSafari(profileURL)
+            } catch {
+                if profileServer === server {
+                    profileServer = nil
+                    server.stop()
+                }
+                Self.showError("无法启动本地描述文件服务：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func presentSafari(_ url: URL) {
+        guard let top = Self.topViewController() else {
+            cleanup()
+            return
+        }
+        let safari = SFSafariViewController(url: url)
+        safari.delegate = self
+        safari.modalPresentationStyle = .fullScreen
+        safariController = safari
+        top.present(safari, animated: true)
+        let work = DispatchWorkItem { [weak self] in
+            self?.cleanup()
+        }
+        cleanupWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 120, execute: work)
+    }
+
+    func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
+        cleanup()
+    }
+
+    private func cleanup() {
+        cleanupWorkItem?.cancel()
+        cleanupWorkItem = nil
+        safariController = nil
+        profileServer?.stop()
+        profileServer = nil
     }
 
     private static func topViewController() -> UIViewController? {
@@ -110,25 +236,32 @@ enum SubAppHomeShortcut {
         ]
         guard let launchURL = components.string else { return nil }
 
+        let description = "在桌面添加「\(app.name)」图标，点击后由 GT Go 以\(mode.title)启动子应用。"
         var webClip: [String: Any] = [
             "PayloadType": "com.apple.webClip.managed",
-            "PayloadIdentifier": "com.ddh.GTGo.webclip.\(app.id.uuidString)",
+            "PayloadIdentifier": app.bundleIdentifier,
+            "PayloadUUID": UUID().uuidString,
             "PayloadVersion": 1,
             "PayloadDisplayName": app.name,
+            "PayloadDescription": description,
             "Label": app.name,
             "URL": launchURL,
             "IsRemovable": true,
-            "FullScreen": false
+            "FullScreen": true,
+            "IgnoreManifestScope": true,
+            "Precomposed": false
         ]
         if let iconData = iconPNG(for: app) {
             webClip["Icon"] = iconData
         }
         let profile: [String: Any] = [
+            "ConsentText": ["default": description],
             "PayloadType": "Configuration",
             "PayloadIdentifier": "com.ddh.GTGo.subapp.\(app.id.uuidString).\(mode.rawValue)",
             "PayloadDisplayName": "\(app.name)（\(mode.title)）桌面快捷方式",
-            "PayloadDescription": "在桌面添加「\(app.name)」图标，点击后由 GT Go 以\(mode.title)启动子应用。",
+            "PayloadDescription": description,
             "PayloadOrganization": "GT Go",
+            "PayloadUUID": UUID().uuidString,
             "PayloadVersion": 1,
             "PayloadRemovalDisallowed": false,
             "PayloadContent": [webClip]

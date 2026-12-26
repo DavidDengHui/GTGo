@@ -50,6 +50,7 @@ final class SubAppRuntime {
             throw SubAppRuntimeError.bundleMissing(app.name)
         }
         let certificate = try await signingMaterial()
+        SubAppStore.applyCompatibilityOptions(for: app)
         try await prepareGuestBundle(at: bundleURL, certificate: certificate)
         if let certificate {
             GTGuestRuntime.setGuestCertificatePassword(certificate.password)
