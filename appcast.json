@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.17.2-beta.206",
+              "buildVersion": "206",
+              "date": "2026-12-26T17:10:00Z",
+              "size": 6889896,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.17.2-beta.206/GTGo-beta-6.17.2-206.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.17.2-beta.206/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 修复既有应用续签包名膨胀：严格保持原有主/扩展 Bundle ID 不变，不生成 .GTGo 尾缀、不新建扩展 App ID，只复用已注册主 App ID 与主描述文件，扩展未单独注册时用主描述文件签名；覆盖续签跳过包名确认，续签后清理旧版生成的冗余扩展 App ID。\n- 应用管理顶部改为原生分段标签，渠道/归属/排序筛选合并为单行液态玻璃胶囊；软件源应用直接安装并选择独立应用/子应用，不再先加入书库再点一次。\n- 增强 App Store 应用 Apple ID 识别：支持读取应用包容器 iTunesMetadata 并解析邮箱/DSID。\n- 小窗实现真实画中画（AVKit 视频通话内容源，可回到桌面继续悬浮，停止后还原窗口），主 App 增加音频后台模式；移除 PID/缩放菜单，右侧按钮改为画中画切换；伪独占移至窗口右侧第三个按钮，Dock 只保留应用图标与应用列表；右侧按钮与左侧同步置灰；最大化窗口顶栏与状态栏同色无缝。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.17.1-beta.205",
               "buildVersion": "205",
               "date": "2026-12-26T16:20:00Z",

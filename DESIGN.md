@@ -106,6 +106,19 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.17.2 界面与功能补强
+
+- 应用管理：`InstalledAppsSheet` 顶部改为原生 `Picker(...).pickerStyle(.segmented)`；筛选区合并为单行横向 `ScrollView` 液态玻璃胶囊菜单（渠道、归属、排序、升降序图标按钮，`nativeGlassButtonStyle().controlSize(.small)`）。
+- 软件源安装：`SideloadSourceAppDetailView` 按钮改为「安装」，`SideloadManager.downloadSourceApp` 返回条目 ID，下载校验后返回宿主并直接调用 `requestInstallChoice` 弹出独立应用/子应用选择，不再要求先到书库二次操作。
+- App Store 归属：`Hotdog.m` 支持 `/private/var/containers`（Photos 6 级回溯 + LocalStorage fid）读取 `Bundle/Application/<UUID>/iTunesMetadata.plist`；`SideloadDeviceEngine.appleIDString` 先邮箱后 DSID 解析多层 downloadInfo/AccountInfo；`SideloadManager.inferOwnerAppleID` 优先邮箱再 DSID；`WQCompat` 账户键增加 KVC 回退。
+- 真实画中画：`GTGuestPiPManager` 使用 `AVPictureInPictureVideoCallViewController` + `AVPictureInPictureControllerContentSource`，`minimizeWindowPiP` 隐藏宿主小窗并将 `AppSceneViewController.contentView` 迁入画中画内容视图，`AppSceneViewController.setBackgroundNotificationEnabled:NO` + `shouldIgnoreSceneUpdates=YES` 保持后台运行，PiP 停止后恢复窗口与 scene 更新；`Config/Info.plist` UIBackgroundModes 增加 `audio`；移除窗口 PID/缩放菜单；右侧按钮直接调用画中画。
+- 窗口按钮与最大化：右侧三个圆形按钮（从左到右：独占 viewfinder、伪独占 rectangle.inset.filled、画中画 pip.enter/exit 最右）由 `GTGuestCircleActionButton` 绘制圆底并监听 tintAdjustmentMode 与左侧按钮同步置灰；伪独占按钮从 Dock 移除，Dock 仅应用图标 + 应用列表，点击伪独占窗口的 Dock 图标可还原窗口；最大化窗口 frame 铺满 self.view.bounds，header 高度 44+safeArea.top 覆盖状态栏并同色，`viewSafeAreaInsetsDidChange` 重新布局。
+
+### 6.17.2 既有应用续签包名保持
+
+- `SideloadSigningService.resignAndInstall` 新增 `preserveBundleIdentifiers`：既有应用续签/覆盖安装时主 Bundle ID 严格使用 `overwriteTargetBundleID ?? item.bundleIdentifier`，仅查找并复用已注册 App ID（找不到报错而非创建新 ID 或加尾缀）；扩展 Info.plist 包名不改写、不调用 `resolveAppID` 创建扩展 App ID；已注册扩展复用原描述文件，未注册扩展由主描述文件签名（SideSign 扩展 profile 回退 `profiles.first`，等同 SideStore 的 Use Main Profile）。
+- 手动续签/覆盖且目标已安装时跳过 `askBundleIDConfirmation`；续签成功后清理旧版逻辑为扩展推导出的 `.GTGoXXXXXX` 冗余 App ID；`renewInstalledAppUnlocked`、`tryRenewUsingDevice` 覆盖分支与 `renewSelf` 均启用包名保持。
+
 ### 6.17.1 小窗、快捷方式、反检测与续签补强
 
 - 小窗顶栏：仿 macOS 左侧关闭/最小化/最大化三个圆形按钮，标题居中；右侧蓝色圆形四角方形线条独占按钮与感叹号圆形更多按钮（子应用列表独占模式图标同步为 `viewfinder`）；右下角缩放手柄改为贴角半透明小弧形；Dock 收缩竖条可点击展开、展开态无「全部最小化」按钮，「我的应用」执行全部最小化并进入侧载页；窗口根视图按活动窗口矩形透传触摸，修复背后窗口操作栏不可操作；应用快捷菜单「应用列表」及 `gtgo://applist` 同样先最小化所有小窗。

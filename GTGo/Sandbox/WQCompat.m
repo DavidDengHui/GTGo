@@ -293,9 +293,14 @@ NSDictionary<NSString *, id> *gt_ls_proxy_info(NSString *bundleID)
     for (NSString *key in accountKeys) {
         if (info[key]) continue;
         SEL sel = NSSelectorFromString(key);
-        if (![proxy respondsToSelector:sel]) continue;
         @try {
-            id value = ((id (*)(id, SEL))objc_msgSend)(proxy, sel);
+            id value = nil;
+            if ([proxy respondsToSelector:sel]) {
+                value = ((id (*)(id, SEL))objc_msgSend)(proxy, sel);
+            }
+            if ((!value || [value isKindOfClass:NSNull.class]) && ![key isEqualToString:@"storeDSID"]) {
+                value = [proxy valueForKey:key];
+            }
             if ([value isKindOfClass:NSString.class] && [(NSString *)value length]) {
                 info[key] = value;
             } else if ([value isKindOfClass:NSNumber.class]) {

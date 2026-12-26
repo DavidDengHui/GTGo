@@ -53,7 +53,7 @@ enum SideloadDeviceEngine {
                 let build = plistString(app, "CFBundleVersion") ?? shortVersion
                 let signer = plistString(app, "SignerIdentity")
                 let channel = detectChannel(app: app, signer: signer)
-                let owner = appleIDString(plist_dict_get_item(app, "iTunesMetadata"))
+                let owner = appleIDString(plist_dict_get_item(app, "iTunesMetadata")) ?? appleIDString(app)
                 let teamID = teamIdentifier(app: app)
                 let staticUsage = plistUInt64(app, "StaticDiskUsage") ?? 0
                 let dynamicUsage = plistUInt64(app, "DynamicDiskUsage") ?? 0
@@ -513,20 +513,31 @@ enum SideloadDeviceEngine {
 
     private static func appleIDString(_ metadata: plist_t?) -> String? {
         guard let metadata else { return nil }
-        let keys = ["appleId", "AppleID", "appleID", "ownerAppleID", "accountName", "AccountName", "email", "accountEmail"]
+        let emailKeys = ["appleId", "AppleID", "appleID", "ownerAppleID", "accountName", "AccountName", "email", "accountEmail", "accountEmailAddress"]
+        let dsidKeys = ["DSPersonID", "dsPersonId", "DSID", "dsid", "ApplicationDSID", "PurchaserDSID", "DownloaderDSID", "purchaserDSID", "applicationDSID", "downloaderDSID"]
         var nodes: [plist_t] = [metadata]
-        for containerKey in ["com.apple.iTunesStore.downloadInfo", "AccountInfo", "accountInfo", "downloadInfo"] {
+        for containerKey in ["com.apple.iTunesStore.downloadInfo", "AccountInfo", "accountInfo", "downloadInfo", "DownloadInfo"] {
             if let child = plist_dict_get_item(metadata, containerKey) {
                 nodes.append(child)
-                if let nested = plist_dict_get_item(child, "AccountInfo") {
-                    nodes.append(nested)
+                for nestedKey in ["AccountInfo", "accountInfo", "account", "Account"] {
+                    if let nested = plist_dict_get_item(child, nestedKey) {
+                        nodes.append(nested)
+                    }
                 }
             }
         }
         for node in nodes {
-            for key in keys {
+            for key in emailKeys {
                 if let value = plistString(node, key)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                   !value.isEmpty, value.count <= 254 {
+                   !value.isEmpty, value != "0", value.count <= 254 {
+                    return value
+                }
+            }
+        }
+        for node in nodes {
+            for key in dsidKeys {
+                if let value = plistString(node, key)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !value.isEmpty, value != "0", value.count <= 32 {
                     return value
                 }
             }

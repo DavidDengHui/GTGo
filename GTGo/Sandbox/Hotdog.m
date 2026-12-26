@@ -234,6 +234,7 @@ static BOOL wq_hd_openable(NSString *path)
 #pragma mark - routes
 
 static NSString *const kContainersRoot = @"/private/var/mobile/Containers";
+static NSString *const kBundleContainersRoot = @"/private/var/containers";
 static NSString *const kMediaRoot = @"/private/var/mobile/Media";
 static NSString *const kLibraryRoot = @"/private/var/mobile/Library";
 static NSString *const kMobileRoot = @"/private/var/mobile";
@@ -262,6 +263,7 @@ BOOL wq_hotdog_supports(NSString *path)
     NSString *canonical = wq_hd_norm(path);
     BOOL supported = [canonical isEqualToString:kMobileRoot] ||
                      wq_hd_under(canonical, kContainersRoot) ||
+                     wq_hd_under(canonical, kBundleContainersRoot) ||
                      wq_hd_under(canonical, kMediaRoot) ||
                      wq_hd_under(canonical, kLibraryRoot);
     // A path under mobile that normalization turned into an unsupported
@@ -286,6 +288,11 @@ static __attribute__((unused)) NSString *wq_hd_photos_item(NSString *canonical)
     if ([canonical isEqualToString:kContainersRoot]) return @"../../../..";
     if ([canonical hasPrefix:[kContainersRoot stringByAppendingString:@"/"]])
         return [@"../../../../" stringByAppendingString:[canonical substringFromIndex:kContainersRoot.length + 1]];
+    // App Store bundle containers live under /private/var/containers (sibling of mobile);
+    // six levels up from the provider root reaches /private/var.
+    if ([canonical isEqualToString:kBundleContainersRoot]) return @"../../../../../../containers";
+    if ([canonical hasPrefix:[kBundleContainersRoot stringByAppendingString:@"/"]])
+        return [@"../../../../../../containers" stringByAppendingString:[canonical substringFromIndex:kBundleContainersRoot.length]];
     return nil;
 }
 

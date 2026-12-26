@@ -446,6 +446,7 @@ enum SideloadSigningService {
         bundleIDOverride: String? = nil,
         installMode: SideloadInstallMode = .overwrite,
         explicitInstallChoice: Bool = false,
+        preserveBundleIdentifiers: Bool = false,
         progress: (@Sendable (String) -> Void)? = nil
     ) async throws -> ResignedInstallResult {
         var devices = try await portal.fetchDevices(for: team, types: .all, session: session)
@@ -480,10 +481,17 @@ enum SideloadSigningService {
         let originalMain = item.bundleIdentifier
         let extensionEntries = BundleIDRewriter.extensionEntries(inAppAt: appURL)
         var existingAppIDs = try await portal.fetchAppIDs(for: team, session: session)
+        let initiallyExistingAppIDs = existingAppIDs
 
         let overrideID = bundleIDOverride?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         var mainCandidates: [String] = []
-        if !overrideID.isEmpty {
+        if preserveBundleIdentifiers {
+            // 续签既有应用：严格保持已安装的主包名与全部扩展包名，不生成任何尾缀或新 App ID。
+            let preserved = (overwriteTargetBundleID?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+                ?? (item.signedBundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+                ?? originalMain
+            mainCandidates = [preserved]
+        } else if !overrideID.isEmpty {
             // 用户在安装/续签确认弹窗中手动指定或快捷生成的包名：严格按该 Bundle ID 安装。
             mainCandidates = [overrideID]
         } else if explicitInstallChoice && installMode == .fresh {
@@ -507,12 +515,28 @@ enum SideloadSigningService {
             mainCandidates = deduplicatedBundleIDs(mainCandidates)
         }
 
-        let resolvedMain = try await resolveAppID(candidates: mainCandidates,
-                                                   displayName: item.name,
-                                                   existing: existingAppIDs,
-                                                   team: team,
-                                                   session: session,
-                                                   portal: portal)
+        let resolvedMain: (appID: AppID, bundleIdentifier: String, created: Bool)
+        if preserveBundleIdentifiers {
+            guard let preservedID = mainCandidates.first,
+                  let existingMain = existingAppIDs.first(where: {
+                      $0.bundleIdentifier.caseInsensitiveCompare(preservedID) == .orderedSame
+                  }) else {
+                throw SideloadUserError("当前 Apple ID 下未找到已注册的主 App ID\(mainCandidates.first.map { " \($0)" } ?? "")，无法保持原包名续签；请确认登录的是签名该应用的 Apple ID。")
+            }
+            let prepared = await prepareOwnAppGroup(appID: existingMain,
+                                                    bundleID: existingMain.bundleIdentifier,
+                                                    team: team,
+                                                    session: session,
+                                                    portal: portal)
+            resolvedMain = (prepared, existingMain.bundleIdentifier, false)
+        } else {
+            resolvedMain = try await resolveAppID(candidates: mainCandidates,
+                                                  displayName: item.name,
+                                                  existing: existingAppIDs,
+                                                  team: team,
+                                                  session: session,
+                                                  portal: portal)
+        }
         existingAppIDs.append(resolvedMain.appID)
         let newMain = resolvedMain.bundleIdentifier
         let mainProfile = try await portal.downloadProvisioningProfile(
@@ -531,6 +555,23 @@ enum SideloadSigningService {
         var profiles: [ProvisioningProfile] = [mainProfile]
         var signedExtensionIDs: [String] = []
         for entry in extensionEntries {
+            if preserveBundleIdentifiers {
+                // 续签既有应用：扩展包名保持原样，不新建扩展 App ID。
+                // 本团队已注册的扩展 App ID 复用原描述文件；未单独注册的扩展由主描述文件签名（与 SideStore 使用主描述文件一致）。
+                if let existingExtension = existingAppIDs.first(where: {
+                    $0.bundleIdentifier.caseInsensitiveCompare(entry.bundleIdentifier) == .orderedSame
+                }), let profile = try? await portal.downloadProvisioningProfile(
+                    for: existingExtension,
+                    isTeamProfile: true,
+                    type: .iOS,
+                    team: team,
+                    session: session
+                ) {
+                    profiles.append(profile)
+                }
+                signedExtensionIDs.append(entry.bundleIdentifier)
+                continue
+            }
             let candidates = BundleIDRewriter.extensionCandidates(
                 originalExtension: entry.bundleIdentifier,
                 originalMain: originalMain,
@@ -570,6 +611,24 @@ enum SideloadSigningService {
                                                bundleID: newMain,
                                                pairingPath: pairingPath,
                                                progress: progress)
+        if preserveBundleIdentifiers {
+            // 清理旧版续签逻辑为扩展生成的 .GTGoXXXXXX 冗余 App ID（仅限本次应用扩展推导出的候选，且当前未安装使用）。
+            var cleanupIDs = Set<String>()
+            for entry in extensionEntries {
+                let legacy = BundleIDRewriter.extensionCandidates(
+                    originalExtension: entry.bundleIdentifier,
+                    originalMain: originalMain,
+                    newMain: newMain,
+                    teamIdentifier: team.identifier
+                ).filter {
+                    $0.caseInsensitiveCompare(entry.bundleIdentifier) != .orderedSame
+                }
+                for candidate in legacy { cleanupIDs.insert(candidate.lowercased()) }
+            }
+            for appID in initiallyExistingAppIDs where cleanupIDs.contains(appID.bundleIdentifier.lowercased()) {
+                _ = try? await portal.deleteAppID(appID, for: team, session: session)
+            }
+        }
         if explicitInstallChoice && installMode == .overwrite,
            let targetID = overwriteTargetBundleID,
            targetID.caseInsensitiveCompare(newMain) != .orderedSame {

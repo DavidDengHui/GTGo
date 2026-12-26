@@ -113,8 +113,11 @@ struct SideloadHomeView: View {
                               let feed = manager.sourceFeeds[source.id],
                               let app = feed.apps.first,
                               let version = app.latestVersion else { return }
-                        let error = await manager.downloadSourceApp(app: app, version: version, source: source)
-                        print("GT_SOURCE_DOWNLOAD_RESULT: \(error ?? "ok")")
+                        let result = await manager.downloadSourceApp(app: app, version: version, source: source)
+                        if let itemID = result.itemID {
+                            manager.requestInstallChoice(for: [itemID])
+                        }
+                        print("GT_SOURCE_DOWNLOAD_RESULT: \(result.error ?? "ok")")
                     }
                 }
             }
@@ -1563,7 +1566,8 @@ struct SideloadSourcesSheet: View {
                     if ProcessInfo.processInfo.environment["GT_SOURCE_OPEN_FIRST"] != nil,
                        let first = manager.sources.first {
                         NavigationLink(isActive: $autoOpenFirstSource) {
-                            SideloadSourceDetailView(manager: manager, sourceID: first.id)
+                            SideloadSourceDetailView(manager: manager, sourceID: first.id,
+                                                     onCloseSourcesForInstall: { dismiss() })
                         } label: {
                             EmptyView()
                         }
@@ -1577,7 +1581,8 @@ struct SideloadSourcesSheet: View {
                     } else {
                         ForEach(manager.sources) { source in
                             NavigationLink {
-                                SideloadSourceDetailView(manager: manager, sourceID: source.id)
+                                SideloadSourceDetailView(manager: manager, sourceID: source.id,
+                                                         onCloseSourcesForInstall: { dismiss() })
                             } label: {
                                 HStack(spacing: 12) {
                                     AppIconView(image: iconStore.remoteIcon(for: source.iconURL),
@@ -1679,6 +1684,7 @@ struct SideloadSourceDetailView: View {
     @ObservedObject var manager: SideloadManager
     @ObservedObject private var iconStore = AppIconStore.shared
     let sourceID: UUID
+    var onCloseSourcesForInstall: (() -> Void)? = nil
     @State private var query = ""
     @State private var autoOpenFirstApp = false
 
@@ -1806,7 +1812,8 @@ struct SideloadSourceDetailView: View {
                     if ProcessInfo.processInfo.environment["GT_SOURCE_OPEN_APP"] != nil,
                        let firstApp = filteredApps.first {
                         NavigationLink(isActive: $autoOpenFirstApp) {
-                            SideloadSourceAppDetailView(manager: manager, sourceID: sourceID, app: firstApp)
+                            SideloadSourceAppDetailView(manager: manager, sourceID: sourceID, app: firstApp,
+                                                        onCloseSourcesForInstall: onCloseSourcesForInstall)
                         } label: {
                             EmptyView()
                         }
@@ -1820,7 +1827,8 @@ struct SideloadSourceDetailView: View {
                     } else {
                         ForEach(filteredApps) { app in
                             NavigationLink {
-                                SideloadSourceAppDetailView(manager: manager, sourceID: sourceID, app: app)
+                                SideloadSourceAppDetailView(manager: manager, sourceID: sourceID, app: app,
+                                                            onCloseSourcesForInstall: onCloseSourcesForInstall)
                             } label: {
                                 HStack(spacing: 12) {
                                     AppIconView(image: sourceAppIcon(app), name: app.name, size: 32)
@@ -1849,7 +1857,7 @@ struct SideloadSourceDetailView: View {
                 } header: {
                     Text("应用（\(filteredApps.count)）")
                 } footer: {
-                    Text("点按应用查看介绍与各版本下载；下载后加入 IPA 书库。")
+                    Text("点按应用查看介绍与各版本下载；点击安装后直接选择独立应用或子应用。")
                 }
             } else if source == nil {
                 Section {
@@ -1891,6 +1899,7 @@ struct SideloadSourceAppDetailView: View {
     @ObservedObject private var iconStore = AppIconStore.shared
     let sourceID: UUID
     let app: AltStoreApp
+    var onCloseSourcesForInstall: (() -> Void)? = nil
     @State private var downloadingVersionID: String?
     @State private var alertTitle = ""
     @State private var alertMessage: String?
@@ -1966,9 +1975,9 @@ struct SideloadSourceAppDetailView: View {
                             HStack(spacing: 6) {
                                 if downloadingVersionID == version.id {
                                     ProgressView()
-                                    Text("正在下载…")
+                                    Text("正在下载安装包…")
                                 } else {
-                                    Label("下载到 IPA 书库", systemImage: "arrow.down.circle")
+                                    Label("安装", systemImage: "arrow.down.circle")
                                 }
                             }
                             .frame(maxWidth: .infinity)
@@ -1981,7 +1990,7 @@ struct SideloadSourceAppDetailView: View {
             } header: {
                 Text("版本（\(app.versions.count)）")
             } footer: {
-                Text("校验包内 Bundle ID 后加入独立应用。")
+                Text("校验包内 Bundle ID 后选择独立应用或子应用安装。")
             }
         }
         .listStyle(.insetGrouped)
@@ -2012,14 +2021,20 @@ struct SideloadSourceAppDetailView: View {
         }
         downloadingVersionID = version.id
         Task { @MainActor in
-            let error = await manager.downloadSourceApp(app: app, version: version, source: source)
+            let result = await manager.downloadSourceApp(app: app, version: version, source: source)
             downloadingVersionID = nil
-            if let error {
+            if let error = result.error {
                 alertTitle = "下载未完成"
                 alertMessage = error
-            } else {
-                alertTitle = "已加入 IPA 书库"
-                alertMessage = "\(app.name) \(version.displayVersion) 已下载并校验，可在侧载页的 IPA 书库中选择独立应用或子应用安装。"
+            } else if let itemID = result.itemID {
+                if let closeSources = onCloseSourcesForInstall {
+                    closeSources()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        manager.requestInstallChoice(for: [itemID])
+                    }
+                } else {
+                    manager.requestInstallChoice(for: [itemID])
+                }
             }
         }
     }
@@ -2458,25 +2473,29 @@ struct InstalledAppsSheet: View {
         return formatter
     }()
 
+    private func filterPillLabel(icon: String, title: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.caption)
+            Text(title)
+                .font(.footnote.weight(.medium))
+                .lineLimit(1)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.caption2)
+        }
+    }
+
     var body: some View {
         CompatNavigationStack {
             List {
                 Section {
-                    HStack(spacing: 22) {
-                        Spacer(minLength: 0)
+                    Picker("应用管理", selection: $mode) {
                         ForEach(ViewMode.allCases) { item in
-                            Button {
-                                mode = item
-                            } label: {
-                                Text(item.rawValue)
-                                    .font(.subheadline.weight(mode == item ? .semibold : .regular))
-                                    .foregroundStyle(mode == item ? Theme.accent : .secondary)
-                                    .padding(.vertical, 4)
-                            }
-                            .buttonStyle(.plain)
+                            Text(item.rawValue).tag(item)
                         }
-                        Spacer(minLength: 0)
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
                 }
 
                 if mode == .apps && manager.installedAppsScanning {
@@ -2512,66 +2531,74 @@ struct InstalledAppsSheet: View {
                     }
                     if mode == .apps {
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 16) {
-                                ForEach(ChannelFilter.allCases) { item in
-                                    Button {
-                                        channelFilter = item
-                                    } label: {
-                                        Text(item.rawValue)
-                                            .font(.footnote.weight(channelFilter == item ? .semibold : .regular))
-                                            .foregroundStyle(channelFilter == item ? Theme.accent : .secondary)
-                                            .padding(.vertical, 3)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            .padding(.vertical, 1)
-                        }
-                        HStack {
-                            Text("归属")
-                            Spacer()
-                            Menu {
-                                Button("全部") { ownerFilter = "all" }
-                                ForEach(ownerOptions, id: \.self) { owner in
-                                    Button(owner) { ownerFilter = owner }
-                                }
-                                Button("未知") { ownerFilter = "unknown" }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text(ownerLabel).lineLimit(1)
-                                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
-                                }
-                            }
-                        }
-                        HStack {
-                            Text("排序")
-                            Spacer()
-                            Menu {
-                                ForEach(SortKey.allCases) { key in
-                                    Button {
-                                        sortKey = key
-                                    } label: {
-                                        if key == sortKey {
-                                            Label(key.title, systemImage: "checkmark")
-                                        } else {
-                                            Text(key.title)
+                            HStack(spacing: 6) {
+                                Menu {
+                                    ForEach(ChannelFilter.allCases) { item in
+                                        Button {
+                                            channelFilter = item
+                                        } label: {
+                                            if channelFilter == item {
+                                                Label(item.rawValue, systemImage: "checkmark")
+                                            } else {
+                                                Text(item.rawValue)
+                                            }
                                         }
                                     }
+                                } label: {
+                                    filterPillLabel(icon: "line.3.horizontal.decrease",
+                                                    title: channelFilter.rawValue)
                                 }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text(sortKey.title)
-                                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                                .nativeGlassButtonStyle()
+                                .controlSize(.small)
+                                .accessibilityLabel("渠道筛选：\(channelFilter.rawValue)")
+
+                                Menu {
+                                    Button("全部") { ownerFilter = "all" }
+                                    ForEach(ownerOptions, id: \.self) { owner in
+                                        Button(owner) { ownerFilter = owner }
+                                    }
+                                    Button("未知") { ownerFilter = "unknown" }
+                                } label: {
+                                    filterPillLabel(icon: "person.crop.circle",
+                                                    title: ownerLabel == "全部" ? "归属" : ownerLabel)
                                 }
+                                .nativeGlassButtonStyle()
+                                .controlSize(.small)
+                                .accessibilityLabel("归属筛选：\(ownerLabel)")
+
+                                Menu {
+                                    ForEach(SortKey.allCases) { key in
+                                        Button {
+                                            sortKey = key
+                                        } label: {
+                                            if key == sortKey {
+                                                Label(key.title, systemImage: "checkmark")
+                                            } else {
+                                                Text(key.title)
+                                            }
+                                        }
+                                    }
+                                } label: {
+                                    filterPillLabel(icon: "arrow.up.arrow.down",
+                                                    title: sortKey.title)
+                                }
+                                .nativeGlassButtonStyle()
+                                .controlSize(.small)
+                                .accessibilityLabel("排序：\(sortKey.title)")
+
+                                Button {
+                                    sortDescending.toggle()
+                                } label: {
+                                    Image(systemName: sortDescending ? "arrow.down" : "arrow.up")
+                                        .font(.footnote.weight(.semibold))
+                                        .frame(minWidth: 18)
+                                }
+                                .nativeGlassButtonStyle()
+                                .controlSize(.small)
+                                .accessibilityLabel(sortDirectionLabel)
+                                .accessibilityHint("切换为\(sortDescending ? "升序" : "降序")")
                             }
-                            Button {
-                                sortDescending.toggle()
-                            } label: {
-                                Label(sortDirectionLabel, systemImage: sortDescending ? "arrow.down" : "arrow.up")
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(Theme.accent)
-                            .accessibilityLabel("切换为\(sortDescending ? "升序" : "降序")")
+                            .padding(.vertical, 1)
                         }
                     }
                 }

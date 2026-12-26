@@ -1139,13 +1139,13 @@ final class SideloadManager: ObservableObject {
         sources.first(where: { $0.id == id })?.name ?? "软件源"
     }
 
-    /// 从软件源下载指定版本 IPA，按包内 Info.plist 校验 Bundle ID 与源声明一致后入库。
-    func downloadSourceApp(app: AltStoreApp, version: AltStoreVersion, source: SideloadSource) async -> String? {
-        guard !isBusy else { return "正在处理中，请稍后再试。" }
+    /// 从软件源下载指定版本 IPA，按包内 Info.plist 校验 Bundle ID 与源声明一致后返回条目 ID，由调用方直接发起安装方式选择。
+    func downloadSourceApp(app: AltStoreApp, version: AltStoreVersion, source: SideloadSource) async -> (itemID: UUID?, error: String?) {
+        guard !isBusy else { return (nil, "正在处理中，请稍后再试。") }
         guard let url = URL(string: version.downloadURL),
               let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https" else {
-            return "下载链接无效。"
+            return (nil, "下载链接无效。")
         }
         isBusy = true
         busyText = "正在下载 \(app.name) \(version.version)…"
@@ -1161,20 +1161,20 @@ final class SideloadManager: ObservableObject {
             let (tempURL, response) = try await URLSession.shared.download(for: request)
             defer { try? FileManager.default.removeItem(at: tempURL) }
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                return "下载失败：HTTP \(http.statusCode)"
+                return (nil, "下载失败：HTTP \(http.statusCode)")
             }
             busyText = "正在校验 IPA…"
             let info = try SideloadIPAInspector.inspect(tempURL)
             guard info.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame else {
-                return "IPA 包内 Bundle ID 为 \(info.bundleIdentifier)，与软件源声明的 \(app.bundleIdentifier) 不一致，已拒绝导入。"
+                return (nil, "IPA 包内 Bundle ID 为 \(info.bundleIdentifier)，与软件源声明的 \(app.bundleIdentifier) 不一致，已拒绝导入。")
             }
             let item = try SideloadStore.importIPA(from: tempURL, info: info)
             library.insert(item, at: 0)
             try SideloadStore.saveLibrary(library)
-            statusMessage = "已从 \(source.name) 下载 \(item.name) \(item.version) 到 IPA 书库，可在书库中选择安装方式"
-            return nil
+            statusMessage = "已从 \(source.name) 下载 \(item.name) \(item.version)，请选择安装方式"
+            return (item.id, nil)
         } catch {
-            return "IPA 下载或读取失败：\(error.localizedDescription)"
+            return (nil, "IPA 下载或读取失败：\(error.localizedDescription)")
         }
     }
 
@@ -1325,6 +1325,7 @@ final class SideloadManager: ObservableObject {
                 overwriteTargetBundleID: app.bundleIdentifier,
                 installMode: .overwrite,
                 explicitInstallChoice: true,
+                preserveBundleIdentifiers: true,
                 progress: { [weak self] text in
                     Task { @MainActor in self?.busyText = "正在续签 \(app.name)：\(text)" }
                 }
@@ -1687,7 +1688,8 @@ final class SideloadManager: ObservableObject {
                 explicitChoice = true
             }
             var bundleIDOverride: String?
-            if !silent, confirmBundleIDOnInstall {
+            let preservingInstalledBundleID = targetMatch != nil && !(explicitChoice && installMode == .fresh)
+            if !silent, confirmBundleIDOnInstall, !preservingInstalledBundleID {
                 var defaultID = targetMatch?.bundleIdentifier
                     ?? item.signedBundleIdentifier
                     ?? item.bundleIdentifier
@@ -1727,6 +1729,7 @@ final class SideloadManager: ObservableObject {
                 bundleIDOverride: bundleIDOverride,
                 installMode: installMode,
                 explicitInstallChoice: explicitChoice,
+                preserveBundleIdentifiers: preservingInstalledBundleID,
                 progress: { text in
                     Task { @MainActor [weak self] in
                         self?.busyText = "正在安装 \(item.name)：\(text)"
@@ -2675,23 +2678,33 @@ final class SideloadManager: ObservableObject {
                 "dspersonid", "dsid", "accountdsid", "purchaserdsid", "applicationdsid", "downloaderdsid",
                 "storeaccountid", "accountid"
             ]
+            func candidateString(_ value: Any) -> String? {
+                let raw: String?
+                if let string = value as? String {
+                    raw = string
+                } else if let number = value as? NSNumber {
+                    raw = number.stringValue
+                } else {
+                    raw = nil
+                }
+                guard let raw else { return nil }
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty, trimmed != "0" else { return nil }
+                return String(trimmed.prefix(254))
+            }
+            // 优先 Apple ID 邮箱，其次 DSID，避免字典无序导致显示成数字 ID。
             for (key, value) in dict {
                 let normalizedKey = key.lowercased()
-                guard ownerKeys.contains(normalizedKey) else { continue }
-                let candidate: String?
-                if let string = value as? String {
-                    candidate = string
-                } else if let number = value as? NSNumber {
-                    candidate = number.stringValue
-                } else {
-                    candidate = nil
-                }
-                if let candidate {
-                    let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !trimmed.isEmpty, trimmed != "0", trimmed.count <= 254 {
-                        return trimmed
-                    }
-                }
+                guard ownerKeys.contains(normalizedKey),
+                      !["dspersonid", "dsid", "accountdsid", "purchaserdsid", "applicationdsid", "downloaderdsid", "storeaccountid", "accountid"].contains(normalizedKey),
+                      let candidate = candidateString(value) else { continue }
+                return candidate
+            }
+            for (key, value) in dict {
+                let normalizedKey = key.lowercased()
+                guard ownerKeys.contains(normalizedKey),
+                      let candidate = candidateString(value) else { continue }
+                return candidate
             }
             for value in dict.values {
                 if let owner = inferOwnerAppleID(fromPlist: value, depth: depth + 1) {
@@ -3273,6 +3286,7 @@ final class SideloadManager: ObservableObject {
                 overwriteTargetBundleID: "com.ddh.GTGo",
                 installMode: .overwrite,
                 explicitInstallChoice: false,
+                preserveBundleIdentifiers: true,
                 progress: { [weak self] text in
                     Task { @MainActor in self?.busyText = "正在续签本机 GT Go：\(text)" }
                 }
