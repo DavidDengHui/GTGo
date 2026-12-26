@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.17.0-beta.204",
+              "buildVersion": "204",
+              "date": "2026-12-26T13:02:00Z",
+              "size": 6827802,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.17.0-beta.204/GTGo-beta-6.17.0-204.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.17.0-beta.204/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 修复独立应用图标与有效期倒计时（缓存升级自动重扫、安装包图标解析、描述文件到期/团队兜底、GT Go 自身描述文件兜底）；增强商店应用 Apple ID/DSID 归属识别。\n- 侧载设置新增安装时确认包名开关（弹窗可编辑 Bundle ID，快捷加尾缀或保持原包名）；账户区导入证书移至退出账号之前。\n- 子应用默认窗口模式启动并可在侧载设置更改；移除管理子应用窗口，操作直接放在子应用行；重复安装选择覆盖/全新；桌面快捷方式可选窗口/独占模式并给出清晰安装引导；全屏/小窗口文案改为独占模式/窗口模式。\n- 小窗学习 LC 布局：标题下拉菜单（PID/复制/画中画/缩放 0.6–1.4）、最大化占满、贴边圆润液态玻璃可收缩 Dock（滑动展开/收缩、上下移动、跨半屏换边）、全部最小化、显示应用列表、伪独占模式（隐藏顶栏不打断应用并可还原）。\n- 修复全屏子应用内应用列表快捷项回跳侧载页；本机应用顶部切换按钮去除底纹块。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.16.0-beta.203",
               "buildVersion": "203",
               "date": "2026-12-26T08:50:00Z",
