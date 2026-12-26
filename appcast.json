@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.15.0-beta.202",
+              "buildVersion": "202",
+              "date": "2026-12-26T06:32:30Z",
+              "size": 6713845,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.15.0-beta.202/GTGo-beta-6.15.0-202.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.15.0-beta.202/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 修复本地证书列表重复显示：按序列号去重并优先显示账号证书，登录/签发/续签后自动清理同序列号重复 P12；登录生成的账号证书也提供导出按钮。\n- 修复子应用启动失败（Could not parse the PKCS#12 signing identity）：子应用签名改用证书 DER + 私钥 DER 直接创建 SecIdentity，不再依赖自建 PKCS#12 导出。\n- 应用快捷菜单新增「应用列表」快捷项：任意状态强制打开子应用列表，全屏子应用运行时触发会弹窗确认是否中断当前应用。\n- 检查更新新增渠道判断：带侧载功能的独立版原始包名 GT Go（非外部 LiveContainer）直接使用 GT Go 自更新（自续签）下载并安装自身，其余环境才使用 SideStore/LiveContainer/AltStore。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.14.0-beta.201",
               "buildVersion": "201",
               "date": "2026-12-26T05:33:27Z",
