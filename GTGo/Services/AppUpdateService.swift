@@ -5,11 +5,18 @@ import UIKit
 /// 运行环境判断：LiveContainer 用 dlopen 把 App 装进自己的容器里跑，
 /// 会注入 LC_HOME_PATH，App 的 bundle 也落在 LC 的 Documents/Applications 下面。
 enum AppEnvironment {
+    /// 判断是否作为外部 LiveContainer 的 guest 运行。
+    /// 注意：GT Go 自身的子应用运行时会为宿主进程设置 LC_HOME_PATH 指向 SubApps 目录，
+    /// 因此不能仅凭该环境变量判断，必须结合 bundle 路径或宿主元数据。
     static var isLiveContainer: Bool {
-        if getenv("LC_HOME_PATH") != nil { return true }
         let path = Bundle.main.bundlePath.lowercased()
         if path.contains("/livecontainer/") { return true }
         if path.contains("/documents/applications/") { return true }
+        if getenv("LC_HOME_PATH") != nil,
+           let host = liveContainerHostId,
+           host.caseInsensitiveCompare("com.ddh.GTGo") != .orderedSame {
+            return true
+        }
         return false
     }
 

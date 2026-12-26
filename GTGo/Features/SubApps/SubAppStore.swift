@@ -80,6 +80,20 @@ enum SubAppStore {
         return dir.appendingPathComponent(app.dataFolderName, isDirectory: true)
     }
 
+    /// 子应用数据容器内的 Documents/Inbox，用于接收分享扩展发送给子应用的文件。
+    static func inboxDirectory(for app: SubAppRecord) -> URL? {
+        guard let data = dataURL(for: app) else { return nil }
+        let inbox = data.appendingPathComponent("Documents/Inbox", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true,
+                                                    attributes: [.protectionKey: FileProtectionType.complete,
+                                                                 .posixPermissions: 0o700])
+            return inbox
+        } catch {
+            return nil
+        }
+    }
+
     static func iconURL(for app: SubAppRecord) -> URL? {
         guard let bundle = bundleURL(for: app),
               let relative = app.iconRelativePath, !relative.isEmpty else { return nil }

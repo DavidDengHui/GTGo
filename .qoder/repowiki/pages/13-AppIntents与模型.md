@@ -125,7 +125,7 @@ struct AlertPayload: Identifiable {
 }
 ```
 
-分享收件箱相关模型（`Features/Sideload/SharedInbox.swift`）：`SharedInboxPreparation(message:count:)` 为只读准备结果；`SharedInboxOutcome(messages:requestedInstallChoice:)` 为确认后的结果；`SharedInboxStore.PendingKind` 区分 `.ipa/.pairing/.source/.sharedFile`，每项提供 `actionDescription` 用于确认框逐条列出操作。
+分享收件箱相关模型（`Features/Sideload/SharedInbox.swift`）：`SharedInboxPreparation(message:count:)` 为只读准备结果；`SharedInboxOutcome(messages:requestedInstallChoice:)` 为确认后的结果；`SharedInboxStore.PendingKind` 区分 `.ipa/.pairing/.source/.sharedFile`，每项提供 `actionDescription` 用于确认框逐条列出操作；新增 `SharedSubAppTarget(bundleIdentifier:name:iconFileName:)` 描述同步到 App Group 的分享接收子应用，`SharedPendingShareTarget(targetBundleID:targetName:createdAt:)` 描述扩展选择的接收目标（`ShareTargets/pending.json`，5 分钟过期）。
 
 侧载相关模型（`Features/Sideload/SideloadModels.swift`）：`SideloadCertificateInfo`（id/fileName/commonName/teamIdentifier/serialNumber/expiryDate/isImported，`isActive(for:)`）、`SideloadAccount`、`SideloadedIPA`、`SideloadSource`、`InstalledDeviceApp`（channel/signerIdentity/ownerAppleID/isLeftoverData）、`InstalledAppChannel`、`SideloadAnisetteMode`/`Configuration`。子应用模型（`Features/SubApps/SubAppModels.swift`）：`SubAppRecord`、`SubAppLaunchMode`、`SubAppLaunchRequest`、`SubAppInstallChoiceRequest`。
 

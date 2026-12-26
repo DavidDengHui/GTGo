@@ -166,6 +166,7 @@ struct RootView: View {
             consumePending()
             updater.autoCheckOnLaunch()
             syncWeChatSessionOnLaunchIfNeeded()
+            subApps.publishShareTargets()
             processSharedInboxIfNeeded()
             Task { await SideloadManager.shared.handleForeground() }
             #if DEBUG
@@ -486,10 +487,37 @@ struct RootView: View {
         }
     }
 
-    /// 处理系统分享扩展写入收件箱的文件：先展示确认框列出将执行的操作，确认后再导入。
+    /// 处理系统分享扩展写入收件箱的文件：
+    /// - 分享面板选择了子应用：把文件转交到子应用 Inbox 并自动启动该子应用；
+    /// - 选择了本体（或未指定目标）：展示确认框列出将执行的操作，确认后再导入。
     private func processSharedInboxIfNeeded() {
         guard !sharedInbox.isProcessing else { return }
         Task {
+            if let target = sharedInbox.pendingSubAppTarget() {
+                if let targetID = target.targetBundleID,
+                   !targetID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   let app = SubAppManager.shared.app(bundleID: targetID) {
+                    let delivery = await sharedInbox.deliverPendingFiles(to: app)
+                    if delivery.files.isEmpty {
+                        if let message = delivery.outcome.message, !message.isEmpty {
+                            model.alert = AlertPayload(title: "分享到子应用", message: message)
+                        }
+                        return
+                    }
+                    if let message = delivery.outcome.message, !message.isEmpty {
+                        subApps.statusMessage = message
+                    }
+                    let launchURL = delivery.files.first?.absoluteString
+                    await SubAppManager.shared.launch(app, mode: .fullscreen, launchURL: launchURL)
+                    if let error = SubAppManager.shared.errorMessage, !error.isEmpty {
+                        SubAppManager.shared.errorMessage = nil
+                        model.alert = AlertPayload(title: "无法启动子应用", message: error)
+                    }
+                    return
+                }
+                // 目标子应用不存在或目标为本体：清除目标记录并继续本体确认流程。
+                sharedInbox.clearPendingTarget()
+            }
             let preparation = await sharedInbox.preparePending()
             if preparation.count == 0 {
                 if sharedInbox.isProcessing {

@@ -11,7 +11,7 @@ enum LoopbackVPNLink {
     private static let appStoreLink = URL(string: "https://apps.apple.com/app/id6755608044")!
 
     static var isLiveContainer: Bool {
-        ProcessInfo.processInfo.environment["LC_HOME_PATH"] != nil
+        AppEnvironment.isLiveContainer
     }
 
     // A guest's own URL scheme is not registered system-wide by LiveContainer,

@@ -402,7 +402,8 @@ final class PairingService: ObservableObject {
 
     /// LiveContainer 内置 SideStore 的配对文件（经典优先，其次 RPPairing）。
     private static func readLiveContainerSideStorePairing() -> Data? {
-        guard let home = getenv("LC_HOME_PATH").map({ String(cString: $0) }), !home.isEmpty else { return nil }
+        guard AppEnvironment.isLiveContainer,
+              let home = getenv("LC_HOME_PATH").map({ String(cString: $0) }), !home.isEmpty else { return nil }
         let root = URL(fileURLWithPath: home, isDirectory: true)
         let folders = [
             root.appendingPathComponent("Documents/SideStore/Documents", isDirectory: true),

@@ -50,12 +50,12 @@
   - **应用管理按钮**：账户应用与本机应用入口收进 IPA 书库下方的「应用管理」分组，分别打开上浮抽屉；「查看账户应用」展示当前 Apple Developer 账户签发的全部 App ID 与描述文件；「查看本机应用」真机通过经典配对调用系统 installation_proxy 读取安装服务返回的真实应用列表、签名身份与安装信息（模拟器保留本地容器扫描用于界面验证），再结合 hotd0g 容器扫描残留数据并缓存上次结果；顶部显示进度条与阶段文字；支持名称/Bundle ID 搜索、渠道筛选（全部/侧载/企业/商店/残留数据）、归属 Apple ID 筛选与排序（使用日期/安装日期/占用大小/应用名称，升序/降序）；归属 Apple ID 从商店安装的 `iTunesMetadata.plist`（`appleId` 等字段）读取，无法获取时显示未知；点击应用进入其数据文件夹，支持多选卸载（残留数据直接删容器，已安装应用经一次经典配对隧道顺序卸载）；
   - **缓存清理**：本机应用抽屉内提供「缓存清理」界面（原理同 WQ Files），统计每个应用 `Library/Caches` 与 `tmp` 占用，支持搜索、全选、多选清理并显示可释放总量；清理前二次确认，清空缓存与临时文件但不删除应用数据；
   - **应用图标与分类**：本机应用通过 LaunchServices 元数据与 App Store iTunes Lookup（参考 WQ Files）补齐图标；渠道分类依据安装服务返回的 `ProfileValidated`、`SignerIdentity`、`Entitlements`（`get-task-allow`）与 `iTunesMetadata` 精确区分侧载、企业、商店，卸载后残留容器单独标记为残留数据；
-  - **本机 GT Go 自续签与证书**：侧载设置新增「本机续签」：使用当前 Apple ID 从官方 appcast 下载 GT Go IPA，重签并覆盖安装本机（仅原始包名 `com.ddh.GTGo` 独立安装版，需同一签名团队与经典配对文件；到期前自动检查）；侧载设置显示本地全部证书（证书名、团队、到期时间、序列号、当前账号/已导入标记），每个手动导入的证书行提供导出与删除操作按钮；支持导出/导入无密码 P12 证书，重新登录时优先复用远端仍存在的证书；Apple ID 登录时在登录页显示当前登录进度，取消/关闭登录页会取消正在进行的登录与双重认证等待并清理状态；
-  - **分享/导入识别**：分享扩展收到文件后在 App 回到前台时先按内容识别（不依赖后缀）并弹出确认框逐项列出将执行的操作：安装包加入书库后选择安装方式、配对文件导入（导入前自动备份旧配对，可在设备配对页还原）、AltStore JSON 加源、其他文件存入共享文件；确认后才执行，取消会忽略并删除本次分享副本；
+  - **本机 GT Go 自续签与证书**：侧载设置新增「本机续签」：使用当前 Apple ID 从官方 appcast 下载 GT Go IPA，重签并覆盖安装本机（仅原始包名 `com.ddh.GTGo` 独立安装版，需同一签名团队与经典配对文件；到期前自动检查）；修复独立版点击本机续签误报「LiveContainer 内由宿主负责续签」：宿主不再常驻设置 `LC_HOME_PATH`，仅真实外部 LiveContainer 或子应用路径内才判定为 LiveContainer；侧载设置显示本地全部证书（证书名、团队、到期时间、序列号、当前账号/已导入标记），每个手动导入的证书行提供导出与删除操作按钮；支持导出/导入无密码 P12 证书，重新登录时优先复用远端仍存在的证书；Apple ID 登录时在登录页显示当前登录进度，取消/关闭登录页会取消正在进行的登录与双重认证等待并清理状态；
+  - **分享/导入识别**：分享扩展收到文件后先展示接收目标选择面板，可选「通广铁」本体（自动拉起 App 打开确认窗口）或已安装子应用（自动启动子应用并将文件写入其 `Documents/Inbox`）；主 App 收到后按内容识别（不依赖后缀）并弹出确认框逐项列出将执行的操作：安装包加入书库后选择安装方式、配对文件导入（导入前自动备份旧配对，可在设备配对页还原）、AltStore JSON 加源、其他文件存入共享文件；确认后才执行，取消会忽略并删除本次分享副本；
   - **简化的侧载主页**：Apple ID 账户信息与登录/切换/退出、证书导入导出移至「设置 → 侧载设置」；侧载主页仅保留独立应用列表、子应用列表、应用管理（查看账户应用/查看本机应用）、软件源，右上角 + 点击从文件安装、长按选择从 URL 安装；
   - **子应用（内置 LiveContainer 运行时）**：安装 IPA 时可选择「子应用」；子应用保留原始 Bundle ID，不注册 App ID、不占用 Apple ID 签名名额，保存在 `Library/Application Support/SubApps`；子应用安装成功后自动从独立应用（IPA 书库）移除并删除对应 IPA 文件，避免误点自动安装占用签名名额；重复安装会清理失效的 `tmp` 符号链接；GT Go 内置 LiveContainer 运行时（TweakLoader 注入、guest 引导、GTLiveProcess 扩展与签名流程），不依赖外部 LiveContainer App。全屏模式重启进入 guest；小窗口模式（iOS 16+）在 GT Go 内悬浮运行，支持拖动、缩放、最大化、关闭与切换全屏（iOS 15 仅全屏）。支持深链 `gtgo://subapps` 直接进入子应用列表、`gtgo://subapp?bundle-id=<Bundle ID>&mode=fullscreen|window` 启动指定子应用，以及快捷指令「打开子应用列表」「启动子应用」；子应用签名需与 GT Go 同团队证书（登录对应 Apple ID 或导入同团队 P12）；真机 Apple 证书签名与子应用兼容性待真机验收；
   - 已卸载但数据容器仍保留的应用会作为「残留数据」筛出，可查看数据文件夹或确认后删除残留数据；系统应用与隐藏应用的数据容器会被排除；
-  - 系统分享支持（Share Extension「通广铁」）：从「文件」等 App 分享 IPA 自动进入 IPA 书库，分享 AltStore 格式 JSON 自动加入为本机软件源（支持 `versions` / `releaseTracks`），其他文件自动保存到文件页「共享文件」并复用文件浏览器继续操作；分享扩展与主 App 从嵌入式描述文件动态读取真实 App Group 标识，兼容 SideStore 等签名工具追加的 `.TEAMID` 后缀（SideStore 扩展选项选择「Keep App Extensions (Use Main Profile)」也可正常共享）；
+  - 系统分享支持（Share Extension「通广铁」）：参考 LiveContainer 使用私有 LaunchServices（`LSApplicationWorkspace` + `_LSOpenConfiguration` 的 `__PayloadURL`）拉起宿主，扩展面板可选本体或子应用接收，选择后自动跳转到对应确认窗口/子应用；从「文件」等 App 分享 IPA 自动进入 IPA 书库，分享 AltStore 格式 JSON 自动加入为本机软件源（支持 `versions` / `releaseTracks`），其他文件自动保存到文件页「共享文件」并复用文件浏览器继续操作；分享扩展与主 App 从嵌入式描述文件动态读取真实 App Group 标识，兼容 SideStore 等签名工具追加的 `.TEAMID` 后缀（SideStore 扩展选项选择「Keep App Extensions (Use Main Profile)」也可正常共享）；
   - 支持多 Apple ID 登录、切换与退出当前账号；退出后保留本地证书文件，重新登录时优先复用远端仍存在的证书，证书数量达上限时自动撤销本机以前创建的 `GTGo-` 旧证书后重试；
   - 修复中文应用名创建 App ID 时 `appIdName` 非法导致安装失败（App ID 名称统一规范为 ASCII 安全字符）；续签设置仅保留在「设置 → 侧载设置」，侧载主页不再重复展示；提前续签支持 1–7 天；安装成功后首次按证书弹出信任引导（设置 → 通用 → VPN 与设备管理 → 开发者 App），详情页也附信任说明；
   - 安装上传/安装逻辑对齐 SideInstaller 与 siboot：不再上传压缩 IPA，而是把签名后的 `.app` 目录逐文件通过 AFC（`AfcWrOnly`）传到 `/PublicStaging/<AppName>.app` 并逐文件校验大小，再由 `installation_proxy_install_with_callback` 传入 `PackageType: Developer` 安装并显示 MB/百分比进度，最后清理 staging；安装/续签流程内复用同一持久 CoreDeviceProxy 隧道与心跳（不反复重建心跳）；本机回环连接顺序对齐 SideInstaller；**修复上传初期跳一下后卡死的根因：在 `libidevice_ffi.a` 的 CoreDeviceProxy TCP adapter 中把 MSS 上限钳为 `min(MTU, 8192) - 60`（与 SideInstaller 一致），避免隧道 MTU 过大导致后续分段被设备丢弃**；安装中对应书库行按钮显示「安装中」，进度浮层前缀软件名；
@@ -123,7 +123,7 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.13.1-beta.199（Build 199，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.13.1-beta.200（Build 200，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
 
 6.13.1 修复侧载 Apple ID 登录：自动 Anisette 线路增加请求级/Provisioning WebSocket 级/整流程重试与退避，剔除失效的 Windows 线路并只选 macOS ADI 服务器；本机 ODA 增加组件检查/获取/下载/解压/校验实时进度，本机线路不可用时自动回退远程线路并展示原因，同时将常见 GSA 错误码转为中文提示。
 

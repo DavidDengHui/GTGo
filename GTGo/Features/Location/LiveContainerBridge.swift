@@ -4,7 +4,7 @@ import Foundation
 /// 返回 guest 需要经宿主机的 livecontainer-launch 中转。
 enum LiveContainerBridge {
     static var isLiveContainer: Bool {
-        ProcessInfo.processInfo.environment["LC_HOME_PATH"] != nil
+        AppEnvironment.isLiveContainer
     }
 
     static var callbackSchemeValue: String {

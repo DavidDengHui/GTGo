@@ -13,12 +13,12 @@ final class SubAppManager: ObservableObject {
 
     private init() {
         apps = SubAppStore.load()
-        if let root = try? SubAppStore.rootDirectory() {
-            GTGuestRuntime.prepareHostEnvironment(withHomePath: root.path)
-        }
+        // 不在宿主常驻进程设置 LC_HOME_PATH，避免被误判为外部 LiveContainer guest；
+        // 真正启动子应用前会在 SubAppRuntime.launch 中设置。
         if let guestError = GTGuestRuntime.consumeLastGuestError() {
             errorMessage = "上次启动子应用失败：\(guestError)"
         }
+        SubAppShareTargets.sync(from: apps)
         #if DEBUG
         if ProcessInfo.processInfo.environment["GT_SUBAPPS_DEMO"] != nil {
             installDemoRecords()
@@ -31,6 +31,12 @@ final class SubAppManager: ObservableObject {
         if let guestError = GTGuestRuntime.consumeLastGuestError() {
             errorMessage = "上次启动子应用失败：\(guestError)"
         }
+        publishShareTargets()
+    }
+
+    /// 把当前子应用列表同步给分享扩展（安装/删除/启动后调用）。
+    func publishShareTargets() {
+        SubAppShareTargets.sync(from: apps)
     }
 
     func app(bundleID: String) -> SubAppRecord? {
@@ -87,6 +93,7 @@ final class SubAppManager: ObservableObject {
                     apps.insert(record, at: 0)
                 }
                 try SubAppStore.save(apps)
+                publishShareTargets()
                 // 已通过子应用方式安装：从独立应用（IPA 书库）移除，避免误点再次独立安装占用 Apple ID 名额。
                 if SideloadManager.shared.library.contains(where: { $0.id == item.id }) {
                     SideloadManager.shared.deleteIPA(item)
@@ -139,6 +146,7 @@ final class SubAppManager: ObservableObject {
                 apps.insert(record, at: 0)
             }
             try SubAppStore.save(apps)
+            publishShareTargets()
             statusMessage = "已安装子应用 \(record.name) \(record.versionDisplay)"
             return true
         } catch {
@@ -151,10 +159,11 @@ final class SubAppManager: ObservableObject {
         SubAppStore.delete(app)
         apps.removeAll { $0.id == app.id }
         try? SubAppStore.save(apps)
+        publishShareTargets()
         statusMessage = "已删除子应用 \(app.name)"
     }
 
-    func launch(_ app: SubAppRecord, mode: SubAppLaunchMode) async {
+    func launch(_ app: SubAppRecord, mode: SubAppLaunchMode, launchURL: String? = nil) async {
         errorMessage = nil
         let previousLaunch = app.lastLaunchedAt
         if mode == .fullscreen, let index = apps.firstIndex(where: { $0.id == app.id }) {
@@ -163,7 +172,7 @@ final class SubAppManager: ObservableObject {
             try? SubAppStore.save(apps)
         }
         do {
-            try await SubAppRuntime.shared.launch(app, mode: mode)
+            try await SubAppRuntime.shared.launch(app, mode: mode, launchURL: launchURL)
             if mode == .window, let index = apps.firstIndex(where: { $0.id == app.id }) {
                 apps[index].lastLaunchedAt = Date()
                 try? SubAppStore.save(apps)
@@ -177,12 +186,12 @@ final class SubAppManager: ObservableObject {
         }
     }
 
-    func launch(bundleID: String, mode: SubAppLaunchMode) async {
+    func launch(bundleID: String, mode: SubAppLaunchMode, launchURL: String? = nil) async {
         guard let target = app(bundleID: bundleID) else {
             errorMessage = "未找到子应用：\(bundleID)"
             return
         }
-        await launch(target, mode: mode)
+        await launch(target, mode: mode, launchURL: launchURL)
     }
 
     // MARK: - 深链 / 快捷指令辅助

@@ -39,7 +39,7 @@ final class SubAppRuntime {
 
     /// 全屏运行：宿主准备子应用（TweakLoader 注入 + 证书签名），写入启动状态后重启自身进入 guest。
     /// 小窗口运行：由 LiveProcess 扩展在后代进程中运行（多窗口运行时接入中）。
-    func launch(_ app: SubAppRecord, mode: SubAppLaunchMode) async throws {
+    func launch(_ app: SubAppRecord, mode: SubAppLaunchMode, launchURL: String? = nil) async throws {
         guard let bundleURL = SubAppStore.bundleURL(for: app) else {
             throw SubAppRuntimeError.bundleMissing(app.name)
         }
@@ -55,7 +55,7 @@ final class SubAppRuntime {
             GTGuestRuntime.relaunchIntoGuest(withBundleName: app.bundleFolderName,
                                              containerFolderName: app.dataFolderName,
                                              homePath: homePath,
-                                             launchURL: nil)
+                                             launchURL: launchURL)
         case .window:
             try await launchSmallWindow(app: app, homePath: homePath)
         }

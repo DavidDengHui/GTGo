@@ -4,6 +4,25 @@ enum SharedInboxConstants {
     static let appGroupID = "group.com.ddh.GTGo"
     static let folderName = "ShareInbox"
     static let sharedFilesFolderName = "SharedFiles"
+    static let shareTargetsFolderName = "ShareTargets"
+    static let shareTargetsManifestName = "apps.json"
+    static let pendingTargetName = "pending.json"
+}
+
+/// 分享扩展可选择的子应用目标（写入 App Group 供扩展读取）。
+struct SharedSubAppTarget: Codable, Identifiable, Equatable, Sendable {
+    let bundleIdentifier: String
+    let name: String
+    let iconFileName: String?
+
+    var id: String { bundleIdentifier }
+}
+
+/// 分享扩展选择的目标：nil 表示由通广铁本体接收，否则发送到对应子应用。
+struct SharedPendingShareTarget: Codable, Equatable, Sendable {
+    let targetBundleID: String?
+    let targetName: String?
+    let createdAt: Date
 }
 
 /// 系统分享扩展与主 App 之间的文件交换目录（App Group 容器）。
@@ -67,6 +86,70 @@ enum SharedInboxFiles {
         } catch {
             return nil
         }
+    }
+
+    static var shareTargetsDirectory: URL? {
+        guard let container = sharedContainerURL else { return nil }
+        let dir = container.appendingPathComponent(SharedInboxConstants.shareTargetsFolderName, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                    attributes: [.protectionKey: FileProtectionType.complete])
+            return dir
+        } catch {
+            return nil
+        }
+    }
+
+    static var shareTargetsManifestURL: URL? {
+        shareTargetsDirectory?.appendingPathComponent(SharedInboxConstants.shareTargetsManifestName)
+    }
+
+    static var shareTargetsIconsDirectory: URL? {
+        guard let dir = shareTargetsDirectory?.appendingPathComponent("icons", isDirectory: true) else { return nil }
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                    attributes: [.protectionKey: FileProtectionType.complete])
+            return dir
+        } catch {
+            return nil
+        }
+    }
+
+    static var pendingTargetURL: URL? {
+        shareTargetsDirectory?.appendingPathComponent(SharedInboxConstants.pendingTargetName)
+    }
+
+    static func writeShareTargets(_ targets: [SharedSubAppTarget]) {
+        guard let url = shareTargetsManifestURL else { return }
+        let encoder = JSONEncoder()
+        if let data = try? encoder.encode(targets) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    static func writePendingTarget(_ target: SharedPendingShareTarget?) {
+        guard let url = pendingTargetURL else { return }
+        if let target {
+            if let data = try? JSONEncoder().encode(target) {
+                try? data.write(to: url, options: .atomic)
+            }
+        } else {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    /// 读取分享扩展写入的目标；超过有效期的陈旧记录自动忽略。
+    static func readPendingTarget(maxAge: TimeInterval = 300) -> SharedPendingShareTarget? {
+        guard let url = pendingTargetURL,
+              let data = try? Data(contentsOf: url),
+              let target = try? JSONDecoder().decode(SharedPendingShareTarget.self, from: data) else {
+            return nil
+        }
+        if Date().timeIntervalSince(target.createdAt) > maxAge {
+            try? FileManager.default.removeItem(at: url)
+            return nil
+        }
+        return target
     }
 
     static func pendingFiles() -> [URL] {
@@ -325,6 +408,62 @@ final class SharedInboxStore: ObservableObject {
             outcome.requestedInstallChoice = true
         }
         return outcome
+    }
+
+    // MARK: - 分享扩展到子应用
+
+    /// 分享扩展写入的目标（nil 表示由通广铁本体接收）。
+    func pendingSubAppTarget() -> SharedPendingShareTarget? {
+        SharedInboxFiles.readPendingTarget()
+    }
+
+    func clearPendingTarget() {
+        SharedInboxFiles.writePendingTarget(nil)
+    }
+
+    /// 把收件箱中的文件转交给指定子应用的 Documents/Inbox，并返回实际落盘文件供启动 URL。
+    func deliverPendingFiles(to app: SubAppRecord) async -> (files: [URL], outcome: SharedInboxOutcome) {
+        guard !isProcessing else { return ([], SharedInboxOutcome()) }
+        isProcessing = true
+        defer { isProcessing = false }
+
+        let pending = SharedInboxFiles.pendingFiles()
+        SharedInboxFiles.writePendingTarget(nil)
+        guard !pending.isEmpty else {
+            refreshSharedFiles()
+            return ([], SharedInboxOutcome(messages: ["没有收到可发送到「\(app.name)」的分享文件。"]))
+        }
+        guard let inbox = SubAppStore.inboxDirectory(for: app) else {
+            return ([], SharedInboxOutcome(messages: ["无法访问子应用「\(app.name)」的数据目录。"]))
+        }
+
+        var files: [URL] = []
+        var errors: [String] = []
+        for file in pending {
+            let original = SharedInboxFiles.originalName(for: file)
+            let destination = uniqueDestination(in: inbox, name: original)
+            do {
+                try FileManager.default.moveItem(at: file, to: destination)
+                files.append(destination)
+            } catch {
+                do {
+                    try FileManager.default.copyItem(at: file, to: destination)
+                    SharedInboxFiles.remove(file)
+                    files.append(destination)
+                } catch {
+                    errors.append("\(original)：无法发送到子应用")
+                }
+            }
+        }
+        refreshSharedFiles()
+        var outcome = SharedInboxOutcome()
+        if !files.isEmpty {
+            outcome.messages.append("已发送 \(files.count) 个文件到子应用「\(app.name)」")
+        }
+        if !errors.isEmpty {
+            outcome.messages.append("未完成：\n" + errors.joined(separator: "\n"))
+        }
+        return (files, outcome)
     }
 
     /// 取消本次分享导入：删除分享扩展写入的收件箱副本，不执行任何操作。
