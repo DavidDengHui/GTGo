@@ -132,7 +132,7 @@
 - 分发源统一为仓库根目录 `appcast.json`（AltStore / SideStore 源格式）：`apps[].versions` 保留全部历史版本，`apps[].releaseTracks` 拆分为 `stable`（正式版）与 `nightly`（测试版），正式版置顶且 SideStore 默认只读正式版轨道；应用内 `AppUpdateService` 读取同一文件，按「采用测试版本」设置选择正式版或测试版候选。5.x 默认读取 `main` 分支 appcast，6.x 默认读取 `gtgo-side` 分支 appcast；两分支的 `nightly` 轨道保持 5.x / 6.x 测试版并集并按语义版本号降序，保证启用测试版更新时可发现 6 系列新版本。`tools_hub` 评论区只保留该文件的 raw 链接，由工具站抓取渲染，不再单独维护一份源 JSON。
 - IPA 命名统一为 `GTGo-标记-版本号-构建号.ipa`：标记取 `beta`（未指定正式版）或 `release`，版本号为不含标记的主.次.修订（如 `1.3.3`），构建号为 `CURRENT_PROJECT_VERSION`。例：`GTGo-beta-1.3.3-19.ipa`。
 - Release 发布包关闭代码覆盖率（`ENABLE_CODE_COVERAGE=NO`）、开启部署后处理并显式 `strip -S -x`，同时剔除仅 DEBUG 使用的 `DemoContainer` 及相关平铺副本；打包使用 `zip -9`。`Vendor/idevice` 静态库按上游默认 `opt-level="z"` / LTO / `panic="abort"` 构建，无额外体积优化空间。
-- 每次版本更新必须完成 iOS 15.5 与当前最新 iOS（如 iOS 27）模拟器界面/功能测试，将测试报告与截图上传到专用静态测试网站（https://gtgo-test-reports-x4p3ztbu5ya.qoder.website）；网站需支持版本号切换与历史报告归档，测试记录上传后方可发布更新。
+- 每次版本更新只需完成当前最新 iOS（iOS 27 系列，如 iOS 27.2）模拟器界面/功能测试（2026-12-26 起不再要求 iOS 15.5 界面测试），将测试报告与截图上传到专用静态测试网站（https://gtgo-test-reports-x4p3ztbu5ya.qoder.website）；网站需支持版本号切换与历史报告归档，测试记录上传后方可发布更新。
 
 ## 9. 提交前检查清单
 
@@ -143,4 +143,4 @@
 - [ ] 设置页是否只按功能分组、未混入说明文案或教学式长句？
 - [ ] 新增或修改的页面是否已在浅色、深色两种外观下逐页检查（背景、文字、图标、缩略图）？
 - [ ] 版本号与构建号是否按规范更新？
-- [ ] 是否完成 iOS 15.5 与最新 iOS 模拟器测试，并把测试报告/截图上传到静态测试网站（支持版本切换）？
+- [ ] 是否完成最新 iOS 27 模拟器测试，并把测试报告/截图上传到静态测试网站（支持版本切换）？
