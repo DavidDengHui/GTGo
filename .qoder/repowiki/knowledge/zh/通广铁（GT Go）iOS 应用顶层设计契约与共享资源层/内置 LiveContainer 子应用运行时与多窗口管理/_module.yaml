@@ -7,9 +7,9 @@ source_files: []
 depends_on: []
 related_to:
     - path: file_features/subapps
-      reason: subapps 的 SubAppRuntime 调用 guest_runtime 的 GTGuestRuntime.setGuestCertificatePassword/prepareHostEnvironment/relaunchIntoGuest。
+      reason: SubAppRuntime 调用 GuestRuntime 的 GTGuestRuntime.prepareHostEnvironment/prepareGuestBundle/relaunchIntoGuest，并按 LC_HOME_PATH 约定共享 Documents/Applications 目录。
     - path: build
-      reason: build 的无签名 IPA 打包脚本构建 guest_runtime 产物并随主工程打包。
+      reason: scripts/build_guest_runtime.sh 编译 GuestRuntime/Core 与 TweakLoader 源码并打包 GTLiveProcess.appex，build_unsigned_ipa.sh 为其签名。
 kk_module_id: 14ac6d95-e4ae-4783-8544-351d55c78620
 kk_ordinal: 11
 kk_cards:

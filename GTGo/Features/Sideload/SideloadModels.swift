@@ -87,8 +87,8 @@ enum InstalledAppChannel: String, CaseIterable, Codable, Sendable {
 struct InstalledDeviceApp: Identifiable, Hashable, Codable, Sendable {
     let bundleIdentifier: String
     var name: String
-    let version: String
-    let shortVersion: String
+    var version: String
+    var shortVersion: String
     let path: String
     let container: String
     let applicationType: String

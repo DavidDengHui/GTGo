@@ -7,9 +7,9 @@ source_files: []
 depends_on: []
 related_to:
     - path: vendor_idevice
-      reason: location_features 的 LocationEngine/PairingService 经 vendor_idevice 的 C ABI（idevice.h）下发 DVT 位置与配对。
-    - path: file_features
-      reason: file_features 编排层路由到 location_features，location_features 通过 idevice 与 app_core/共享状态协同下发坐标。
+      reason: PairingService/DirectDeviceTunnel/LockdownHeartbeat 导入 idevice 并调用 idevice.h 中的 idevice_pairing_file_from_bytes、idevice_start_session、idevice_from_fd 等 C ABI。
+    - path: attendance_features
+      reason: WeChatJSBridge 读取 UserDefaults 键 fakeLocation.favorites 并解码 Location 模块的 Place 类型作为自定义打卡位置，该键由 BlinkModel 写入。
 kk_module_id: 6d488b33-ef43-481c-b4c5-104f2c7bd8c9
 kk_ordinal: 7
 kk_cards:

@@ -8,10 +8,13 @@ scope:
 source_files: []
 depends_on: []
 related_to:
-    - path: file_features/access_storage_settings
-      reason: access_storage_settings 的存储概览调用 data_services 的 DirectoryStatsStore 懒加载目录统计。
     - path: file_features/home_search_favorites
-      reason: home_search_favorites 的收藏界面读写 data_services 的 FavoritesStore JSON 持久化。
+      reason: FavoritesView.swift 通过 model.favorites 读写 data_services 的 FavoritesStore 提供的 items/remove 收藏接口。
+    - path: sandbox
+      reason: GTGo/Services/FileService.swift 在打包目录时调用 data_services 的 ZipWriter.zip(directory:to:) 生成归档。
+similar_to:
+    - path: vendor_sidesign/libdeflate
+      reason: 两者均为 ZIP/DEFLATE 压缩校验实现（ZipWriter 自实现 ZIP64 流式写包，libdeflate 提供缓冲态 deflate/CRC-32），但前者服务于文件归档导出，后者服务于侧载 IPA 解包。
 kk_module_id: 20d1cab7-2a97-461e-baca-e215bf489207
 kk_ordinal: 4
 kk_cards:

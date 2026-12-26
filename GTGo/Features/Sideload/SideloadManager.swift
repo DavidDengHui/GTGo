@@ -396,8 +396,12 @@ final class SideloadManager: ObservableObject {
         sources = SideloadStore.loadSources()
         seedDefaultSourcesIfNeeded()
         if let cache = SideloadStore.loadInstalledAppsCache() {
-            installedApps = cache.apps
+            let updated = cache.apps.map { Self.applyingCurrentAppVersion(to: $0) }
+            installedApps = updated
             installedAppsLastScannedAt = cache.generatedAt
+            if updated != cache.apps {
+                try? SideloadStore.saveInstalledAppsCache(updated, generatedAt: cache.generatedAt)
+            }
         }
         if let id = activeAccountID, accounts.contains(where: { $0.id == id }) {
             // keep current selection
@@ -756,15 +760,45 @@ final class SideloadManager: ObservableObject {
         top.present(alert, animated: true)
     }
 
+    /// iOS 26/27 的系统设置子页面深链受限：先尝试私有设置链接直达 VPN 与设备管理，
+    /// 失败时只打开「设置 → 通用」入口，避免旧 App-prefs 路径误落到「设置 → App」列表。
+    private static func openSensitiveSettingsURL(_ raw: String) -> Bool {
+        guard let url = URL(string: raw),
+              let rawClass: AnyClass = NSClassFromString("LSApplicationWorkspace"),
+              let workspaceType = rawClass as? NSObject.Type,
+              let workspace = workspaceType.perform(NSSelectorFromString("defaultWorkspace"))?
+                .takeUnretainedValue() as? NSObject else {
+            return false
+        }
+        typealias OpenFn = @convention(c) (AnyObject, Selector, NSURL, NSDictionary?) -> Bool
+        for name in ["openSensitiveURL:withOptions:", "openURL:withOptions:"] {
+            let selector = NSSelectorFromString(name)
+            guard workspace.responds(to: selector) else { continue }
+            let implementation = workspace.method(for: selector)
+            let fn = unsafeBitCast(implementation, to: OpenFn.self)
+            if fn(workspace, selector, url as NSURL, nil) { return true }
+        }
+        return false
+    }
+
     static func openTrustSettings() {
-        let candidates = [
-            "App-prefs:root=General&path=ManagedConfigurationList",
+        let sensitiveCandidates = [
+            "prefs:root=General&path=ManagedConfigurationList",
+            "settings-navigation://com.apple.Settings.General/vpnAndDeviceManagement",
+            "settings-navigation://com.apple.Settings.General/com.apple.settings.general.vpnAndDeviceManagement",
             "App-prefs:root=General&path=VPN",
+            "App-prefs:root=General&path=vpnAndDeviceManagement",
+            "App-prefs:root=General"
+        ]
+        for candidate in sensitiveCandidates {
+            if openSensitiveSettingsURL(candidate) { return }
+        }
+        let publicCandidates = [
             "App-prefs:root=General",
             UIApplication.openSettingsURLString
         ]
         func open(at index: Int) {
-            guard index < candidates.count, let url = URL(string: candidates[index]) else { return }
+            guard index < publicCandidates.count, let url = URL(string: publicCandidates[index]) else { return }
             UIApplication.shared.open(url, options: [:]) { success in
                 if !success {
                     DispatchQueue.main.async { open(at: index + 1) }
@@ -1791,8 +1825,14 @@ final class SideloadManager: ObservableObject {
                 accounts[accountIndex].lastError = nil
                 try SideloadStore.saveAccounts(accounts)
             }
-            if let appIndex = installedApps.firstIndex(where: { $0.bundleIdentifier == item.bundleIdentifier }) {
-                _ = appIndex
+            let renewedIDs = Set([
+                result.signedBundleIdentifier.lowercased(),
+                item.bundleIdentifier.lowercased(),
+                item.signedBundleIdentifier?.lowercased()
+            ].compactMap { $0 })
+            if let appIndex = installedApps.firstIndex(where: { renewedIDs.contains($0.bundleIdentifier.lowercased()) }) {
+                installedApps[appIndex].profileExpiration = result.profile.expirationDate
+                try? SideloadStore.saveInstalledAppsCache(installedApps)
             }
             var doneMessage = silent ? "已自动续签 \(item.name)" : "已续签并安装 \(item.name)"
             if result.didRenameBundleIdentifier {
@@ -2778,10 +2818,28 @@ final class SideloadManager: ObservableObject {
     }
 
     /// 合并本地书库/账户归属，并将书库内应用标记为侧载渠道。
+    /// GT Go 自身条目始终使用当前进程 Info.plist 版本，避免自更新后旧安装列表缓存/系统安装服务仍返回旧版本。
+    private nonisolated static func applyingCurrentAppVersion(to app: InstalledDeviceApp) -> InstalledDeviceApp {
+        let ownIDs = Set([
+            Bundle.main.bundleIdentifier?.lowercased(),
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleIdentifier") as? String
+        ].compactMap { $0?.lowercased() })
+        guard ownIDs.contains(app.bundleIdentifier.lowercased()) else { return app }
+        let short = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let build = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !short.isEmpty else { return app }
+        var updated = app
+        updated.shortVersion = short
+        updated.version = build.isEmpty ? short : build
+        return updated
+    }
+
     private func applyInstalledAppMetadata(_ apps: [InstalledDeviceApp]) -> [InstalledDeviceApp] {
         let libraryIDs = Set(library.map { $0.bundleIdentifier.lowercased() })
         return apps.map { app in
-            var updated = app
+            var updated = Self.applyingCurrentAppVersion(to: app)
             let key = app.bundleIdentifier.lowercased()
             if app.isLeftoverData {
                 if let item = library.first(where: { $0.bundleIdentifier.lowercased() == key }),
@@ -2793,6 +2851,15 @@ final class SideloadManager: ObservableObject {
             }
             if let owner = ownerAppleID(for: updated) {
                 updated.ownerAppleID = owner
+            }
+            if updated.profileExpiration == nil, !updated.isLeftoverData {
+                let signedKey = updated.bundleIdentifier.lowercased()
+                if let expiry = library.first(where: {
+                    $0.bundleIdentifier.lowercased() == signedKey
+                        || $0.signedBundleIdentifier?.lowercased() == signedKey
+                })?.expirationDate {
+                    updated.profileExpiration = expiry
+                }
             }
             return updated
         }
@@ -3310,7 +3377,7 @@ final class SideloadManager: ObservableObject {
             busyText = "正在安装续签后的 GT Go（安装完成后会自动退出，重新打开桌面图标即可）…"
             defaults.set(Date(), forKey: SideloadSettingsKeys.lastScheduledRun)
             SideloadRenewScheduler.scheduleIfNeeded()
-            _ = try await SideloadSigningService.resignAndInstall(
+            let result = try await SideloadSigningService.resignAndInstall(
                 item: item,
                 ipaURL: tempURL,
                 keyStore: ensured.keyStore,
@@ -3329,6 +3396,12 @@ final class SideloadManager: ObservableObject {
                     Task { @MainActor in self?.busyText = "正在续签本机 GT Go：\(text)" }
                 }
             )
+            if let appIndex = installedApps.firstIndex(where: {
+                $0.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame
+            }) {
+                installedApps[appIndex].profileExpiration = result.profile.expirationDate
+                try? SideloadStore.saveInstalledAppsCache(installedApps)
+            }
             statusMessage = "本机 GT Go 已续签，重新打开应用后生效。"
             return true
         } catch {

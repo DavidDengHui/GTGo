@@ -8,16 +8,18 @@ scope:
 source_files: []
 depends_on: []
 related_to:
-    - path: guest_runtime
-      reason: app_core 管理子应用入口与 Dock 回跳，guest_runtime 提供 GTLiveProcess 贴边 Dock 多窗口与 guest 引导。
     - path: support
-      reason: support 的 Siri 快捷指令经 AppRouter 路由跳转到 app_core 定义的核心功能入口。
+      reason: GTGo/Intents/GTIntents.swift 各 AppIntent 均调用 AppRouter.shared.enqueue(...) 投递路由（如 .browse/.searchQuery/.sideload），由 app_core 的 AppRouter 消费。
+    - path: data_services
+      reason: AppModel 持有 data_services 的 FavoritesStore 实例并在打包时调用 ZipWriter.zip(directory:to:forceZIP64:)。
+    - path: location_features
+      reason: GTGoApp.swift 创建 BlinkModel 并在 AppRouter .simulateLocation 回调中调用 blinkModel.performLocationSimulation 下发位置。
     - path: share_extension
-      reason: share_extension 将分享内容写入 group.com.ddh.GTGo 收件箱，app_core 的 GTGoApp.processSharedInboxIfNeeded() 读取并投递目标。
+      reason: ShareViewController 通过 GTShareLauncher 打开 gtgo://shared，由 GTGoApp.swift 的 onOpenURL 处理并触发 processSharedInboxIfNeeded 读取 App Group 收件箱。
+    - path: attendance_features
+      reason: GTGoApp.swift 直接承载 HCMWebViewPage 并经 AppRouter .openHCMPage 与 HCMWebViewPage.openRequestKey 驱动人资页面落页。
     - path: sandbox
-      reason: app_core 的 AppModel.swift 多处实例化 sandbox 的 FileService(access:) 并调用其文件操作。
-    - path: file_features
-      reason: app_core 的 AppModel/AppRouter 承载全局状态与跨入口路由，file_features 以其编排文件、人资与侧载功能并投递待处理动作。
+      reason: GTGo/App/AppModel.swift 多处通过 FileService(access:) 执行列举、搜索、传输等文件操作，FileService 属于 sandbox 模块。
 kk_module_id: 04b2f4bc-374d-4d36-916a-b9c70a9c6ef3
 kk_cards:
     architecture_design:

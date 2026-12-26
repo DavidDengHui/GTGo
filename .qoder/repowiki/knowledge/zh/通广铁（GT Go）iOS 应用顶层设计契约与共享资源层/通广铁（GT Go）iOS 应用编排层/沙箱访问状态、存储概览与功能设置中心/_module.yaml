@@ -8,8 +8,8 @@ scope:
 source_files: []
 depends_on: []
 related_to:
-    - path: sandbox
-      reason: access_storage_settings 的沙箱访问状态与 hotd0g 诊断调用 sandbox 的 FileAccess/FileService。
+    - path: attendance_features
+      reason: AttendanceSettingsView 读写 hcm.webUA/hcm.tabPage/punch.* 等 AppStorage 键并发送 .hcmWebReset 通知，供 HCMWebViewPage 与 WeChatJSBridge 消费。
 kk_module_id: 4928fed5-f676-4715-b955-669bcf0b6736
 kk_ordinal: 2
 kk_cards:

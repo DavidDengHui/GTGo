@@ -6,7 +6,9 @@ scope:
     - GTGo/Intents/
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: attendance_features
+      reason: GTIntents 的 OpenHCMPageIntent 调用 AppRouter.shared.enqueue(.openHCMPage(.mobileSignIn))，最终落页到 attendance_features 的 HCMPage 人资页。
 kk_module_id: 14f19322-b7e9-4545-a831-82c9c7ff929c
 kk_ordinal: 5
 kk_cards:

@@ -106,6 +106,12 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.17.4 信任跳转、自身版本与续签有效期修复
+
+- 信任设置跳转：`SideloadManager.openTrustSettings()` 先通过私有 `LSApplicationWorkspace` 的 `openSensitiveURL:withOptions:`（回退 `openURL:withOptions:`）尝试 `prefs:root=General&path=ManagedConfigurationList`、`settings-navigation://com.apple.Settings.General/vpnAndDeviceManagement` 及完整标识、`App-prefs:root=General&path=VPN`/`vpnAndDeviceManagement`；iOS 27 对第三方子页面深链受限时回退 `App-prefs:root=General`（只进入设置通用入口，避免旧 `ManagedConfigurationList` 落点误跳「设置 → App」列表），仍保留公开 `UIApplication.open` 兜底。
+- GT Go 自身版本：`InstalledDeviceApp.version`/`shortVersion` 改为可变；`SideloadManager.applyingCurrentAppVersion(to:)` 对自身 Bundle ID 条目始终写入 `Bundle.main` 的 `CFBundleShortVersionString`/`CFBundleVersion`，在 `reloadFromDisk` 读取缓存及 `applyInstalledAppMetadata` 扫描合并时生效，并把修正写回缓存；`installedAppsCacheVersion` 3→4 使旧安装列表缓存失效重扫。
+- 续签到期时间持久化：`renewItemUnlocked` 在 `resignAndInstall` 成功后按 `result.signedBundleIdentifier`/原与已签 Bundle ID 找 installedApps 条目写入 `profileExpiration` 并保存缓存；`renewSelf` 同样写回自身条目；`applyInstalledAppMetadata` 在 installedApps 无到期时间时回退匹配书库条目 `expirationDate`，修复书库内应用（如 LiveContainer）续签成功但重启后显示「未读取到描述文件」。
+
 ### 6.17.3 多窗口焦点、导航与图标修复
 
 - 多窗口焦点：`GTGuestWindowManager.focusedController` 跟踪当前焦点；`GTGuestWindowManager.focusWindowController:` 置顶并重排 `GTGuestWindowRootView.hitTest` 观察触摸（异步聚焦），各操作按钮入口先 `focusSelf`；`setFocused:` 将左侧关闭/最小化/最大化 tint 切为 `systemGray3Color`，右侧 `GTGuestCircleActionButton.forcedInactive` 同步置灰；最小化/关闭自动把焦点交给下一个可见窗口，后台窗口操作按钮点击后该窗口置前、原窗口变灰。

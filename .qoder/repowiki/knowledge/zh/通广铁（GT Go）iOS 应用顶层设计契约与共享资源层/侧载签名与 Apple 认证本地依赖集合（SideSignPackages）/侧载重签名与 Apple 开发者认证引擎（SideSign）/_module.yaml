@@ -7,9 +7,9 @@ source_files: []
 depends_on: []
 related_to:
     - path: vendor_sidesign/libdeflate
-      reason: side_sign 的 Archiver/Archive.swift 依赖本地 libdeflate 目标进行压缩/解压。
+      reason: SideSign 的 Archiver/Archive.swift 导入 libdeflate 并调用 libdeflate_crc32 与 libdeflate_deflate_decompress 解包 IPA。
     - path: vendor_sidesign/code_sign_kit
-      reason: side_sign 的 IPA 重签名调用 code_sign_kit 生成 Mach-O CodeDirectory/SuperBlob 与 CMS 签名。
+      reason: SideSign 的 CodeSignerAPI/Certificates/DeveloperPortalAPI 导入 CodeSignKit，使用其 CMS 与 Mach-O 签名能力。
 kk_module_id: 8461adc4-e663-4133-aa38-f8fb90c77cec
 kk_cards:
     architecture_design:

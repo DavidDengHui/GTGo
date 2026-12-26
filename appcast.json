@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.17.4-beta.208",
+              "buildVersion": "208",
+              "date": "2026-12-26T19:10:00Z",
+              "size": 6924413,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.17.4-beta.208/GTGo-beta-6.17.4-208.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.17.4-beta.208/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 修复续签成功后信任跳转误落「设置 → App」列表；优先尝试直达 VPN 与设备管理，系统限制时回退设置通用入口。\n- 修复独立应用列表里 GT Go 自身版本滞后（安装 207 仍显示 206）；始终使用当前运行版本并升级缓存版本重扫。\n- 修复续签后退出重进显示「未读取到描述文件」：书库/自续签结果到期时间写回安装列表缓存，并回退书库到期时间。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.17.3-beta.207",
               "buildVersion": "207",
               "date": "2026-12-26T18:10:00Z",

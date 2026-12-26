@@ -5,7 +5,11 @@ scope:
     - GTGoShare/
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: file_features/subapps
+      reason: ShareViewController 读取 ShareTargets/apps.json 与 icons 目录，而 SubAppShareTargets.swift 写入同一 manifest，构成分享目标同步。
+    - path: build
+      reason: scripts/build_unsigned_ipa.sh 使用 Config/GTGoShare.entitlements 对 PlugIns/GTGoShare.appex 进行重签打包。
 kk_module_id: 7979c750-c0b8-4b23-99c8-b227ea9cdb8b
 kk_ordinal: 10
 kk_cards:

@@ -89,7 +89,7 @@ enum SideloadStore {
         try LocalStore.write(data, to: sourcesURL())
     }
 
-    private static let installedAppsCacheVersion = 3
+    private static let installedAppsCacheVersion = 4
 
     static func loadInstalledAppsCache() -> (apps: [InstalledDeviceApp], generatedAt: Date)? {
         guard let url = try? installedAppsCacheURL(),
