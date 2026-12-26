@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.13.1-beta.200",
+              "buildVersion": "200",
+              "date": "2026-12-25T23:45:00Z",
+              "size": 6688108,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.13.1-beta.200/GTGo-beta-6.13.1-200.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.13.1-beta.200/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 修复独立版 GT Go 点击本机续签误报「LiveContainer 内由宿主负责续签」：不再用宿主子应用环境变量判断 LiveContainer，仅在真实外部 LiveContainer 内才提示。\n- 分享扩展改为接收目标选择面板：可选择由「通广铁」本体接收（自动打开 App 并弹出导入确认窗口），或直接发送到指定子应用（自动启动子应用并把文件放入其收件箱）。\n- 分享面板参考 LiveContainer 改用 LaunchServices 拉起宿主 App，选择目标后自动跳转，不再停在「已保存」手动打开提示。\n- 修复 iOS 27 整页分享面板布局空白与列表沉底。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.13.1-beta.199",
               "buildVersion": "199",
               "date": "2026-12-25T20:32:00Z",
