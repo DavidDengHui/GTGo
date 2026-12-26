@@ -288,6 +288,35 @@ struct AppGroupResponse: Decodable, Sendable {
     let resultString: String?
 }
 
+
+enum DeveloperPortalDateParser {
+    static func parse(_ value: String) -> Date? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+        if let date = iso.date(from: trimmed) { return date }
+        let isoFractional = ISO8601DateFormatter()
+        isoFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = isoFractional.date(from: trimmed) { return date }
+        let formats = [
+            "yyyy-MM-dd'T'HH:mm:ssZ",
+            "yyyy-MM-dd'T'HH:mm:ss.SSSZ",
+            "yyyy-MM-dd HH:mm:ss Z",
+            "yyyy-MM-dd HH:mm:ss zzz",
+            "yyyy-MM-dd"
+        ]
+        for format in formats {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+            formatter.dateFormat = format
+            if let date = formatter.date(from: trimmed) { return date }
+        }
+        return nil
+    }
+}
+
 public struct AppIDPayload: Sendable, Codable, Equatable, Hashable {
     public let appIdId: String?
     public let identifier: String?
@@ -376,19 +405,16 @@ public struct ListedProvisioningProfile: Decodable, Sendable, Identifiable, Equa
         self.type = try container.decodeIfPresent(String.self, forKey: .type)
         self.platform = try container.decodeIfPresent(String.self, forKey: .platform)
 
-        let uuidString = try container.decode(String.self, forKey: .uuid)
-        guard let parsedUUID = UUID(uuidString: uuidString) else {
-            throw DecodingError.dataCorruptedError(forKey: .uuid, in: container, debugDescription: "Invalid UUID format: \(uuidString)")
-        }
-        self.uuid = parsedUUID
+        let uuidString = try? container.decode(String.self, forKey: .uuid)
+        self.uuid = uuidString.flatMap { UUID(uuidString: $0) } ?? UUID()
 
         if let date = try? container.decode(Date.self, forKey: .dateExpire) {
             self.dateExpire = date
         } else if let dateStr = try? container.decode(String.self, forKey: .dateExpire),
-                  let date = ISO8601DateFormatter().date(from: dateStr) {
+                  let date = DeveloperPortalDateParser.parse(dateStr) {
             self.dateExpire = date
         } else {
-            throw DecodingError.dataCorruptedError(forKey: .dateExpire, in: container, debugDescription: "Unable to parse dateExpire as Date or ISO8601 string")
+            throw DecodingError.dataCorruptedError(forKey: .dateExpire, in: container, debugDescription: "Unable to parse dateExpire")
         }
 
         self.appId = try container.decodeIfPresent(AppIDPayload.self, forKey: .appId)
@@ -436,7 +462,7 @@ public struct DownloadedProfileDetails: Decodable, Sendable {
         if let date = try? container.decodeIfPresent(Date.self, forKey: .dateExpire) {
             self.dateExpire = date
         } else if let dateStr = try? container.decodeIfPresent(String.self, forKey: .dateExpire) {
-            self.dateExpire = ISO8601DateFormatter().date(from: dateStr)
+            self.dateExpire = DeveloperPortalDateParser.parse(dateStr)
         } else {
             self.dateExpire = nil
         }

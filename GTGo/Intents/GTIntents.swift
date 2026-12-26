@@ -190,7 +190,7 @@ struct OpenSubAppsIntent: AppIntent {
     init() {}
 
     func perform() async throws -> some IntentResult {
-        await AppRouter.shared.enqueue(.openSubApps)
+        await AppRouter.shared.enqueue(.openAppList)
         return .result()
     }
 }

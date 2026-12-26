@@ -9,9 +9,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: data_services
-      reason: BrowserView.swift 声明 @StateObject private var stats = DirectoryStatsStore() 使用 data_services 的目录统计懒加载缓存。
-    - path: file_features/home_search_favorites
-      reason: HomeView.swift 通过 router.path.append(.browser/.attachments/.imageGallery/.recentlyDeleted) 路由到 browsing_preview_attachments 的浏览与附件视图。
+      reason: BrowserView 使用 data_services 的 DirectoryStatsStore 懒加载目录统计缓存。
 kk_module_id: 1f8441c0-21c5-4f51-b965-b7dea38d908b
 kk_cards:
     architecture_design:

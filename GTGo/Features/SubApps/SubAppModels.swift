@@ -38,6 +38,14 @@ enum SubAppLaunchMode: String, CaseIterable, Codable, Identifiable, Sendable {
     }
 }
 
+/// 子应用重复安装时的处理方式。
+enum SubAppDuplicateMode: Sendable {
+    /// 覆盖安装（更新）：沿用原记录与数据容器。
+    case overwrite
+    /// 全新安装：生成新 Bundle ID 与独立数据容器，可与原版本共存。
+    case fresh
+}
+
 /// 已安装的子应用。安装时保留 IPA 内原始 Bundle ID，不经过 Apple ID 重签，也不占用 App ID 名额。
 struct SubAppRecord: Codable, Identifiable, Hashable, Sendable {
     let id: UUID

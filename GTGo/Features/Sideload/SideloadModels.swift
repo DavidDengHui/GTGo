@@ -100,6 +100,8 @@ struct InstalledDeviceApp: Identifiable, Hashable, Codable, Sendable {
     var usageBytes: Int64? = nil
     var ownerAppleID: String? = nil
     var isLeftoverData: Bool = false
+    /// 安装包 embedded.mobileprovision 的到期时间，用于独立应用列表倒计时。
+    var profileExpiration: Date? = nil
 
     var id: String { bundleIdentifier }
 }

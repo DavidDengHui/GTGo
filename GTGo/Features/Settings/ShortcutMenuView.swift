@@ -73,7 +73,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .browse: return .browse
         case .selfFieldwork: return .openHCMPage(.mobileSignIn)
         case .renew: return .renewSideload(bundleID: SideloadQuickTarget.current)
-        case .appList: return .openSubApps
+        case .appList: return .openAppList
         case .web, .location, .quickAttendance: return nil
         }
     }

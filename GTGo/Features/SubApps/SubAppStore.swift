@@ -107,7 +107,8 @@ enum SubAppStore {
     static func install(ipaURL: URL,
                         existing: SubAppRecord?,
                         sourceItemID: UUID?,
-                        originalFileName: String?) throws -> SubAppRecord {
+                        originalFileName: String?,
+                        freshBundleIdentifier: String? = nil) throws -> SubAppRecord {
         let fm = FileManager.default
         let tempRoot = fm.temporaryDirectory.appendingPathComponent("SubAppInstall-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: tempRoot, withIntermediateDirectories: true)
@@ -132,6 +133,14 @@ enum SubAppStore {
         }
         guard !bundleID.lowercased().hasPrefix("com.apple.") else {
             throw SubAppStoreError.systemAppNotAllowed
+        }
+
+        var installedBundleID = bundleID
+        if let fresh = freshBundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !fresh.isEmpty,
+           fresh.caseInsensitiveCompare(bundleID) != .orderedSame {
+            try BundleIDRewriter.updateBundleIdentifier(infoPlistURL: plistURL, to: fresh)
+            installedBundleID = fresh
         }
 
         let displayName = (plist["CFBundleDisplayName"] as? String)
@@ -160,7 +169,7 @@ enum SubAppStore {
 
         let dataContainer = dataRoot.appendingPathComponent(dataFolderName, isDirectory: true)
         try ensureDataContainer(at: dataContainer)
-        try writeLCContainerInfo(in: dataContainer, bundleIdentifier: bundleID)
+        try writeLCContainerInfo(in: dataContainer, bundleIdentifier: installedBundleID)
         let iconRelativePath = resolveIconRelativePath(in: destination, plist: plist)
         try writeLCAppInfo(in: destination, dataFolderName: dataFolderName)
 
@@ -169,7 +178,7 @@ enum SubAppStore {
 
         return SubAppRecord(
             id: recordID,
-            bundleIdentifier: bundleID,
+            bundleIdentifier: installedBundleID,
             name: displayName,
             version: version,
             build: build,

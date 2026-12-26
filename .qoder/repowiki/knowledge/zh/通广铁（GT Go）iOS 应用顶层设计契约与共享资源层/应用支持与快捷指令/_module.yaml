@@ -6,7 +6,15 @@ scope:
     - GTGo/Intents/
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: location_features
+      reason: StartLocationSimulationIntent 调用 AppRouter.enqueue(.simulateLocation(...))，将参数路由至 location_features 的位置模拟入口。
+    - path: attendance_features
+      reason: SelfFieldworkIntent 调用 AppRouter.enqueue(.openHCMPage(.mobileSignIn))，路由打开 attendance_features 的 HCMWebViewPage 移动签到页。
+    - path: file_features/subapps
+      reason: OpenSubAppsIntent/LaunchSubAppIntent 调用 AppRouter.enqueue(.launchSubApp(bundleID:mode:))，启动 subapps 的子应用。
+    - path: file_features/home_search_favorites
+      reason: SearchFilesIntent/OpenFavoritesIntent 调用 AppRouter.enqueue(.searchQuery/.favorites)，导航至 home_search_favorites 的搜索与收藏界面。
 kk_module_id: 14f19322-b7e9-4545-a831-82c9c7ff929c
 kk_ordinal: 5
 kk_cards:

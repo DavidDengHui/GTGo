@@ -7,7 +7,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: vendor_sidesign/side_sign
-      reason: SideSign/Package.swift 依赖 ../GSACryptoKit，DeveloperPortal/Authentication.swift import GSACryptoKit 执行 SRP-6a Apple 认证。
+      reason: SideSign 的 CLI SessionManager/DeviceDataManager import GSACryptoKit 使用 SRP-6a 完成 GSA 认证。
 kk_module_id: 2023a2e2-22ed-4d15-995d-7a6dbda57b7f
 kk_ordinal: 2
 kk_cards:

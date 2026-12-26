@@ -66,7 +66,7 @@ if [ -d "$STAGE_APP/PlugIns/GTGoShare.appex" ]; then
 fi
 if [ -d "$STAGE_APP/PlugIns/GTLiveProcess.appex" ]; then
   xattr -cr "$STAGE_APP/PlugIns/GTLiveProcess.appex"
-  codesign -f -s - "$STAGE_APP/PlugIns/GTLiveProcess.appex"
+  codesign -f -s - --entitlements "$ROOT/Config/GTGo.entitlements" "$STAGE_APP/PlugIns/GTLiveProcess.appex"
 fi
 if [ -f "$STAGE_APP/Frameworks/TweakLoader.dylib" ]; then
   xattr -cr "$STAGE_APP/Frameworks/TweakLoader.dylib"

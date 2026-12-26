@@ -167,6 +167,30 @@ final class GTGoUITests: XCTestCase {
         attach("appListSheet")
     }
 
+    func testAppListShortcutOpensSideloadAndShowsInstalledApps() throws {
+        app.launchEnvironment["GT_SIDELOAD_DEMO"] = "1"
+        app.launchEnvironment["GT_DEMO_SCREEN"] = "settings"
+        app.launchEnvironment["GT_DEBUG_OPEN_URL"] = "gtgo://applist"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["侧载"].waitForExistence(timeout: 35), "应用列表快捷入口应强制进入侧载页")
+        XCTAssertTrue(app.staticTexts["示例应用"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["已安装示例"].waitForExistence(timeout: 8), "已安装的当前账号侧载应用应出现在独立应用列表")
+        let expiry = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '剩余 5 天'")).firstMatch
+        XCTAssertTrue(expiry.waitForExistence(timeout: 5), "已安装应用应显示有效期倒计时")
+        attach("appListOpensSideload")
+    }
+
+    func testAccountAppsShowsExpiryCountdown() throws {
+        app.launchEnvironment["GT_SIDELOAD_DEMO"] = "1"
+        app.launchEnvironment["GT_DEBUG_OPEN_URL"] = "gtgo://applist"
+        app.launchEnvironment["GT_SHOW_ACCOUNT_APPS"] = "1"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["账户应用"].waitForExistence(timeout: 35))
+        let countdown = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '剩余 7 天' OR label CONTAINS '剩余 4 天'")).firstMatch
+        XCTAssertTrue(countdown.waitForExistence(timeout: 8), "账户应用应显示描述文件有效期倒计时")
+        attach("accountAppExpiry")
+    }
+
     func testInstalledAppsSelectionControls() throws {
         app.launchEnvironment["GT_SIDELOAD_DEMO"] = "1"
         app.launchEnvironment["GT_DEMO_SCREEN"] = "sideload"

@@ -83,10 +83,47 @@ static NSString *GTPatchExecutableAndExtensions(NSString *appPath,
         return @"找不到子应用可执行文件";
     }
 
-    int currentPatchRevision = 7;
+    int currentPatchRevision = 8;
     BOOL needPatch = [appInfo[@"LCPatchRevision"] intValue] < currentPatchRevision;
     if (!needPatch) {
         return nil;
+    }
+
+    // iOS 26+ 对以新 SDK 构建且缺少场景清单的 App 会直接以 UIScene 生命周期检查终止；
+    // 子应用小窗口在扩展进程中运行，需补最小场景清单（TweakLoader 负责旧式 AppDelegate 兼容）。
+    BOOL needsSceneManifest = NO;
+    if (@available(iOS 26.0, *)) {
+        if (![plist[@"UIApplicationSceneManifest"] isKindOfClass:NSDictionary.class]) {
+            NSMutableDictionary *updatedPlist = [plist mutableCopy];
+            updatedPlist[@"UIApplicationSceneManifest"] = @{
+                @"UIApplicationSupportsMultipleScenes": @NO,
+                @"UISceneConfigurations": @{
+                    @"UIWindowSceneSessionRoleApplication": @[
+                        @{
+                            @"UISceneConfigurationName": @"Default Configuration",
+                            @"UISceneDelegateClassName": @"GTGuestSceneDelegate"
+                        }
+                    ]
+                }
+            };
+            NSString *infoPath = [appPath stringByAppendingPathComponent:@"Info.plist"];
+            NSData *originalData = [NSData dataWithContentsOfFile:infoPath];
+            NSPropertyListFormat format = NSPropertyListXMLFormat_v1_0;
+            if (originalData) {
+                (void)[NSPropertyListSerialization propertyListWithData:originalData
+                                                                options:0
+                                                                 format:&format
+                                                                  error:nil];
+            }
+            NSData *updatedData = [NSPropertyListSerialization dataWithPropertyList:updatedPlist
+                                                                             format:format
+                                                                            options:0
+                                                                              error:nil];
+            if (updatedData) {
+                [updatedData writeToFile:infoPath atomically:YES];
+                needsSceneManifest = YES;
+            }
+        }
     }
 
     // copy-delete-move to avoid kernel cached signature on the old inode
@@ -194,6 +231,9 @@ static NSString *GTPatchExecutableAndExtensions(NSString *appPath,
              atomically:YES];
     }
 
+    if (needsSceneManifest) {
+        appInfo[@"GTInjectedSceneManifest"] = @YES;
+    }
     appInfo[@"LCPatchRevision"] = @(currentPatchRevision);
     return nil;
 }
@@ -264,7 +304,7 @@ static NSString *GTPatchExecutableAndExtensions(NSString *appPath,
             appInfo[@"doUseLCBundleId"] = @NO;
             appInfo[@"doSymlinkInbox"] = @NO;
 
-            BOOL wasPatched = [appInfo[@"LCPatchRevision"] intValue] >= 7;
+            BOOL wasPatched = [appInfo[@"LCPatchRevision"] intValue] >= 8;
             NSString *patchError = GTPatchExecutableAndExtensions(bundlePath, appInfo, plist);
             if (patchError.length) {
                 dispatch_async(dispatch_get_main_queue(), ^{

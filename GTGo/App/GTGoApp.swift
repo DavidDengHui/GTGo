@@ -376,7 +376,9 @@ struct RootView: View {
             }
             AppRouter.shared.goToDevicePairing()
         case "sideload":
-            switchToTab(.sideload)
+            router.enqueue(.sideload)
+        case "applist":
+            router.enqueue(.openAppList)
         case "subapps", "subapp", "runsubapp", "run-subapp":
             let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
             let queryKeys = ["bundle-id", "bundleId", "bundleID", "bundle", "id"]
@@ -428,7 +430,7 @@ struct RootView: View {
         // 位置类动作不依赖文件访问：冷启动时即使沙箱访问尚未解析也立即执行
         if !model.isResolved {
             switch pending {
-            case .openHCMPage, .simulateLocation, .renewSideload, .openSubApps, .launchSubApp:
+            case .openHCMPage, .simulateLocation, .renewSideload, .openSubApps, .openAppList, .launchSubApp:
                 break
             default:
                 return
@@ -474,12 +476,14 @@ struct RootView: View {
                 }
             }
         case .sideload:
-            switchToTab(.sideload)
+            openSideloadForcingPresentation()
         case .sharedFiles:
             switchToTab(.files)
             router.showSharedFiles = true
         case .openSubApps:
             openSubAppsListForcingPresentation()
+        case .openAppList:
+            openSideloadForcingPresentation()
         case .launchSubApp(let bundleID, let mode):
             switchToTab(.sideload)
             router.requestSubAppLaunch(bundleID: bundleID, mode: mode)
@@ -490,7 +494,7 @@ struct RootView: View {
     /// - 分享面板选择了子应用：把文件转交到子应用 Inbox 并自动启动该子应用；
     /// - 选择了本体（或未指定目标）：展示确认框列出将执行的操作，确认后再导入。
     /// 快捷菜单「应用列表」：无论当前处于哪个 Tab 或正在展示其他弹层，都强制打开子应用列表抽屉。
-    private func openSubAppsListForcingPresentation() {
+    private func openSideloadForcingPresentation() {
         model.share = nil
         model.chatSelection = nil
         model.info = nil
@@ -500,7 +504,24 @@ struct RootView: View {
         router.showSharedFiles = false
         router.pendingSubAppLaunch = nil
         sideload.installChoiceRequest = nil
-        switchToTab(.sideload)
+        router.showSubAppsSheet = false
+        if !AppTab.sideload.isEnabled() {
+            AppTab.sideload.setEnabled(true)
+            router.relaunch()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                switchToTab(.sideload)
+            }
+        } else {
+            switchToTab(.sideload)
+        }
+    }
+
+    private func openSubAppsListForcingPresentation() {
+        openSideloadForcingPresentation()
+        if !AppTab.sideload.isEnabled() {
+            AppTab.sideload.setEnabled(true)
+            router.relaunch()
+        }
         DispatchQueue.main.async {
             router.showSubAppsSheet = true
         }

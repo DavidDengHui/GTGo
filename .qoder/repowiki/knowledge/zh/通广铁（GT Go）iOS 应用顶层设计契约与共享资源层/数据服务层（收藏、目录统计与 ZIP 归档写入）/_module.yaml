@@ -7,7 +7,9 @@ scope:
     - GTGo/Services/ZipWriter.swift
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: sandbox
+      reason: sandbox 的 FileService 打包目录时调用 data_services 的 ZipWriter.zip(directory:to:) 生成归档。
 kk_module_id: 20d1cab7-2a97-461e-baca-e215bf489207
 kk_ordinal: 4
 kk_cards:

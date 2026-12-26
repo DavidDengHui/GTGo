@@ -33,7 +33,7 @@ static BOOL GTGuestHandleAppListShortcut(UIApplicationShortcutItem *item) {
     NSString *action = [item.type substringFromIndex:[@"com.ddh.GTGo.action." length]];
     if (![action isEqualToString:@"appList"]) return NO;
     void (^proceed)(void) = ^{
-        [NSClassFromString(@"LCSharedUtils") handleGTGoDeepLinkFromGuest:[NSURL URLWithString:@"gtgo://subapps"]];
+        [NSClassFromString(@"LCSharedUtils") handleGTGoDeepLinkFromGuest:[NSURL URLWithString:@"gtgo://applist"]];
     };
     dispatch_async(dispatch_get_main_queue(), ^{
         UIViewController *top = GTGuestTopViewController();

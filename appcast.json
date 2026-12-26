@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.16.0-beta.203",
+              "buildVersion": "203",
+              "date": "2026-12-26T08:50:00Z",
+              "size": 6785076,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.16.0-beta.203/GTGo-beta-6.16.0-203.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.16.0-beta.203/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 修复子应用小窗口闪退：iOS 26+ 为缺少场景清单的旧式子应用自动注入最小 UIScene 配置与兼容 SceneDelegate，小窗口扩展补充 App Group 权限。\n- 独立应用列表纳入本机当前账号签名的已安装侧载应用（GT Go、LiveContainer 等），支持直接读取已安装 .app 重签续签（沿用旧 Bundle ID 不追加后缀）、卸载与详情；续签全部与定时续签也覆盖已安装应用与 GT Go 自续签。\n- 账户应用（App ID）列表显示描述文件有效期倒计时；描述文件解析兼容多种日期格式与 UUID 缺失。\n- 应用快捷菜单「应用列表」改为直接进入侧载功能页，侧载 Tab 未启用时自动启用。\n- 子应用安装检测重复并提供覆盖安装（更新）/全新安装（新 Bundle ID 与独立数据容器）选择。\n- 子应用长按/菜单新增「发送到桌面快捷方式」，自动生成带图标的 WebClip 配置描述文件。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.15.0-beta.202",
               "buildVersion": "202",
               "date": "2026-12-26T06:32:30Z",

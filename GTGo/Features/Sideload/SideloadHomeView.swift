@@ -13,6 +13,8 @@ struct SideloadHomeView: View {
     @State private var showAccountApps = false
     @State private var showSources = false
     @State private var selectedItemID: UUID?
+    @State private var selectedInstalledBundleID: String?
+    @State private var pendingUninstallApp: InstalledDeviceApp?
 
     var body: some View {
         List {
@@ -29,6 +31,11 @@ struct SideloadHomeView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .task {
+            if manager.installedApps.isEmpty && !manager.installedAppsScanning {
+                await manager.refreshInstalledApps()
+            }
+        }
         .navigationTitle("侧载")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
@@ -76,6 +83,9 @@ struct SideloadHomeView: View {
             }
             if env["GT_SHOW_SUBAPPS"] != nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { router.openSubAppsList() }
+            }
+            if env["GT_SHOW_SUBAPP_SHORTCUT"] != nil, let app = subApps.apps.first {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 11.5) { sendToHomeScreen(app) }
             }
             if let sourceURL = env["GT_SOURCE_ADD_URL"], !sourceURL.isEmpty {
                 Task {
@@ -161,6 +171,35 @@ struct SideloadHomeView: View {
         )) { item in
             SideloadAppDetailView(manager: manager, itemID: item.id)
         }
+        .sheet(item: Binding(
+            get: { selectedInstalledBundleID.flatMap { id in
+                manager.installedApps.first { $0.bundleIdentifier == id }
+            } },
+            set: { selectedInstalledBundleID = $0?.bundleIdentifier }
+        )) { app in
+            InstalledSideloadAppDetailView(manager: manager, bundleID: app.bundleIdentifier)
+        }
+        .confirmationDialog(
+            pendingUninstallApp.map { "卸载「\($0.name)」？" } ?? "卸载应用？",
+            isPresented: Binding(
+                get: { pendingUninstallApp != nil },
+                set: { if !$0 { pendingUninstallApp = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("卸载应用", role: .destructive) {
+                guard let target = pendingUninstallApp else { return }
+                pendingUninstallApp = nil
+                Task { _ = await manager.uninstall(bundleID: target.bundleIdentifier) }
+            }
+            Button("取消", role: .cancel) { pendingUninstallApp = nil }
+        } message: {
+            if let target = pendingUninstallApp {
+                Text(target.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame
+                     ? "将卸载当前正在运行的 GT Go，卸载完成后应用会退出；数据将一并移除。"
+                     : "将卸载 \(target.name) 并移除其应用数据，且无法恢复。")
+            }
+        }
         .alert("操作未完成", isPresented: Binding(
             get: { manager.errorMessage != nil },
             set: { if !$0 { manager.errorMessage = nil } }
@@ -193,74 +232,18 @@ struct SideloadHomeView: View {
     }
 
     private var librarySection: some View {
-        Section {
-            if manager.library.isEmpty {
-                Text("暂无独立应用")
+        let installedExtras = manager.managedInstalledSideloadApps
+        return Section {
+            if manager.library.isEmpty && installedExtras.isEmpty {
+                Text(manager.installedAppsScanning ? "正在扫描本机已安装应用…" : "暂无独立应用")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(manager.library) { item in
-                    HStack(spacing: 10) {
-                        Button {
-                            selectedItemID = item.id
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "shippingbox.fill")
-                                    .foregroundStyle(Theme.accent)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.name)
-                                        .foregroundStyle(.primary)
-                                    Text("\(item.bundleIdentifier) · \(item.version)")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 8)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        Button {
-                            if item.expirationDate != nil {
-                                Task { _ = await manager.renewItem(id: item.id) }
-                            } else {
-                                manager.requestInstallChoice(for: [item.id])
-                            }
-                        } label: {
-                            if manager.activeInstallItemID == item.id {
-                                HStack(spacing: 4) {
-                                    ProgressView()
-                                        .controlSize(.mini)
-                                    Text("安装中")
-                                        .font(.caption.weight(.semibold))
-                                }
-                                .foregroundStyle(Theme.accent)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(Theme.accent.opacity(0.16), in: Capsule())
-                            } else if item.expirationDate != nil {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "clock")
-                                        .font(.caption2)
-                                    Text(expiryLabel(item))
-                                        .font(.caption.weight(.semibold))
-                                }
-                                .foregroundStyle(expiryColor(item))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(expiryColor(item).opacity(0.12), in: Capsule())
-                            } else {
-                                Text("安装")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Theme.accent)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(Theme.accent.opacity(0.12), in: Capsule())
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(manager.isBusy)
-                        .accessibilityLabel(manager.activeInstallItemID == item.id ? "正在安装 \(item.name)" : (item.expirationDate != nil ? "续签 \(item.name)，\(expiryLabel(item))" : "安装 \(item.name)"))
-                    }
+                    libraryRow(item)
+                }
+                ForEach(installedExtras) { app in
+                    installedRow(app)
                 }
                 Button {
                     Task { await manager.renewAll(force: true, silent: false) }
@@ -277,7 +260,176 @@ struct SideloadHomeView: View {
         } header: {
             Text("独立应用")
         } footer: {
-            Text("右上角 + 安装 IPA；长按 + 可从 URL 安装。")
+            Text("右上角 + 安装 IPA；长按 + 可从 URL 安装。本机由当前账号签名的侧载应用也会显示在此，支持续签与卸载。")
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func libraryRow(_ item: SideloadedIPA) -> some View {
+        let installed = manager.installedApp(matching: item)
+        let expiry = item.expirationDate ?? installed?.profileExpiration
+        let busy = manager.activeInstallItemID == item.id
+            || (installed.map { manager.activeRenewBundleID == $0.bundleIdentifier } ?? false)
+        return HStack(spacing: 10) {
+            Button {
+                selectedItemID = item.id
+            } label: {
+                HStack(spacing: 12) {
+                    AppIconView(image: nil, name: item.name)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.name)
+                            .foregroundStyle(.primary)
+                        Text("\(item.bundleIdentifier) · \(item.version)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button {
+                if item.expirationDate != nil {
+                    Task { _ = await manager.renewItem(id: item.id) }
+                } else if let installed {
+                    Task { _ = await manager.renewInstalledApp(installed) }
+                } else {
+                    manager.requestInstallChoice(for: [item.id])
+                }
+            } label: {
+                if busy {
+                    busyBadge
+                } else if let expiry {
+                    expiryBadge(expiry)
+                } else if installed != nil {
+                    actionBadge("续签")
+                } else {
+                    actionBadge("安装")
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(manager.isBusy)
+            .accessibilityLabel(busy ? "正在续签 \(item.name)" : (expiry != nil ? "续签 \(item.name)，\(expiryText(expiry))" : "安装 \(item.name)"))
+        }
+        .contextMenu {
+            Button {
+                if item.expirationDate != nil {
+                    Task { _ = await manager.renewItem(id: item.id) }
+                } else if let installed {
+                    Task { _ = await manager.renewInstalledApp(installed) }
+                } else {
+                    manager.requestInstallChoice(for: [item.id])
+                }
+            } label: {
+                Label(expiry != nil || installed != nil ? "续签" : "安装",
+                      systemImage: expiry != nil || installed != nil ? "arrow.triangle.2.circlepath" : "arrow.down.circle")
+            }
+            if let installed {
+                Button(role: .destructive) {
+                    pendingUninstallApp = installed
+                } label: {
+                    Label("卸载", systemImage: "trash")
+                }
+            }
+        }
+    }
+
+    private func installedRow(_ app: InstalledDeviceApp) -> some View {
+        let busy = manager.activeRenewBundleID == app.bundleIdentifier
+        let version = app.shortVersion.isEmpty ? app.version : app.shortVersion
+        return HStack(spacing: 10) {
+            Button {
+                selectedInstalledBundleID = app.bundleIdentifier
+            } label: {
+                HStack(spacing: 12) {
+                    AppIconView(image: nil, name: app.name)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(app.name)
+                            .foregroundStyle(.primary)
+                        Text("\(app.bundleIdentifier) · \(version.isEmpty ? "—" : version)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Text("已安装 · 当前账号签名")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button {
+                Task { _ = await manager.renewInstalledApp(app) }
+            } label: {
+                if busy {
+                    busyBadge
+                } else if let expiry = app.profileExpiration {
+                    expiryBadge(expiry)
+                } else {
+                    actionBadge("续签")
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(manager.isBusy)
+            .accessibilityLabel(busy ? "正在续签 \(app.name)" : (app.profileExpiration != nil ? "续签 \(app.name)，\(expiryText(app.profileExpiration))" : "续签 \(app.name)"))
+        }
+        .contextMenu {
+            Button {
+                Task { _ = await manager.renewInstalledApp(app) }
+            } label: {
+                Label("续签", systemImage: "arrow.triangle.2.circlepath")
+            }
+            Button(role: .destructive) {
+                pendingUninstallApp = app
+            } label: {
+                Label("卸载", systemImage: "trash")
+            }
+        }
+    }
+
+    private var busyBadge: some View {
+        HStack(spacing: 4) {
+            ProgressView()
+                .controlSize(.mini)
+            Text("续签中")
+                .font(.caption.weight(.semibold))
+        }
+        .foregroundStyle(Theme.accent)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Theme.accent.opacity(0.16), in: Capsule())
+    }
+
+    private func expiryBadge(_ date: Date) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "clock")
+                .font(.caption2)
+            Text(expiryText(date))
+                .font(.caption.weight(.semibold))
+        }
+        .foregroundStyle(expiryColor(date))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(expiryColor(date).opacity(0.12), in: Capsule())
+    }
+
+    private func actionBadge(_ text: String) -> some View {
+        Text(text)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Theme.accent)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Theme.accent.opacity(0.12), in: Capsule())
+    }
+
+    private func sendToHomeScreen(_ app: SubAppRecord) {
+        if let url = SubAppHomeShortcut.makeProfile(for: app) {
+            SubAppShortcutPresenter.present(url)
+        } else {
+            subApps.errorMessage = "生成桌面快捷方式描述文件失败。"
         }
     }
 
@@ -311,6 +463,11 @@ struct SideloadHomeView: View {
                             } label: {
                                 Label("小窗口启动", systemImage: SubAppLaunchMode.window.symbol)
                             }
+                            Button {
+                                sendToHomeScreen(app)
+                            } label: {
+                                Label("发送到桌面快捷方式", systemImage: "square.and.arrow.up.on.square")
+                            }
                         } label: {
                             Image(systemName: "play.circle.fill")
                                 .font(.title2)
@@ -322,6 +479,23 @@ struct SideloadHomeView: View {
                     .contentShape(Rectangle())
                     .onTapGesture {
                         router.requestSubAppLaunch(bundleID: app.bundleIdentifier, mode: .fullscreen)
+                    }
+                    .contextMenu {
+                        Button {
+                            router.requestSubAppLaunch(bundleID: app.bundleIdentifier, mode: .fullscreen)
+                        } label: {
+                            Label("全屏启动", systemImage: SubAppLaunchMode.fullscreen.symbol)
+                        }
+                        Button {
+                            router.requestSubAppLaunch(bundleID: app.bundleIdentifier, mode: .window)
+                        } label: {
+                            Label("小窗口启动", systemImage: SubAppLaunchMode.window.symbol)
+                        }
+                        Button {
+                            sendToHomeScreen(app)
+                        } label: {
+                            Label("发送到桌面快捷方式", systemImage: "square.and.arrow.up.on.square")
+                        }
                     }
                 }
             }
@@ -443,15 +617,15 @@ struct SideloadHomeView: View {
         }
     }
 
-    private func expiryLabel(_ item: SideloadedIPA) -> String {
-        guard let date = item.expirationDate else { return "未安装" }
+    private func expiryText(_ date: Date?) -> String {
+        guard let date else { return "未安装" }
         if date <= Date() { return "已到期" }
         let days = max(0, Int(ceil(date.timeIntervalSinceNow / 86400)))
         return days == 0 ? "即将到期" : "剩余 \(days) 天"
     }
 
-    private func expiryColor(_ item: SideloadedIPA) -> Color {
-        guard let date = item.expirationDate else { return .secondary }
+    private func expiryColor(_ date: Date?) -> Color {
+        guard let date else { return .secondary }
         if date <= Date() { return BlinkTheme.danger }
         if date.timeIntervalSinceNow <= 24 * 3600 { return BlinkTheme.warning }
         return .secondary
@@ -1754,6 +1928,113 @@ struct SideloadSourceAppDetailView: View {
     }
 }
 
+struct InstalledSideloadAppDetailView: View {
+    @ObservedObject var manager: SideloadManager
+    let bundleID: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var showUninstallConfirm = false
+
+    private var app: InstalledDeviceApp? {
+        manager.installedApps.first {
+            $0.bundleIdentifier.caseInsensitiveCompare(bundleID) == .orderedSame
+        }
+    }
+
+    var body: some View {
+        CompatNavigationStack {
+            List {
+                if let app {
+                    let isSelf = app.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame
+                    Section {
+                        CompatLabeledContent("名称", value: app.name)
+                        CompatLabeledContent("Bundle ID", value: app.bundleIdentifier)
+                        CompatLabeledContent("版本", value: app.shortVersion.isEmpty ? (app.version.isEmpty ? "—" : app.version) : app.shortVersion)
+                        CompatLabeledContent("签名账号", value: manager.ownerAppleID(for: app) ?? app.ownerAppleID ?? "未知")
+                        if let team = app.teamIdentifier, !team.isEmpty {
+                            CompatLabeledContent("签名团队", value: team)
+                        }
+                        CompatLabeledContent("有效期", value: installedExpiryText(app))
+                    } header: {
+                        Text("已安装应用")
+                    }
+
+                    Section {
+                        Button {
+                            Task { _ = await manager.renewInstalledApp(app) }
+                        } label: {
+                            HStack(spacing: 8) {
+                                if manager.isBusy {
+                                    ProgressView().controlSize(.small)
+                                }
+                                Label(isSelf ? "续签本机 GT Go" : "续签并覆盖安装",
+                                      systemImage: "arrow.triangle.2.circlepath")
+                            }
+                        }
+                        .disabled(manager.isBusy)
+                        Button(role: .destructive) {
+                            showUninstallConfirm = true
+                        } label: {
+                            Label("卸载应用", systemImage: "trash")
+                        }
+                        .disabled(manager.isBusy)
+                    } header: {
+                        Text("操作")
+                    } footer: {
+                        Text(isSelf
+                             ? "自续签会重新签名并覆盖安装 GT Go，安装完成后应用会退出，重新打开桌面图标即可。"
+                             : "续签直接使用已安装的 .app 包重签并覆盖安装，沿用原 Bundle ID 与数据容器，不会追加新后缀。")
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else {
+                    Section {
+                        Text("该应用已不在本机应用列表，可能已被卸载。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("应用详情")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+        .compatSheetDetentsMediumLarge()
+        .compatSheetDragIndicator()
+        .confirmationDialog("卸载「\(app?.name ?? "")」？",
+                            isPresented: $showUninstallConfirm,
+                            titleVisibility: .visible) {
+            Button("卸载应用", role: .destructive) {
+                let target = bundleID
+                Task {
+                    if await manager.uninstall(bundleID: target) {
+                        dismiss()
+                    }
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text(app?.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame
+                 ? "将卸载当前正在运行的 GT Go，卸载完成后应用会退出；数据将一并移除。"
+                 : "将卸载该应用并移除其应用数据，且无法恢复。")
+        }
+    }
+
+    private func installedExpiryText(_ app: InstalledDeviceApp) -> String {
+        guard let date = app.profileExpiration ?? SelfAppProfile.current().expirationDate,
+              app.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame || app.profileExpiration != nil else {
+            return "未读取到描述文件"
+        }
+        if date <= Date() { return "已到期（\(date.formatted(date: .abbreviated, time: .shortened))）" }
+        let days = max(0, Int(ceil(date.timeIntervalSinceNow / 86400)))
+        let remaining = days == 0 ? "即将到期" : "剩余 \(days) 天"
+        return "\(remaining) · 到期 \(date.formatted(date: .abbreviated, time: .shortened))"
+    }
+}
+
 struct AccountAppsSheet: View {
     @ObservedObject var manager: SideloadManager
     @Environment(\.dismiss) private var dismiss
@@ -1847,11 +2128,17 @@ struct AccountAppsSheet: View {
     }
 
     private func profileSummary(for app: SideloadAccountApp) -> String {
-        guard app.profileCount > 0 else { return "暂无有效描述文件" }
-        if let expiry = app.latestExpiration {
-            return "描述文件 \(app.profileCount) 个 · 到期 \(Self.expiryFormatter.string(from: expiry))"
+        guard let expiry = app.latestExpiration else {
+            return app.profileCount > 0 ? "描述文件 \(app.profileCount) 个" : "暂无有效描述文件"
         }
-        return "描述文件 \(app.profileCount) 个"
+        let count = app.profileCount > 0 ? "描述文件 \(app.profileCount) 个 · " : ""
+        let dateText = Self.expiryFormatter.string(from: expiry)
+        if expiry <= Date() {
+            return "\(count)已到期（\(dateText)）"
+        }
+        let days = max(0, Int(ceil(expiry.timeIntervalSinceNow / 86400)))
+        let remaining = days == 0 ? "不足 1 天" : "剩余 \(days) 天"
+        return "\(count)\(remaining) · 到期 \(dateText)"
     }
 }
 

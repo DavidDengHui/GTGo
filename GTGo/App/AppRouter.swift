@@ -32,6 +32,7 @@ enum PendingAction: Equatable {
     case sideload
     case sharedFiles
     case openSubApps
+    case openAppList
     case launchSubApp(bundleID: String, mode: SubAppLaunchMode)
 }
 

@@ -48,9 +48,30 @@ final class SubAppManager: ObservableObject {
         }
     }
 
+    /// 判断 IPA 书库中的安装包是否已存在相同 Bundle ID 的子应用。
+    func duplicateItems(for itemIDs: [UUID]) -> [SideloadedIPA] {
+        let library = SideloadManager.shared.library
+        return itemIDs.compactMap { id in
+            library.first(where: { $0.id == id })
+        }.filter { item in
+            apps.contains { $0.bundleIdentifier.caseInsensitiveCompare(item.bundleIdentifier) == .orderedSame }
+        }
+    }
+
+    private func makeFreshBundleIdentifier(original: String) -> String {
+        let used = Set(apps.map { $0.bundleIdentifier.lowercased() }
+            + SideloadManager.shared.library.map { $0.bundleIdentifier.lowercased() })
+        var candidate = ""
+        repeat {
+            let code = BundleIDRewriter.shortCode(UUID().uuidString)
+            candidate = "\(original).GTGo\(code)"
+        } while used.contains(candidate.lowercased())
+        return candidate
+    }
+
     /// 从 IPA 书库把指定安装包安装为子应用（保留原始 Bundle ID，不走 Apple ID 重签）。
     @discardableResult
-    func install(itemIDs: [UUID]) async -> Bool {
+    func install(itemIDs: [UUID], duplicateMode: SubAppDuplicateMode = .overwrite) async -> Bool {
         guard !itemIDs.isEmpty else { return false }
         guard !isBusy else {
             errorMessage = "正在处理中，请稍后再试。"
@@ -81,11 +102,15 @@ final class SubAppManager: ObservableObject {
                 let existing = apps.first {
                     $0.bundleIdentifier.caseInsensitiveCompare(item.bundleIdentifier) == .orderedSame
                 }
+                let reuseExisting: SubAppRecord? = existing != nil && duplicateMode == .overwrite ? existing : nil
+                let freshID: String? = existing != nil && duplicateMode == .fresh
+                    ? makeFreshBundleIdentifier(original: item.bundleIdentifier) : nil
                 let record = try await Task.detached(priority: .userInitiated) {
                     try SubAppStore.install(ipaURL: ipaURL,
-                                            existing: existing,
+                                            existing: reuseExisting,
                                             sourceItemID: item.id,
-                                            originalFileName: item.fileName)
+                                            originalFileName: item.fileName,
+                                            freshBundleIdentifier: freshID)
                 }.value
                 if let index = apps.firstIndex(where: { $0.id == record.id }) {
                     apps[index] = record
@@ -117,7 +142,7 @@ final class SubAppManager: ObservableObject {
 
     /// 直接从一个 IPA 文件安装为子应用（供调试或后续文件入口复用）。
     @discardableResult
-    func install(ipaURL: URL, nameHint: String? = nil) async -> Bool {
+    func install(ipaURL: URL, nameHint: String? = nil, duplicateMode: SubAppDuplicateMode = .overwrite) async -> Bool {
         guard !isBusy else {
             errorMessage = "正在处理中，请稍后再试。"
             return false
@@ -134,11 +159,15 @@ final class SubAppManager: ObservableObject {
             let existing = apps.first {
                 $0.bundleIdentifier.caseInsensitiveCompare(info.bundleIdentifier) == .orderedSame
             }
+            let reuseExisting: SubAppRecord? = existing != nil && duplicateMode == .overwrite ? existing : nil
+            let freshID: String? = existing != nil && duplicateMode == .fresh
+                ? makeFreshBundleIdentifier(original: info.bundleIdentifier) : nil
             let record = try await Task.detached(priority: .userInitiated) {
                 try SubAppStore.install(ipaURL: ipaURL,
-                                        existing: existing,
+                                        existing: reuseExisting,
                                         sourceItemID: nil,
-                                        originalFileName: nameHint ?? ipaURL.lastPathComponent)
+                                        originalFileName: nameHint ?? ipaURL.lastPathComponent,
+                                        freshBundleIdentifier: freshID)
             }.value
             if let index = apps.firstIndex(where: { $0.id == record.id }) {
                 apps[index] = record

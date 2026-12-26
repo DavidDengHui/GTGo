@@ -7,7 +7,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: vendor_idevice
-      reason: LocationEngine.swift 与 DirectDeviceTunnel.swift 通过 import idevice 调用 lockdownd_start_service、core_device_proxy_* 及 location_simulation_* 的 C ABI 完成免 VPN 位置下发。
+      reason: DirectDeviceTunnel/PairingService import idevice，调用 lockdownd_start_service、core_device_proxy_new、idevice_pairing_file_read 等 C ABI。
 kk_module_id: 6d488b33-ef43-481c-b4c5-104f2c7bd8c9
 kk_ordinal: 7
 kk_cards:

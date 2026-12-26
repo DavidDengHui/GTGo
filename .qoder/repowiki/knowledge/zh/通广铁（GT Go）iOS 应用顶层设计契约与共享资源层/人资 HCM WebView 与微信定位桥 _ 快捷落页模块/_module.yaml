@@ -7,7 +7,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: sandbox
-      reason: WeChatSessionSync.swift 通过 SandboxEscape.shared() 与 grantAccess 访问微信容器，并解析 Cookie 导入人资 WebView。
+      reason: WeChatSessionSync 调用 SandboxEscape.shared() 取得授权后读取微信容器 Cookie，筛选后导入人资 WebView。
 kk_module_id: 88ce22ad-ae28-4fc1-8038-8c5d6b200a84
 kk_ordinal: 2
 kk_cards:

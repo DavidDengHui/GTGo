@@ -432,7 +432,8 @@ enum SideloadSigningService {
     /// 同步改写主应用与扩展 Info.plist 后再签名安装。
     static func resignAndInstall(
         item: SideloadedIPA,
-        ipaURL: URL,
+        ipaURL: URL? = nil,
+        installedAppURL: URL? = nil,
         keyStore: KeyStore,
         team: Team,
         session: Session,
@@ -465,7 +466,16 @@ enum SideloadSigningService {
         try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: workDir) }
 
-        let appURL = try FileManager.default.unzipAppBundle(at: ipaURL, to: workDir)
+        let appURL: URL
+        if let installedAppURL {
+            let copied = workDir.appendingPathComponent(installedAppURL.lastPathComponent, isDirectory: true)
+            try FileManager.default.copyItem(at: installedAppURL, to: copied)
+            appURL = copied
+        } else if let ipaURL {
+            appURL = try FileManager.default.unzipAppBundle(at: ipaURL, to: workDir)
+        } else {
+            throw SideloadUserError("缺少可重签的安装包。")
+        }
         let originalMain = item.bundleIdentifier
         let extensionEntries = BundleIDRewriter.extensionEntries(inAppAt: appURL)
         var existingAppIDs = try await portal.fetchAppIDs(for: team, session: session)
@@ -479,10 +489,8 @@ enum SideloadSigningService {
                 excluding: Set(matchedInstalledBundleIDs)
             )
         } else {
-            // 优先尝试原始 Bundle ID（不加尾缀）；只有原包名已被占用 / 无法安装时才退回 .GTGo 尾缀。
-            // 覆盖安装现有旧包名（含历史 .GTGo 包名）时优先复用它，以保留原数据。
-            if explicitInstallChoice && installMode == .overwrite,
-               let target = overwriteTargetBundleID, !target.isEmpty {
+            // 覆盖/续签时始终优先复用已安装的旧 Bundle ID（含历史 .GTGo 包名），避免再次追加新尾缀。
+            if let target = overwriteTargetBundleID, !target.isEmpty {
                 mainCandidates.append(target)
             }
             if let saved = item.signedBundleIdentifier, !saved.isEmpty {

@@ -32,6 +32,7 @@ struct InstallChoiceSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var installingSubApp = false
     @State private var localError: String?
+    @State private var showDuplicateChoice = false
 
     private var items: [SideloadedIPA] {
         request.itemIDs.compactMap { id in manager.library.first(where: { $0.id == id }) }
@@ -120,6 +121,19 @@ struct InstallChoiceSheet: View {
         }
         .compatSheetDetentsMediumLarge()
         .compatSheetDragIndicator()
+        .confirmationDialog("检测到已安装相同子应用",
+                            isPresented: $showDuplicateChoice,
+                            titleVisibility: .visible) {
+            Button("覆盖安装（更新）") {
+                performInstallSubApp(mode: .overwrite)
+            }
+            Button("全新安装（独立实例）") {
+                performInstallSubApp(mode: .fresh)
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("覆盖安装会替换已安装版本并保留原数据；全新安装会生成新的 Bundle ID 与独立数据容器，可与原版本共存。")
+        }
     }
 
     private func installOption(symbol: String, title: String, subtitle: String) -> some View {
@@ -161,10 +175,18 @@ struct InstallChoiceSheet: View {
     }
 
     private func installSubApp() {
+        guard subApps.duplicateItems(for: request.itemIDs).isEmpty else {
+            showDuplicateChoice = true
+            return
+        }
+        performInstallSubApp(mode: .overwrite)
+    }
+
+    private func performInstallSubApp(mode: SubAppDuplicateMode) {
         installingSubApp = true
         localError = nil
         Task { @MainActor in
-            let ok = await subApps.install(itemIDs: request.itemIDs)
+            let ok = await subApps.install(itemIDs: request.itemIDs, duplicateMode: mode)
             installingSubApp = false
             if ok {
                 dismiss()
@@ -325,6 +347,11 @@ struct SubAppsSheet: View {
                 } label: {
                     Label("小窗口启动", systemImage: SubAppLaunchMode.window.symbol)
                 }
+                Button {
+                    sendToHomeScreen(app)
+                } label: {
+                    Label("发送到桌面快捷方式", systemImage: "square.and.arrow.up.on.square")
+                }
                 Divider()
                 Button {
                     copy(SubAppManager.launchDeepLink(bundleID: app.bundleIdentifier, mode: .fullscreen),
@@ -355,6 +382,36 @@ struct SubAppsSheet: View {
         .contentShape(Rectangle())
         .onTapGesture {
             launch(app, mode: .fullscreen)
+        }
+        .contextMenu {
+            Button {
+                launch(app, mode: .fullscreen)
+            } label: {
+                Label("全屏启动", systemImage: SubAppLaunchMode.fullscreen.symbol)
+            }
+            Button {
+                launch(app, mode: .window)
+            } label: {
+                Label("小窗口启动", systemImage: SubAppLaunchMode.window.symbol)
+            }
+            Button {
+                sendToHomeScreen(app)
+            } label: {
+                Label("发送到桌面快捷方式", systemImage: "square.and.arrow.up.on.square")
+            }
+            Button(role: .destructive) {
+                pendingDelete = app
+            } label: {
+                Label("删除子应用", systemImage: "trash")
+            }
+        }
+    }
+
+    private func sendToHomeScreen(_ app: SubAppRecord) {
+        if let url = SubAppHomeShortcut.makeProfile(for: app) {
+            SubAppShortcutPresenter.present(url)
+        } else {
+            manager.errorMessage = "生成桌面快捷方式描述文件失败。"
         }
     }
 

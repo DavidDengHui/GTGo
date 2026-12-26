@@ -60,6 +60,7 @@ xcrun clang \
   "$LIVE/LCSharedUtils.m" \
   "$LIVE/LCMachOUtils.m" \
   "$LIVE/Localization.m" \
+  "$CORE/GTGuestSceneDelegate.m" \
   "$LIVE/dyld_bypass_validation.m" \
   "$LIVE/utils.m" \
   "$LIVE"/Tweaks/*.m \

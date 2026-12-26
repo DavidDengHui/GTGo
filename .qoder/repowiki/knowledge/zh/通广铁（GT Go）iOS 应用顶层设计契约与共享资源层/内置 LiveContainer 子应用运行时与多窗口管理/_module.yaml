@@ -7,7 +7,12 @@ source_files: []
 depends_on: []
 related_to:
     - path: file_features/subapps
-      reason: SubAppRuntime.swift 调用 GTGuestRuntime.relaunchIntoGuest、GTGuestRuntime.prepareGuestBundle 与 GTGuestWindowManager.launchGuest 启动内置子应用。
+      reason: SubAppRuntime/SubAppManager 调用 GTGuestRuntime.prepareGuestBundle、relaunchIntoGuest 与 GTGuestWindowManager.launchGuest 启动子应用。
+    - path: build
+      reason: scripts/build_guest_runtime.sh 编译并打包 GuestRuntime 的 GTLiveProcess.appex 与运行时产物。
+similar_to:
+    - path: vendor_sidesign/code_sign_kit
+      reason: 两者都实现 Mach-O 代码签名(guest_runtime/Core/codesign/CodeSigner.m 与 CodeSignKit/MachOSigner.swift)，但分别服务 LiveContainer 运行时与侧载 IPA 签名。
 kk_module_id: 14ac6d95-e4ae-4783-8544-351d55c78620
 kk_ordinal: 11
 kk_cards:
