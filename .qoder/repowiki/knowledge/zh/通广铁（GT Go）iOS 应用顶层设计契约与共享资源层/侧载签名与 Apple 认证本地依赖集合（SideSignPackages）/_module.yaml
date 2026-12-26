@@ -12,6 +12,9 @@ kk_cards:
     architecture_design:
         id: 3221ddb3-cde4-4ed5-bf8d-17efb02d0b79
         title: 侧载签名与 Apple 认证本地依赖集合（SideSignPackages）
+    coding_conventions:
+        id: eec9abc0-6ec0-410c-9cff-32740dadf639
+        title: 侧载签名与 Apple 认证本地依赖集合（SideSignPackages）
     overview:
         id: c088bf3c-d941-43a5-9dc1-f4170b395b06
         title: 侧载签名与 Apple 认证本地依赖集合（SideSignPackages）

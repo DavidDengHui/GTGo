@@ -108,6 +108,20 @@ struct SideloadHomeView: View {
                     manager.twoFactorChallenge = SideloadTwoFactorChallenge(request: .trustedDevice(error: nil))
                 }
             }
+            if env["GT_SHOW_SIDELOAD_2FA_METHOD"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { showLogin = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                    manager.twoFactorChallenge = SideloadTwoFactorChallenge(
+                        request: .selectDeliveryMethod(
+                            preferredMode: .trustedDevice,
+                            phoneNumbers: [
+                                .init(id: "1", number: "+86 138••••0000"),
+                                .init(id: "2", number: "+86 139••••1111", callsOnly: true)
+                            ]
+                        )
+                    )
+                }
+            }
             #endif
         }
         .fileImporter(isPresented: $showImporter,
@@ -546,17 +560,17 @@ struct SideloadSettingsSection: View {
     }
 }
 
-private struct ExportedCertificate: Identifiable {
+struct ExportedCertificate: Identifiable {
     let id = UUID()
     let url: URL
 }
 
 struct SideloadAccountSettingsSection: View {
     @ObservedObject var manager: SideloadManager
-    @State private var showLogin = false
-    @State private var showCertificateImporter = false
-    @State private var exportedCertificate: ExportedCertificate?
-    @State private var certificateAlert: String?
+    @Binding var showLogin: Bool
+    @Binding var showCertificateImporter: Bool
+    @Binding var exportedCertificate: ExportedCertificate?
+    var onCertificateAlert: (String) -> Void
 
     var body: some View {
         Section {
@@ -607,7 +621,7 @@ struct SideloadAccountSettingsSection: View {
                         if let url = manager.exportActiveCertificate() {
                             exportedCertificate = ExportedCertificate(url: url)
                         } else {
-                            certificateAlert = "当前没有可导出的证书文件。"
+                            onCertificateAlert("当前没有可导出的证书文件。")
                         }
                     } label: {
                         Label("导出当前证书", systemImage: "square.and.arrow.up")
@@ -633,33 +647,6 @@ struct SideloadAccountSettingsSection: View {
         } footer: {
             Text("证书可导出备份，重新登录后自动复用。")
         }
-        .sheet(isPresented: $showLogin) {
-            SideloadLoginView(manager: manager)
-        }
-        .sheet(item: $exportedCertificate) { item in
-            ShareSheet(items: [item.url])
-        }
-        .fileImporter(isPresented: $showCertificateImporter,
-                      allowedContentTypes: [.data]) { result in
-            switch result {
-            case .success(let url):
-                if let error = manager.importCertificate(from: url) {
-                    certificateAlert = error
-                } else {
-                    certificateAlert = "证书已导入，下次登录时会自动复用。"
-                }
-            case .failure(let error):
-                certificateAlert = "导入失败：\(error.localizedDescription)"
-            }
-        }
-        .alert("证书", isPresented: Binding(
-            get: { certificateAlert != nil },
-            set: { if !$0 { certificateAlert = nil } }
-        )) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(certificateAlert ?? "")
-        }
     }
 }
 
@@ -668,11 +655,22 @@ struct SideloadSettingsView: View {
     @State private var alertTitle = "本机续签"
     @State private var alertMessage: String?
     @State private var exportedCertificate: ExportedCertificate?
+    @State private var showLogin = false
+    @State private var showCertificateImporter = false
     @State private var pendingDeleteCertificate: SideloadCertificateInfo?
 
     var body: some View {
         List {
-            SideloadAccountSettingsSection(manager: manager)
+            SideloadAccountSettingsSection(
+                manager: manager,
+                showLogin: $showLogin,
+                showCertificateImporter: $showCertificateImporter,
+                exportedCertificate: $exportedCertificate,
+                onCertificateAlert: { message in
+                    alertTitle = "证书"
+                    alertMessage = message
+                }
+            )
             certificateSection
             selfRenewSection
             SideloadSettingsSection(manager: manager)
@@ -683,6 +681,11 @@ struct SideloadSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             manager.reloadLocalCertificates()
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["GT_SHOW_SIDELOAD_SETTINGS_LOGIN"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showLogin = true }
+            }
+            #endif
         }
         .overlay {
             BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
@@ -695,8 +698,26 @@ struct SideloadSettingsView: View {
         } message: {
             Text(alertMessage ?? "")
         }
+        .sheet(isPresented: $showLogin) {
+            SideloadLoginView(manager: manager)
+        }
         .sheet(item: $exportedCertificate) { item in
             ShareSheet(items: [item.url])
+        }
+        .fileImporter(isPresented: $showCertificateImporter,
+                      allowedContentTypes: [.data]) { result in
+            switch result {
+            case .success(let url):
+                alertTitle = "证书"
+                if let error = manager.importCertificate(from: url) {
+                    alertMessage = error
+                } else {
+                    alertMessage = "证书已导入，下次登录时会自动复用。"
+                }
+            case .failure(let error):
+                alertTitle = "证书"
+                alertMessage = "导入失败：\(error.localizedDescription)"
+            }
         }
         .confirmationDialog(
             pendingDeleteCertificate.map { "删除导入的证书「\($0.commonName)」？" } ?? "删除导入的证书？",
@@ -977,16 +998,26 @@ struct SideloadTwoFactorView: View {
             List {
                 Section {
                     switch challenge.request {
-                    case .selectDeliveryMethod(_, let phones):
-                        Button("发送到受信任设备") {
-                            manager.respondTwoFactor(.requestTrustedDevice)
+                    case .selectDeliveryMethod(_, let phones, let canUseTrustedDevice):
+                        if canUseTrustedDevice {
+                            Button {
+                                manager.respondTwoFactor(.requestTrustedDevice)
+                            } label: {
+                                Label("发送到受信任设备", systemImage: "iphone")
+                            }
                         }
                         ForEach(phones) { phone in
-                            Button("短信 \(phone.number)") {
-                                manager.respondTwoFactor(.requestSMS(phoneID: phone.id))
+                            if !phone.callsOnly {
+                                Button {
+                                    manager.respondTwoFactor(.requestSMS(phoneID: phone.id))
+                                } label: {
+                                    Label("短信 \(phone.number)", systemImage: "message.fill")
+                                }
                             }
-                            Button("语音电话 \(phone.number)") {
+                            Button {
                                 manager.respondTwoFactor(.requestVoice(phoneID: phone.id))
+                            } label: {
+                                Label("语音电话 \(phone.number)", systemImage: "phone.fill")
                             }
                         }
                     case .trustedDevice(let error):
@@ -1004,7 +1035,12 @@ struct SideloadTwoFactorView: View {
                 } header: {
                     Text("双重认证")
                 } footer: {
-                    Text("输入发送到 Apple 设备的 6 位验证码。")
+                    switch challenge.request {
+                    case .selectDeliveryMethod:
+                        Text("选择获取验证码的方式后才会向 Apple 发送验证请求。")
+                    default:
+                        Text("输入发送到 Apple 设备或受信任电话号码的 6 位验证码。")
+                    }
                 }
                 if requiresCode {
                     Section {
@@ -2145,13 +2181,28 @@ struct InstalledAppsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if mode == .apps {
-                        Button(isSelecting ? "取消选择" : "选择") {
-                            isSelecting.toggle()
-                            if !isSelecting { selectedAppIDs.removeAll() }
+                    Menu {
+                        Button {
+                            selectAllCurrentMode()
+                        } label: {
+                            Label("全选", systemImage: "checkmark.circle")
                         }
-                        .disabled(filteredApps.isEmpty || manager.installedAppsScanning)
+                        Button {
+                            invertCurrentModeSelection()
+                        } label: {
+                            Label("反选", systemImage: "circle.lefthalf.filled")
+                        }
+                        Button {
+                            clearCurrentModeSelection()
+                        } label: {
+                            Label("全不选", systemImage: "circle")
+                        }
+                    } label: {
+                        Text(isSelecting ? "取消" : "选择")
+                    } primaryAction: {
+                        toggleSelectionMode()
                     }
+                    .disabled(currentSelectableIDs.isEmpty || selectionBusy)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if mode == .apps && isSelecting {
@@ -2184,6 +2235,7 @@ struct InstalledAppsSheet: View {
             .compatOnChange(of: mode) { _, newValue in
                 isSelecting = false
                 selectedAppIDs.removeAll()
+                cacheSelection.removeAll()
                 if newValue == .cache {
                     cacheSelection.removeAll()
                     if manager.appCacheItems.isEmpty {
@@ -2310,7 +2362,7 @@ struct InstalledAppsSheet: View {
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
-                                    Text("\(app.channel.rawValue) · 归属：\(manager.ownerAppleID(for: app) ?? "未知") · 占用 \(sizeText(app.usageBytes))")
+                                    Text("\(ownershipSummary(for: app)) · 占用 \(sizeText(app.usageBytes))")
                                         .font(.caption2)
                                         .foregroundStyle(app.isLeftoverData ? Theme.amber : .secondary)
                                         .lineLimit(1)
@@ -2367,7 +2419,7 @@ struct InstalledAppsSheet: View {
         } header: {
             Text(isSelecting ? "已选择（\(selectedAppIDs.count)）" : "应用（\(filteredApps.count)）")
         } footer: {
-            Text("点按查看数据；右上「选择」可多选卸载。")
+            Text("点按查看数据；左上「选择」可多选卸载，长按可全选/反选/全不选。")
         }
     }
 
@@ -2387,21 +2439,6 @@ struct InstalledAppsSheet: View {
             .padding(.vertical, 2)
         }
         Section {
-            HStack(spacing: 12) {
-                Button {
-                    cacheSelection = Set(manager.appCacheItems.map(\.id))
-                } label: {
-                    Label("全选", systemImage: "checkmark.circle")
-                }
-                .disabled(manager.appCacheItems.isEmpty || manager.appCacheScanning || manager.appCacheCleaning)
-                Spacer()
-                Button {
-                    cacheSelection.removeAll()
-                } label: {
-                    Label("全不选", systemImage: "circle")
-                }
-                .disabled(cacheSelection.isEmpty || manager.appCacheScanning || manager.appCacheCleaning)
-            }
             Button(role: .destructive) {
                 pendingCacheClean = true
             } label: {
@@ -2417,8 +2454,10 @@ struct InstalledAppsSheet: View {
             } else {
                 ForEach(filteredCacheItems) { item in
                     HStack(spacing: 12) {
-                        Image(systemName: cacheSelection.contains(item.id) ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(cacheSelection.contains(item.id) ? Theme.accent : .secondary)
+                        if isSelecting {
+                            Image(systemName: cacheSelection.contains(item.id) ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(cacheSelection.contains(item.id) ? Theme.accent : .secondary)
+                        }
                         AppIconView(image: iconStore.icon(for: item.bundleIdentifier), name: item.name)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.name)
@@ -2432,18 +2471,81 @@ struct InstalledAppsSheet: View {
                     }
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        if cacheSelection.contains(item.id) {
-                            cacheSelection.remove(item.id)
-                        } else {
-                            cacheSelection.insert(item.id)
-                        }
+                        guard isSelecting else { return }
+                        toggleCacheSelection(item)
                     }
                 }
             }
         } header: {
-            Text("应用缓存（\(filteredCacheItems.count)）")
+            Text(isSelecting ? "已选择（\(cacheSelection.count)）" : "应用缓存（\(filteredCacheItems.count)）")
         } footer: {
-            Text("清空所选应用的 Library/Caches 与 tmp，应用会按需重新生成。")
+            Text("左上「选择」可多选清理，长按可全选/反选/全不选；清理 Library/Caches 与 tmp。")
+        }
+    }
+
+    private var selectionBusy: Bool {
+        mode == .apps ? manager.installedAppsScanning : (manager.appCacheScanning || manager.appCacheCleaning)
+    }
+
+    private var currentSelectableIDs: [String] {
+        mode == .apps ? filteredApps.map(\.id) : filteredCacheItems.map(\.id)
+    }
+
+    private func toggleSelectionMode() {
+        isSelecting.toggle()
+        if !isSelecting {
+            selectedAppIDs.removeAll()
+            cacheSelection.removeAll()
+        }
+    }
+
+    private func selectAllCurrentMode() {
+        isSelecting = true
+        if mode == .apps {
+            selectedAppIDs = Set(filteredApps.map(\.id))
+        } else {
+            cacheSelection = Set(filteredCacheItems.map(\.id))
+        }
+    }
+
+    private func invertCurrentModeSelection() {
+        isSelecting = true
+        if mode == .apps {
+            let all = Set(filteredApps.map(\.id))
+            selectedAppIDs = all.subtracting(selectedAppIDs)
+        } else {
+            let all = Set(filteredCacheItems.map(\.id))
+            cacheSelection = all.subtracting(cacheSelection)
+        }
+    }
+
+    private func clearCurrentModeSelection() {
+        if mode == .apps {
+            selectedAppIDs.removeAll()
+        } else {
+            cacheSelection.removeAll()
+        }
+    }
+
+    private func toggleCacheSelection(_ item: AppCacheItem) {
+        if cacheSelection.contains(item.id) {
+            cacheSelection.remove(item.id)
+        } else {
+            cacheSelection.insert(item.id)
+        }
+    }
+
+    private func ownershipSummary(for app: InstalledDeviceApp) -> String {
+        let owner = manager.ownerAppleID(for: app) ?? "未知"
+        switch app.channel {
+        case .sideload:
+            return "侧载 · 签名：\(owner)"
+        case .enterprise:
+            return "企业 · 企业：\(owner)"
+        case .appStore:
+            return "商店 · Apple ID：\(owner)"
+        case .leftover:
+            return "残留数据 · 原归属：\(owner)"
         }
     }
 

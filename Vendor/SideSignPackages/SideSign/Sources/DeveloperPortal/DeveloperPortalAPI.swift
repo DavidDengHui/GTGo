@@ -12,10 +12,13 @@ import CodeSignKit
 public struct TrustedPhoneNumber: Sendable, Hashable, Identifiable, Codable {
     public let id: String
     public let number: String
+    /// 仅支持电话语音（Apple /auth 返回 pushMode == "voice"）。
+    public let callsOnly: Bool
 
-    public init(id: String, number: String) {
+    public init(id: String, number: String, callsOnly: Bool = false) {
         self.id = id
         self.number = number
+        self.callsOnly = callsOnly
     }
 }
 
@@ -26,14 +29,16 @@ public enum TwoFactorDeliveryMode: String, Sendable, CaseIterable {
 }
 
 public enum TwoFactorRequest: Sendable, Equatable {
-    case selectDeliveryMethod(preferredMode: TwoFactorDeliveryMode, phoneNumbers: [TrustedPhoneNumber])
+    case selectDeliveryMethod(preferredMode: TwoFactorDeliveryMode,
+                              phoneNumbers: [TrustedPhoneNumber],
+                              canUseTrustedDevice: Bool = true)
     case trustedDevice(error: String? = nil)
     case sms(phoneNumbers: [TrustedPhoneNumber], activeID: String, error: String? = nil)
     case voice(phoneNumbers: [TrustedPhoneNumber], activeID: String, error: String? = nil)
 
     public var mode: TwoFactorDeliveryMode? {
         switch self {
-        case .selectDeliveryMethod(let preferredMode, _):
+        case .selectDeliveryMethod(let preferredMode, _, _):
             return preferredMode
         case .trustedDevice:
             return .trustedDevice

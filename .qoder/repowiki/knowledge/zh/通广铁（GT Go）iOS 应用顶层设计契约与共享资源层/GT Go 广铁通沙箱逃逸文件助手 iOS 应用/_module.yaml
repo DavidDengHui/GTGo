@@ -9,15 +9,11 @@ source_files: []
 depends_on: []
 related_to:
     - path: support
-      reason: GTIntents 的快捷指令调用 AppRouter.shared.enqueue(.browse/.search/.favorites 等)，由 app_core 的 AppRouter 路由分发。
-    - path: location_features
-      reason: app_core 的 GTGoApp 消费 .simulateLocation 待处理动作并调用 location 的 PairingService.decodePairingBase64 解析配对。
-    - path: share_extension
-      reason: ShareViewController 打开 gtgo://shared URL，由 app_core 的 GTGoApp URL 处理分支接收并触发收件箱处理。
-    - path: attendance_features
-      reason: app_core 的 AppRouter 定义 .openHCMPage(HCMPage) 动作，HCMPage 由 attendance 的 HCMWebViewPage 定义并消费。
-    - path: file_features/subapps
-      reason: app_core 的 GTGoApp 处理 .openSubApps/.launchSubApp 动作并调用 router.openSubAppsList() 进入 SubApps 界面。
+      reason: GTIntents.swift 的各 AppIntent 调用 AppRouter.shared.enqueue(...)（如 .openHCMPage、.simulateLocation、.renewSideload）投递 PendingAction，由 app_core 消费。
+    - path: data_services
+      reason: "AppModel.swift 持有 FavoritesStore 并调用 ZipWriter.zip(forceZIP64: true) 与 ZipReader，使用 data_services 的收藏与归档写入。"
+    - path: sandbox
+      reason: AppModel.swift 调用 SandboxEscape.shared() 进行沙箱逃逸并构造 FileAccess 访问广铁通容器。
 kk_module_id: 04b2f4bc-374d-4d36-916a-b9c70a9c6ef3
 kk_cards:
     architecture_design:

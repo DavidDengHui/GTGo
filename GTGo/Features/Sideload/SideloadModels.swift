@@ -94,6 +94,7 @@ struct InstalledDeviceApp: Identifiable, Hashable, Codable, Sendable {
     let applicationType: String
     var channel: InstalledAppChannel = .appStore
     var signerIdentity: String? = nil
+    var teamIdentifier: String? = nil
     var installDate: Date? = nil
     var lastUsedDate: Date? = nil
     var usageBytes: Int64? = nil
@@ -202,7 +203,7 @@ enum SideloadAnisetteMode: String, CaseIterable, Identifiable, Sendable {
         case .automatic: return "自动拉取服务器列表并故障转移。"
         case .manual: return "从推荐列表中选择一个 Anisette 服务器。"
         case .custom: return "填写自定义 HTTP(S) Anisette 服务器地址。"
-        case .local: return "优先使用本机 ADI 组件（首次需联网下载），本机不可用时自动回退远程 Anisette 服务器。"
+        case .local: return "仅使用本机 ADI 组件（首次需联网下载组件），不请求远程 Anisette 服务器。"
         }
     }
 }

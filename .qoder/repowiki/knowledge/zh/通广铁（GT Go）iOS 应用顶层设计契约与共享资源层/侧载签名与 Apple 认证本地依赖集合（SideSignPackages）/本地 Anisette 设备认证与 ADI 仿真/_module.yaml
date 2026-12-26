@@ -7,7 +7,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: vendor_sidesign/side_sign
-      reason: SideSign 的 AnisetteDataManager 调用 AnisetteKit 在本地生成 Anisette 认证头。
+      reason: SideSign/Package.swift 依赖 ../AnisetteKit，AnisetteDataManager.swift 与 SideSign.swift 等 import AnisetteKit 生成本地 Anisette 请求头。
 kk_module_id: 71affe07-d9ce-4138-9718-71eed0334516
 kk_ordinal: 3
 kk_cards:

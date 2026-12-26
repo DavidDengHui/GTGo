@@ -6,12 +6,8 @@ scope:
 source_files: []
 depends_on: []
 related_to:
-    - path: location_features
-      reason: location 的 LiveContainerBridge 检测 guest_runtime 的 LiveContainer 宿主环境并据此切换 gtgo:// URL scheme。
     - path: file_features/subapps
-      reason: SubAppRuntime/SubAppManager 调用 GTGuestRuntime 的 prepareHostEnvironment、prepareGuestBundle、relaunchIntoGuest 启动子应用。
-    - path: build
-      reason: scripts/build_guest_runtime.sh 编译 GuestRuntime 的 LiveContainer/TweakLoader/LiveProcess 产物，供内置子应用运行时使用。
+      reason: SubAppRuntime.swift 调用 GTGuestRuntime.relaunchIntoGuest、GTGuestRuntime.prepareGuestBundle 与 GTGuestWindowManager.launchGuest 启动内置子应用。
 kk_module_id: 14ac6d95-e4ae-4783-8544-351d55c78620
 kk_ordinal: 11
 kk_cards:

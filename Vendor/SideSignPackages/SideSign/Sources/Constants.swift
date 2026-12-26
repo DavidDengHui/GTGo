@@ -16,6 +16,9 @@ public enum Constants {
         public static let headerVersion  = "1.0.1"
         public static let authApp        = "com.apple.gs.xcode.auth"
         public static let userAgent      = "AuthKit/1 (Macintosh; OS X 26.6) (com.apple.akd/1.0)"
+        /// 2026-12-25 起 Apple 要求 SRP 登录携带 X-Apple-Client-App-Name，缺省会直接返回 -20970。
+        public static let clientAppName  = "GTGo"
+        public static let xcodeVersion   = "14.2 (14C18)"
     }
 
     // https://idmsa.apple.com/appleauth/auth/devices

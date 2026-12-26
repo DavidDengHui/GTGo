@@ -54,6 +54,7 @@ enum SideloadDeviceEngine {
                 let signer = plistString(app, "SignerIdentity")
                 let channel = detectChannel(app: app, signer: signer)
                 let owner = appleIDString(plist_dict_get_item(app, "iTunesMetadata"))
+                let teamID = teamIdentifier(app: app)
                 let staticUsage = plistUInt64(app, "StaticDiskUsage") ?? 0
                 let dynamicUsage = plistUInt64(app, "DynamicDiskUsage") ?? 0
                 let totalUsage = staticUsage + dynamicUsage
@@ -67,6 +68,7 @@ enum SideloadDeviceEngine {
                     applicationType: applicationType,
                     channel: channel,
                     signerIdentity: signer,
+                    teamIdentifier: teamID,
                     installDate: plistDate(app, "InstallDate"),
                     lastUsedDate: plistDate(app, "LastUsedDate"),
                     usageBytes: totalUsage > 0 ? Int64(totalUsage) : nil,
@@ -489,11 +491,31 @@ enum SideloadDeviceEngine {
         return Date(timeIntervalSince1970: TimeInterval(seconds))
     }
 
+    /// 从安装服务返回的 Entitlements 中读取签名团队（application-identifier 前缀或 team-identifier）。
+    private static func teamIdentifier(app: plist_t?) -> String? {
+        guard let app,
+              let entitlements = plist_dict_get_item(app, "Entitlements") else { return nil }
+        if let team = plistString(entitlements, "com.apple.developer.team-identifier"),
+           !team.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return team.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let appID = plistString(entitlements, "application-identifier"),
+           let dot = appID.firstIndex(of: ".") {
+            let prefix = String(appID[..<dot])
+            if prefix.count == 10,
+               prefix.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+               prefix == prefix.uppercased() {
+                return prefix
+            }
+        }
+        return nil
+    }
+
     private static func appleIDString(_ metadata: plist_t?) -> String? {
         guard let metadata else { return nil }
-        let keys = ["appleId", "AppleID", "appleID", "ownerAppleID", "accountName", "email"]
+        let keys = ["appleId", "AppleID", "appleID", "ownerAppleID", "accountName", "AccountName", "email", "accountEmail"]
         var nodes: [plist_t] = [metadata]
-        for containerKey in ["com.apple.iTunesStore.downloadInfo", "AccountInfo", "accountInfo"] {
+        for containerKey in ["com.apple.iTunesStore.downloadInfo", "AccountInfo", "accountInfo", "downloadInfo"] {
             if let child = plist_dict_get_item(metadata, containerKey) {
                 nodes.append(child)
                 if let nested = plist_dict_get_item(child, "AccountInfo") {

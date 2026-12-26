@@ -43,12 +43,12 @@
 - 独立测试分支：`gtgo-side`（由 5.2.0-beta.172 分出）；`main` 继续保留 5.x 开发进度，互不覆盖。
 - **6.x 位置回环固定为免 VPN 本机直连**：不再提供回环方式切换；位置模拟与侧载通过 Wi-Fi/热点网卡本机回环直连 lockdownd（62078）→ CoreDeviceProxy → RSD，不经过 RemotePairing 49152，也不依赖 LocalDevVPN。需要经典 lockdown 配对文件（可在设置→设备配对导入，或尝试本机系统信任配对）；纯蜂窝无热点、飞行模式不可用。软件自动更新（SideStore 通道）仍保留 LocalDevVPN 自动判断与调用：回环未就绪时自动拉起并等待，启动失败提供安装入口，本次自动启动的 VPN 在更新返回后自动关闭。
 - **自动配对与配对文件**：设置→设备配对「自动配对」优先从 SideStore 自动获取其现有经典配对文件（独立运行时通过 `sidestore://pairing?urlname=gtgo` 回调，LiveContainer 内直接读取内置 SideStore 文件）；SideStore 不可用时启动本机自动配对（iOS 27+ 通过系统「开发者模式」配对，生成 RPPairing 记录）。iOS 27 手机单独配对只能得到 RPPairing，无法生成含经典 lockdown 证书/密钥的完整配对文件；本应用免 VPN 直连仍需要电脑端 iLoader / idevice_pair 生成的经典 pair record（或文件同时包含两种记录），导入后位置与侧载共用。仍保留导入配对文件与尝试本机经典配对。
-- **Apple ID 登录**对齐 siboot：使用当前 Mac 客户端标识（修复 `<macOS;` 导致的 GSA HTTP 503）、更新 macOS/Windows ADI 服务器列表、认证每次使用独立短连接，并在 503 / Anisette 身份被拒时清除缓存、轮换临时身份与服务器自动重试；失败后自动清理 2FA 与 Anisette 状态，直接重试即可。登录时保存同一份 Anisette 身份，刷新账户应用与续签前重新生成 OTP，避免开发者服务 1100「session has expired」。
+- **Apple ID 登录**对齐 siboot：使用当前 Mac 客户端标识（修复 `<macOS;` 导致的 GSA HTTP 503）、更新 macOS/Windows ADI 服务器列表（kind 1/2，过滤 Android）、认证每次使用独立短连接；SRP 登录携带 `X-Apple-Client-App-Name`、`X-Apple-App-Info`、`X-Xcode-Version`（2026-12-25 起缺少应用名声明的登录会被 Apple 直接返回 -20970），`-29004` 自动更换 Anisette 身份重试，`-20970` 与密码/验证码/风控错误终止并中文提示；双重认证先通过 `GET /auth` 获取受信任号码与是否有受信任设备，由用户手动选择受信任设备（手机图标）/短信/语音电话后才发送验证码请求；失败后自动清理 2FA 与 Anisette 状态，直接重试即可。登录时保存同一份 Anisette 身份，刷新账户应用与续签前重新生成 OTP，避免开发者服务 1100「session has expired」。
 - **侧载**是 6.x 新增的功能选项卡（全新安装默认不启用，可在设置中按需开启/排序；旧版本升级保留原启用状态）。它与位置共用设置页一级的「设备配对」经典配对；入口仅在位置或侧载任一功能启用时显示，点按以上浮抽屉管理配对。主要能力：
   - IPA 书库支持从文件或 http(s) 链接导入，下载/读取后只按包内 Info.plist 的真实 Bundle ID 识别，不依赖文件名；
   - 软件源支持添加/刷新/删除 AltStore / SideStore 格式 JSON 源（兼容 `versions` 与 `releaseTracks`），首次启动默认加入「阿灰de小黑屋」软件源（`https://thub-sajbma2ryjz.qoder.zone/functions/v1/app/altstore.json`，仅加入一次，删除后不再自动恢复），浏览应用并按版本下载；下载后校验包内真实 Bundle ID 与源声明一致才进入 IPA 书库；导入 IPA（文件/链接/分享/软件源下载）后统一弹出「独立应用 / 子应用」安装方式选择，选择独立应用并已登录 Apple ID、完成设备配对后开始安装；
-  - **应用管理按钮**：账户应用与本机应用入口收进 IPA 书库下方的「应用管理」分组，分别打开上浮抽屉；「查看账户应用」展示当前 Apple Developer 账户签发的全部 App ID 与描述文件；「查看本机应用」真机通过经典配对调用系统 installation_proxy 读取安装服务返回的真实应用列表、签名身份与安装信息（模拟器保留本地容器扫描用于界面验证），再结合 hotd0g 容器扫描残留数据并缓存上次结果；顶部显示进度条与阶段文字；支持名称/Bundle ID 搜索、渠道筛选（全部/侧载/企业/商店/残留数据）、归属 Apple ID 筛选与排序（使用日期/安装日期/占用大小/应用名称，升序/降序）；归属 Apple ID 从商店安装的 `iTunesMetadata.plist`（`appleId` 等字段）读取，无法获取时显示未知；点击应用进入其数据文件夹，支持多选卸载（残留数据直接删容器，已安装应用经一次经典配对隧道顺序卸载）；
-  - **缓存清理**：本机应用抽屉内提供「缓存清理」界面（原理同 WQ Files），统计每个应用 `Library/Caches` 与 `tmp` 占用，支持搜索、全选、多选清理并显示可释放总量；清理前二次确认，清空缓存与临时文件但不删除应用数据；
+  - **应用管理按钮**：账户应用与本机应用入口收进 IPA 书库下方的「应用管理」分组，分别打开上浮抽屉；「查看账户应用」展示当前 Apple Developer 账户签发的全部 App ID 与描述文件；「查看本机应用」真机通过经典配对调用系统 installation_proxy 读取安装服务返回的真实应用列表、签名身份与安装信息（模拟器保留本地容器扫描用于界面验证），再结合 hotd0g 容器扫描残留数据并缓存上次结果；顶部显示进度条与阶段文字；支持名称/Bundle ID 搜索、渠道筛选（全部/侧载/企业/商店/残留数据）、归属 Apple ID 筛选与排序（使用日期/安装日期/占用大小/应用名称，升序/降序）；归属按渠道显示：侧载显示签名账号（已登录侧载账户按 TeamID 匹配 Apple ID，否则显示 LSApplicationProxy `signerOrganization` / 已安装描述文件 TeamName / TeamID）、企业显示企业名称、商店显示 Apple ID（`LSiTunesMetadata` 或 `iTunesMetadata.plist`，无邮箱时显示购买者 DSID）；点击应用进入其数据文件夹，支持多选卸载（残留数据直接删容器，已安装应用经一次经典配对隧道顺序卸载）；左上角为与右上「完成」同款液态玻璃的原生「选择」菜单（轻点切换选择/取消，长按全选/反选/全不选）；
+  - **缓存清理**：本机应用抽屉内提供「缓存清理」界面（原理同 WQ Files），统计每个应用 `Library/Caches` 与 `tmp` 占用，支持搜索与多选清理并显示可释放总量；全选/反选/全不选收在左上角「选择」菜单长按菜单中，不再单独放置按钮框；清理前二次确认，清空缓存与临时文件但不删除应用数据；
   - **应用图标与分类**：本机应用通过 LaunchServices 元数据与 App Store iTunes Lookup（参考 WQ Files）补齐图标；渠道分类依据安装服务返回的 `ProfileValidated`、`SignerIdentity`、`Entitlements`（`get-task-allow`）与 `iTunesMetadata` 精确区分侧载、企业、商店，卸载后残留容器单独标记为残留数据；
   - **本机 GT Go 自续签与证书**：侧载设置新增「本机续签」：使用当前 Apple ID 从官方 appcast 下载 GT Go IPA，重签并覆盖安装本机（仅原始包名 `com.ddh.GTGo` 独立安装版，需同一签名团队与经典配对文件；到期前自动检查）；修复独立版点击本机续签误报「LiveContainer 内由宿主负责续签」：宿主不再常驻设置 `LC_HOME_PATH`，仅真实外部 LiveContainer 或子应用路径内才判定为 LiveContainer；侧载设置显示本地全部证书（证书名、团队、到期时间、序列号、当前账号/已导入标记），每个手动导入的证书行提供导出与删除操作按钮；支持导出/导入无密码 P12 证书，重新登录时优先复用远端仍存在的证书；Apple ID 登录时在登录页显示当前登录进度，取消/关闭登录页会取消正在进行的登录与双重认证等待并清理状态；
   - **分享/导入识别**：分享扩展收到文件后先展示接收目标选择面板，可选「通广铁」本体（自动拉起 App 打开确认窗口）或已安装子应用（自动启动子应用并将文件写入其 `Documents/Inbox`）；主 App 收到后按内容识别（不依赖后缀）并弹出确认框逐项列出将执行的操作：安装包加入书库后选择安装方式、配对文件导入（导入前自动备份旧配对，可在设备配对页还原）、AltStore JSON 加源、其他文件存入共享文件；确认后才执行，取消会忽略并删除本次分享副本；
@@ -65,10 +65,10 @@
   - Apple ID 登录（SideSign / Apple Developer Portal，远程 Anisette；仅保存会话与证书，不保存密码）；
   - 自动创建/复用开发证书与设备描述文件，支持主应用与 `.appex` 扩展的 Bundle ID/描述文件；
   - IPA 书库：导入 `.ipa`、解析 Bundle ID/版本/扩展、重签名安装、续签、删除；
-  - 本机应用：真机经经典配对调用 installation_proxy 精准读取应用列表与安装信息（模拟器保留本地容器扫描用于界面验证），按 ProfileValidated/SignerIdentity/Entitlements/iTunesMetadata 分类并从 iTunesMetadata.plist 读取商店应用归属 Apple ID，支持多选卸载与缓存清理；卸载应用经 Wi-Fi/热点本机回环直连 RSD 安装服务执行；
+  - 本机应用：真机经经典配对调用 installation_proxy 精准读取应用列表与安装信息（模拟器保留本地容器扫描用于界面验证），按 ProfileValidated/SignerIdentity/Entitlements/iTunesMetadata 与 LSApplicationProxy（teamID/signerOrganization/DSID）分类，并按渠道显示侧载签名账号、企业名称与商店 Apple ID/购买者 DSID；支持多选卸载与缓存清理；卸载应用经 Wi-Fi/热点本机回环直连 RSD 安装服务执行；
   - 账户应用查询：显示 Apple Developer 账户下的 App ID（主应用与扩展各占一个，包含未安装到本机的应用）及描述文件数量，可区分已安装/书库/未安装；免费账号最多 10 个 App ID，约一周后过期，同包名会复用已有 App ID 不重复占用；
   - 指定应用续签：深链 `gtgo://renew?bundleId=com.example.app`、App Intent 可选「应用 ID」参数；主屏快捷「一键续签」可在侧载设置中选择具体目标应用（默认全部）；
-  - Anisette 模式：自动选择（服务列表故障转移）、手动选择、自定义服务器、本机（首次使用联网下载 ODA/ADI 组件）。远程模式把 Anisette 请求交给服务器；本机模式在设备内用 Unicorn/ADI 生成请求头，不需要远程 Anisette 服务器；本机 ODA 的 Android ADI 库按要求以 Android 平台声明完成 Apple provisioning 并改走 gsa.apple.com，生成登录头时使用 Mac 平台声明，同时每次请求使用独立短连接，修复本机登录在 PTM/TK 阶段返回 HTTP 401/-29003 与间歇连接失败；
+  - Anisette 模式：自动选择（服务列表故障转移）、手动选择、自定义服务器、本机（首次使用联网下载 ODA/ADI 组件）。远程模式把 Anisette 请求交给服务器；本机模式在设备内用 Unicorn/ADI 生成请求头，**只使用本机 ADI 组件、不再自动回退远程服务器**；本机 ODA 的 Android ADI 库按要求以 Android 平台声明完成 Apple provisioning 并改走 gsa.apple.com，生成登录头时使用 Mac 平台声明，同时每次请求使用独立短连接，修复本机登录在 PTM/TK 阶段返回 HTTP 401/-29003 与间歇连接失败；
   - 自动续签：到期前按设置的提前天数自动重签并安装；回到前台会无感补执行；
   - 定时续签：关闭 / 每天 / 每 3 天 / 每周 / 自定义；自定义支持 1–168 小时或 1–30 天间隔，并可设置每日执行时间窗口（跨午夜窗口也支持），通过 `BGAppRefreshTask` 在系统允许时后台执行；
   - 到期提醒：到期前一天推送本地通知，点按通知直接进入续签；可在侧载设置中关闭；
@@ -123,8 +123,10 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.13.1-beta.200（Build 200，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.14.0-beta.201（Build 201，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
 
-6.13.1 修复侧载 Apple ID 登录：自动 Anisette 线路增加请求级/Provisioning WebSocket 级/整流程重试与退避，剔除失效的 Windows 线路并只选 macOS ADI 服务器；本机 ODA 增加组件检查/获取/下载/解压/校验实时进度，本机线路不可用时自动回退远程线路并展示原因，同时将常见 GSA 错误码转为中文提示。
+6.14.0 修复 Apple ID 登录与界面细节：SRP 登录请求携带 `X-Apple-Client-App-Name` 等头（2026-12-25 起 Apple 对缺少该头的登录直接返回 -20970），对 -29004 自动更换 Anisette 身份重试；本机 Anisette 只使用本机 ADI 组件，不再自动回退远程服务器；双重认证先通过 `GET /auth` 获取受信任号码，让用户手动选择受信任设备/短信/语音后才发送验证码请求；修复登录 Apple ID 抽屉与证书导出分享面板首次点击后自动收起（弹层从 List 内 Section 上移到外层容器）；本机应用与缓存清理左上角改为系统液态玻璃「选择」菜单（轻点切换选择/取消，长按全选/反选/全不选）；本机应用归属按渠道显示侧载签名账号、企业名称与商店 Apple ID/购买 DSID。
+
+6.13.1 修复侧载 Apple ID 登录：自动 Anisette 线路增加请求级/Provisioning WebSocket 级/整流程重试与退避，剔除失效的 Windows 线路并只选 macOS ADI 服务器；本机 ODA 增加组件检查/获取/下载/解压/校验实时进度，同时将常见 GSA 错误码转为中文提示。
 
 6.12 子应用运行时源码位于 `GuestRuntime/`，构建脚本自动将 TweakLoader.dylib 与 GTLiveProcess.appex 编入 App；许可证与移植说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

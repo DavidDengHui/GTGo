@@ -6,13 +6,7 @@ scope:
     - GTGo/Intents/
 source_files: []
 depends_on: []
-related_to:
-    - path: location_features
-      reason: GTIntents 位置模拟意图调用 AppRouter.shared.enqueue(.simulateLocation)，由 location 位置模拟入口执行。
-    - path: attendance_features
-      reason: GTIntents 移动签到意图调用 AppRouter.shared.enqueue(.openHCMPage(.mobileSignIn))，落到 attendance 的 HCMWebViewPage。
-    - path: file_features/subapps
-      reason: GTIntents 子应用意图 enqueue(.openSubApps/.launchSubApp)，对应 SubAppManager 的列表与启动深链。
+related_to: []
 kk_module_id: 14f19322-b7e9-4545-a831-82c9c7ff929c
 kk_ordinal: 5
 kk_cards:

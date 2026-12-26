@@ -7,14 +7,15 @@ source_files: []
 depends_on: []
 related_to:
     - path: vendor_idevice
-      reason: LocationEngine/DirectDeviceTunnel/PairingService 直接调用 idevice 的 C ABI（如 idevice_start_session、idevice_pairing_file_serialize）。
-    - path: attendance_features
-      reason: WeChatJSBridge 读取 UserDefaults 键 fakeLocation.favorites，与 location 的 BlinkModel/MapScreen 收藏地点共用同一数据。
+      reason: LocationEngine.swift 与 DirectDeviceTunnel.swift 通过 import idevice 调用 lockdownd_start_service、core_device_proxy_* 及 location_simulation_* 的 C ABI 完成免 VPN 位置下发。
 kk_module_id: 6d488b33-ef43-481c-b4c5-104f2c7bd8c9
 kk_ordinal: 7
 kk_cards:
     architecture_design:
         id: bc493f3c-0cc0-4345-842b-3616803f34c6
+        title: 位置模拟与传送控制
+    coding_conventions:
+        id: 4bcd0e47-fa51-4d7b-bf96-974006b7762e
         title: 位置模拟与传送控制
     overview:
         id: 4acf8136-0ea6-40e8-aaa1-f05bbe0b0b44

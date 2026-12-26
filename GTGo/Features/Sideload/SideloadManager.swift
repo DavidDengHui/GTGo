@@ -1382,10 +1382,14 @@ final class SideloadManager: ObservableObject {
             }
         }
 
+        let accountByTeam = accountTeamMap()
         #if targetEnvironment(simulator)
         // 模拟器无设备安装服务，保留本地容器扫描用于界面验证。
         let base = await Task.detached(priority: .userInitiated) {
-            Self.scanInstalledAppsFast(report: report)
+            let profiles = Self.loadProvisioningProfileTeamNames()
+            return Self.scanInstalledAppsFast(report: report,
+                                              accountByTeam: accountByTeam,
+                                              profileTeamNames: profiles)
         }.value
         guard activeInstalledAppsScanID == scanID else { return }
         if base.apps.isEmpty {
@@ -1439,7 +1443,10 @@ final class SideloadManager: ObservableObject {
             guard activeInstalledAppsScanID == scanID else { return }
             report("正在统计占用与安装信息…", 0.45)
             let enriched = await Task.detached(priority: .utility) {
-                Self.enrichInstalledAppsMetrics(snapshot.apps)
+                let profiles = Self.loadProvisioningProfileTeamNames()
+                return Self.enrichInstalledAppsMetrics(snapshot.apps,
+                                                       accountByTeam: accountByTeam,
+                                                       profileTeamNames: profiles)
             }.value
             guard activeInstalledAppsScanID == scanID else { return }
             report("正在查找残留数据…", 0.82)
@@ -1476,7 +1483,9 @@ final class SideloadManager: ObservableObject {
     /// 本地快速扫描：数据容器走 hotd0g，名称与安装状态走 LaunchServices 数据库
     /// （原理与 WQ Files 一致），不再等待设备安装服务。
     private nonisolated static func scanInstalledAppsFast(
-        report: @escaping @Sendable (String, Double) -> Void
+        report: @escaping @Sendable (String, Double) -> Void,
+        accountByTeam: [String: String] = [:],
+        profileTeamNames: [String: String] = [:]
     ) -> (apps: [InstalledDeviceApp], error: String?) {
         let sandbox = SandboxEscape.shared()
         report("正在扫描应用容器…", 0.03)
@@ -1551,7 +1560,9 @@ final class SideloadManager: ObservableObject {
             apps.append(makeInstalledApp(bundleID: entry.bundleID,
                                          container: entry.container,
                                          bundlePath: entry.bundlePath,
-                                         forceLeftover: false))
+                                         forceLeftover: false,
+                                         accountByTeam: accountByTeam,
+                                         profileTeamNames: profileTeamNames))
             if index % 8 == 0 || index == installedEntries.count - 1 {
                 report("正在整理应用列表 \(index + 1)/\(total)…", 0.44 + 0.12 * Double(index + 1) / Double(total))
             }
@@ -1561,7 +1572,9 @@ final class SideloadManager: ObservableObject {
             apps.append(makeInstalledApp(bundleID: entry.bundleID,
                                          container: entry.container,
                                          bundlePath: nil,
-                                         forceLeftover: true))
+                                         forceLeftover: true,
+                                         accountByTeam: accountByTeam,
+                                         profileTeamNames: profileTeamNames))
             if index % 8 == 0 || index == installedEntries.count + leftoverEntries.count - 1 {
                 report("正在整理应用列表 \(index + 1)/\(total)…", 0.44 + 0.12 * Double(index + 1) / Double(total))
             }
@@ -1583,7 +1596,9 @@ final class SideloadManager: ObservableObject {
     private nonisolated static func makeInstalledApp(bundleID: String,
                                                      container: String,
                                                      bundlePath: String?,
-                                                     forceLeftover: Bool) -> InstalledDeviceApp {
+                                                     forceLeftover: Bool,
+                                                     accountByTeam: [String: String] = [:],
+                                                     profileTeamNames: [String: String] = [:]) -> InstalledDeviceApp {
         let sandbox = SandboxEscape.shared()
         if !container.isEmpty { _ = sandbox.grantAccess(container) }
         let folderURL = URL(fileURLWithPath: container, isDirectory: true)
@@ -1591,6 +1606,7 @@ final class SideloadManager: ObservableObject {
         var shortVersion = ""
         var buildVersion = ""
         var hasITunesMetadata = false
+        var metadataOwner: String?
         var metadataCandidates: [URL] = [folderURL.appendingPathComponent("iTunesMetadata.plist")]
         if let bundlePath, !bundlePath.isEmpty {
             let bundleURL = URL(fileURLWithPath: bundlePath, isDirectory: true)
@@ -1600,6 +1616,7 @@ final class SideloadManager: ObservableObject {
         for metadataURL in metadataCandidates {
             guard let plist = readPlist(at: metadataURL) else { continue }
             hasITunesMetadata = true
+            if metadataOwner == nil { metadataOwner = inferOwnerAppleID(fromPlist: plist) }
             if let itemName = plist["itemName"] as? String, !itemName.isEmpty {
                 name = itemName
             } else if let displayName = plist["CFBundleDisplayName"] as? String, !displayName.isEmpty {
@@ -1674,7 +1691,7 @@ final class SideloadManager: ObservableObject {
             channel = embeddedProfileChannel(bundlePath: bundlePath ?? "") ?? .sideload
         }
         let appType = (proxy?["applicationType"] as? String) ?? (forceLeftover ? "Leftover" : "User")
-        return InstalledDeviceApp(
+        var app = InstalledDeviceApp(
             bundleIdentifier: bundleID,
             name: name,
             version: buildVersion.isEmpty ? shortVersion : buildVersion,
@@ -1682,14 +1699,25 @@ final class SideloadManager: ObservableObject {
             path: bundlePath ?? "",
             container: container,
             applicationType: forceLeftover ? "Leftover" : appType,
-            channel: channel,
+            channel: forceLeftover ? .leftover : channel,
             signerIdentity: signerIdentity,
+            teamIdentifier: teamIDFromProxyInfo(proxy),
             installDate: attrs?[.creationDate] as? Date,
             lastUsedDate: attrs?[.modificationDate] as? Date,
             usageBytes: nil,
-            ownerAppleID: nil,
+            ownerAppleID: metadataOwner,
             isLeftoverData: forceLeftover
         )
+        if !forceLeftover {
+            let resolved = resolveOwnership(app: app,
+                                            proxyInfo: proxy,
+                                            accountByTeam: accountByTeam,
+                                            profileTeamNames: profileTeamNames,
+                                            metadataAppleID: metadataOwner)
+            app.channel = resolved.channel
+            app.ownerAppleID = resolved.owner
+        }
+        return app
     }
 
     private nonisolated static func readPlist(at url: URL) -> [String: Any]? {
@@ -1797,31 +1825,229 @@ final class SideloadManager: ObservableObject {
         return leftovers.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    /// 补充安装信息缺失的创建/修改时间与容器体积；失败时保持系统返回的字段。
-    nonisolated private static func enrichInstalledAppsMetrics(_ apps: [InstalledDeviceApp]) -> [InstalledDeviceApp] {
+    /// 补充安装信息缺失的创建/修改时间与容器体积，并解析各渠道的应用归属。
+    nonisolated private static func enrichInstalledAppsMetrics(_ apps: [InstalledDeviceApp],
+                                                              accountByTeam: [String: String] = [:],
+                                                              profileTeamNames: [String: String] = [:]) -> [InstalledDeviceApp] {
         let sandbox = SandboxEscape.shared()
         return apps.map { app in
             var updated = app
-            guard !app.container.isEmpty else { return updated }
-            _ = sandbox.grantAccess(app.container)
-            let containerURL = URL(fileURLWithPath: app.container, isDirectory: true)
-            if updated.installDate == nil || updated.lastUsedDate == nil {
-                if let attrs = try? FileManager.default.attributesOfItem(atPath: containerURL.path) {
-                    if updated.installDate == nil {
-                        updated.installDate = attrs[.creationDate] as? Date
-                    }
-                    if updated.lastUsedDate == nil {
-                        updated.lastUsedDate = attrs[.modificationDate] as? Date
+            var metadataOwner: String? = updated.ownerAppleID
+            if !app.container.isEmpty {
+                _ = sandbox.grantAccess(app.container)
+                let containerURL = URL(fileURLWithPath: app.container, isDirectory: true)
+                if updated.installDate == nil || updated.lastUsedDate == nil {
+                    if let attrs = try? FileManager.default.attributesOfItem(atPath: containerURL.path) {
+                        if updated.installDate == nil {
+                            updated.installDate = attrs[.creationDate] as? Date
+                        }
+                        if updated.lastUsedDate == nil {
+                            updated.lastUsedDate = attrs[.modificationDate] as? Date
+                        }
                     }
                 }
+                if updated.usageBytes == nil {
+                    updated.usageBytes = directorySize(at: containerURL)
+                }
+                if metadataOwner == nil {
+                    metadataOwner = inferOwnerAppleID(container: app.container, bundlePath: app.path)
+                }
             }
-            if updated.usageBytes == nil {
-                updated.usageBytes = directorySize(at: containerURL)
+            let proxyInfo = gt_ls_proxy_info(app.bundleIdentifier) as? [String: Any]
+            if updated.teamIdentifier == nil {
+                updated.teamIdentifier = teamIDFromProxyInfo(proxyInfo)
             }
-            if updated.ownerAppleID == nil {
-                updated.ownerAppleID = inferOwnerAppleID(container: app.container, bundlePath: app.path)
+            if updated.signerIdentity == nil {
+                updated.signerIdentity = proxyInfo?["signerIdentity"] as? String
+            }
+            if !app.isLeftoverData {
+                let resolved = resolveOwnership(app: updated,
+                                                proxyInfo: proxyInfo,
+                                                accountByTeam: accountByTeam,
+                                                profileTeamNames: profileTeamNames,
+                                                metadataAppleID: metadataOwner)
+                updated.channel = resolved.channel
+                updated.ownerAppleID = resolved.owner
+            } else if metadataOwner != nil {
+                updated.ownerAppleID = metadataOwner
             }
             return updated
+        }
+    }
+
+    // MARK: - 应用归属解析（签名账号 / 企业名称 / App Store Apple ID）
+
+    private func accountTeamMap() -> [String: String] {
+        var map: [String: String] = [:]
+        for account in accounts {
+            let team = account.teamIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            guard !team.isEmpty, map[team] == nil else { continue }
+            map[team] = account.appleID
+        }
+        return map
+    }
+
+    /// 读取 /var/mobile/Library 下已安装的描述文件（hotd0g 可达），建立 TeamID → TeamName 映射：
+    /// 企业应用显示企业名称，侧载应用可显示签名团队/证书主体。
+    nonisolated private static func loadProvisioningProfileTeamNames() -> [String: String] {
+        let directories = [
+            "/private/var/mobile/Library/MobileDevice/Provisioning Profiles",
+            "/private/var/mobile/Library/Developer/Provisioning Profiles"
+        ]
+        let sandbox = SandboxEscape.shared()
+        var map: [String: String] = [:]
+        for directory in directories {
+            _ = sandbox.grantAccess(directory)
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory), !names.isEmpty else { continue }
+            for name in names where name.hasSuffix(".mobileprovision") || name.hasSuffix(".provisionprofile") {
+                let path = (directory as NSString).appendingPathComponent(name)
+                _ = sandbox.grantAccess(path)
+                guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                      let plist = mobileProvisionPlist(from: data) else { continue }
+                let teamName = (plist["TeamName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let teams = (plist["TeamIdentifier"] as? [String]) ?? []
+                guard !teamName.isEmpty else { continue }
+                for team in teams where !team.isEmpty {
+                    let key = team.uppercased()
+                    if map[key] == nil { map[key] = teamName }
+                }
+            }
+        }
+        return map
+    }
+
+    nonisolated private static func mobileProvisionPlist(from data: Data) -> [String: Any]? {
+        guard let xmlStart = data.range(of: Data("<?xml".utf8)),
+              let xmlEnd = data.range(of: Data("</plist>".utf8), options: .backwards,
+                                      in: xmlStart.lowerBound..<data.endIndex) else { return nil }
+        let plistData = data.subdata(in: xmlStart.lowerBound..<xmlEnd.upperBound)
+        return (try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil)) as? [String: Any]
+    }
+
+    nonisolated private static func cleanProxyString(_ value: Any?) -> String? {
+        guard let raw = value as? String else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let lower = trimmed.lowercased()
+        if ["none", "null", "(null)", "unvalidated", "unknown", "unknown organization"].contains(lower) {
+            return nil
+        }
+        return trimmed
+    }
+
+    /// 从 `TEAMID.bundle.id` 形式中提取合法 Team ID（10 位大写字母/数字，避免把 `com.ddh...` 的 `com` 当成团队）。
+    nonisolated private static func teamPrefix(fromAppIdentifier appID: String) -> String? {
+        guard let dot = appID.firstIndex(of: ".") else { return nil }
+        let prefix = String(appID[..<dot])
+        guard prefix.count == 10,
+              prefix.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+              prefix == prefix.uppercased() else { return nil }
+        return prefix
+    }
+
+    nonisolated private static func teamIDFromProxyInfo(_ info: [String: Any]?) -> String? {
+        if let team = cleanProxyString(info?["teamIdentifier"]) { return team }
+        if let team = cleanProxyString(info?["teamID"]) { return team }
+        if let appID = cleanProxyString(info?["applicationIdentifier"]),
+           let prefix = teamPrefix(fromAppIdentifier: appID) {
+            return prefix
+        }
+        if let entitlements = info?["entitlements"] as? [String: Any] {
+            if let team = cleanProxyString(entitlements["com.apple.developer.team-identifier"]) {
+                return team
+            }
+            if let appID = cleanProxyString(entitlements["application-identifier"]),
+               let prefix = teamPrefix(fromAppIdentifier: appID) {
+                return prefix
+            }
+        }
+        return nil
+    }
+
+    nonisolated private static func channelFromProxyInfo(_ info: [String: Any]?,
+                                                         current: InstalledAppChannel) -> InstalledAppChannel {
+        guard current != .leftover, let info else { return current }
+        let signer = (cleanProxyString(info["signerIdentity"]) ?? "").lowercased()
+        let entitlements = info["entitlements"] as? [String: Any]
+        let getTaskAllow = (entitlements?["get-task-allow"] as? Bool) ?? false
+        let isAppStoreVendable = (info["isAppStoreVendable"] as? Bool) ?? false
+        let isFreeAppleID = (info["isFreeAppleID"] as? Bool) ?? false
+        let hasMetadata = info["iTunesMetadata"] != nil
+        if signer.contains("enterprise") || signer.contains("iphone distribution") || signer.contains("provisionsalldevices") {
+            return .enterprise
+        }
+        if getTaskAllow || signer.contains("developer") || signer.contains("development") {
+            return .sideload
+        }
+        if isAppStoreVendable || hasMetadata || signer.contains("application store")
+            || signer.contains("apple iphone os application signing") {
+            return .appStore
+        }
+        if isFreeAppleID { return .sideload }
+        return current
+    }
+
+    nonisolated private static func signerDisplayName(_ raw: String?) -> String? {
+        guard let raw = cleanProxyString(raw) else { return nil }
+        let lower = raw.lowercased()
+        let generic: Set<String> = [
+            "apple iphone os application signing", "apple iphone os application store",
+            "iphone developer", "apple development", "iphone distribution", "developer",
+            "development", "enterprise", "apple iphone os application"
+        ]
+        if generic.contains(lower) { return nil }
+        if let colon = raw.firstIndex(of: ":") {
+            var name = String(raw[raw.index(after: colon)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if let paren = name.range(of: #"\s*\([A-Za-z0-9]{10}\)$"#, options: .regularExpression) {
+                name.removeSubrange(paren)
+            }
+            return name.isEmpty ? nil : name
+        }
+        return raw
+    }
+
+    nonisolated private static func resolveOwnership(app: InstalledDeviceApp,
+                                                     proxyInfo: [String: Any]?,
+                                                     accountByTeam: [String: String],
+                                                     profileTeamNames: [String: String],
+                                                     metadataAppleID: String?) -> (channel: InstalledAppChannel, owner: String?) {
+        let channel = channelFromProxyInfo(proxyInfo, current: app.channel)
+        let rawTeam = app.teamIdentifier ?? teamIDFromProxyInfo(proxyInfo)
+        let team = cleanProxyString(rawTeam)
+        let teamKey = team?.uppercased()
+        var proxyMetadataOwner: String?
+        if let metadata = proxyInfo?["iTunesMetadata"] {
+            proxyMetadataOwner = inferOwnerAppleID(fromPlist: metadata)
+        }
+        let storeAppleID = metadataAppleID ?? proxyMetadataOwner
+        let signerRaw = cleanProxyString(proxyInfo?["signerIdentity"]) ?? cleanProxyString(app.signerIdentity)
+        let signerOrg = signerDisplayName(cleanProxyString(proxyInfo?["signerOrganization"]))
+        let dsid = [proxyInfo?["purchaserDSID"], proxyInfo?["applicationDSID"], proxyInfo?["downloaderDSID"]]
+            .compactMap { cleanProxyString($0) }
+            .first(where: { $0 != "0" })
+        switch channel {
+        case .appStore:
+            if let storeAppleID { return (channel, storeAppleID) }
+            if let dsid { return (channel, "DSID \(dsid)") }
+            return (channel, nil)
+        case .enterprise:
+            let enterpriseName = signerOrg
+                ?? teamKey.flatMap { profileTeamNames[$0] }
+                ?? signerDisplayName(signerRaw)
+                ?? team
+            return (channel, enterpriseName)
+        case .sideload:
+            if let teamKey, let account = accountByTeam[teamKey] {
+                return (channel, account)
+            }
+            let signing = signerOrg
+                ?? teamKey.flatMap { profileTeamNames[$0] }
+                ?? signerDisplayName(signerRaw)
+                ?? team
+                ?? storeAppleID
+            return (channel, signing)
+        case .leftover:
+            return (channel, storeAppleID ?? app.ownerAppleID)
         }
     }
 
@@ -2608,7 +2834,8 @@ final class SideloadManager: ObservableObject {
                                channel: .enterprise,
                                installDate: now.addingTimeInterval(-20 * 24 * 3600),
                                lastUsedDate: now.addingTimeInterval(-24 * 3600),
-                               usageBytes: 132_000_000),
+                               usageBytes: 132_000_000,
+                               ownerAppleID: "示例科技有限公司"),
             InstalledDeviceApp(bundleIdentifier: "com.example.store",
                                name: "商店示例",
                                version: "8",
@@ -2619,7 +2846,8 @@ final class SideloadManager: ObservableObject {
                                channel: .appStore,
                                installDate: now.addingTimeInterval(-60 * 24 * 3600),
                                lastUsedDate: now.addingTimeInterval(-30 * 60),
-                               usageBytes: 410_000_000),
+                               usageBytes: 410_000_000,
+                               ownerAppleID: "appleid@example.com"),
             InstalledDeviceApp(bundleIdentifier: "com.example.removed",
                                name: "已卸载示例",
                                version: "",
@@ -2631,7 +2859,7 @@ final class SideloadManager: ObservableObject {
                                installDate: now.addingTimeInterval(-15 * 24 * 3600),
                                lastUsedDate: now.addingTimeInterval(-7 * 24 * 3600),
                                usageBytes: 58_000_000,
-                               ownerAppleID: nil,
+                               ownerAppleID: "demo@example.com",
                                isLeftoverData: true)
         ]
     }()

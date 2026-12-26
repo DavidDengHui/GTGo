@@ -9,11 +9,13 @@ source_files: []
 depends_on: []
 related_to:
     - path: location_features
-      reason: Settings 的 DevicePairingSheetView 注入 location 的 PairingService，并调用其设备配对入口。
+      reason: "SettingsDashboardView.swift 使用 BlinkModel.pairing 传入 DevicePairingSheetView 并嵌入 BlinkSettingsView(model: blinkModel)，与位置模块共用配对状态。"
     - path: attendance_features
-      reason: AttendanceSettingsView 与 HCMWebViewPage/WeChatJSBridge 共用 @AppStorage 键 hcm.webUA、hcm.tabPage、hcm.punchCustomLocation、hcm.punchPlaceId。
+      reason: AttendanceSettingsView.swift 观测 WeChatSessionSync.shared 并调用其 importToWebView/disableReuse，配置人资微信登录复用。
+    - path: file_features/home_search_favorites
+      reason: HomeView.swift 在存储入口执行 router.path.append(.storage)，路由到 access_storage_settings 的存储概览页。
     - path: sandbox
-      reason: AccessSetupView/HotdogSupport 调用 SandboxEscape.shared() 的 hotdogHasCarrier、probeHotdogService 检测沙箱逃逸通道。
+      reason: HotdogSupport.swift 与 AccessSetupView.swift 调用 SandboxEscape.shared().probeHotdogService、setHotdogCarrierURL 与 statusDescription 做 hotd0g 诊断。
 kk_module_id: 4928fed5-f676-4715-b955-669bcf0b6736
 kk_ordinal: 2
 kk_cards:

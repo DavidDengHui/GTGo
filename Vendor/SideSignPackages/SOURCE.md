@@ -33,4 +33,10 @@
 - `SideSign/Sources/Anisette/AnisetteDataManager.swift`：本机 ODA 组件下载与 metadata/config/package 获取增加重试；`downloadAndCacheLibs` / `setupFromRemote` 增加进度回调，供登录页实时显示组件检查/获取/下载/解压/校验状态。
 - `SideSign/Sources/SideSign.swift`：导出 `AnisetteProvisioningError` 类型别名，供 App 判断 Anisette 线路错误并轮换线路重试。
 
+本地功能补丁（6.14.0-beta.201，Apple ID 登录与 2FA 对齐 siboot）：
+
+- `SideSign/Sources/Constants.swift`、`SideSignHeaders.swift`：GrandSlam 增加 `clientAppName`（`GTGo`）与 `xcodeVersion`（`14.2 (14C18)`）。
+- `SideSign/Sources/DeveloperPortal/Authentication.swift`：SRP `init` / `complete` 请求携带 `X-Apple-Client-App-Name`（2026-12-25 起 Apple 对缺少应用名声明的登录直接返回 -20970）、`X-Apple-App-Info`、`X-Xcode-Version`，其余请求不带应用名；完整登录后调用 `GET https://gsa.apple.com/auth` 查询受信任号码（含 `pushMode=voice` 仅语音）与 `noTrustedDevices`，再由用户手动选择验证码方式；受信任设备请求按 `text/x-xml-plist` 发送并容忍 403（验证码可能已推送）；手机验证码改为 `PUT /auth/verify/phone` 与 `POST /auth/verify/phone/securitycode` JSON（对齐 siboot），处理 412 号码纠正重试与 -22979/-22981 已发送场景；手机验证码验证成功不再强制要求 `X-Apple-PE-Token`。
+- `SideSign/Sources/DeveloperPortal/DeveloperPortalAPI.swift`、`SideSign/CLI/CommandHandler.swift`：`TrustedPhoneNumber` 增加 `callsOnly`；`TwoFactorRequest.selectDeliveryMethod` 增加 `canUseTrustedDevice`。
+
 各包原始许可证/授权文件保留在各目录内。SideSign 负责 Apple Developer Portal 认证、证书/描述文件与 IPA 重签名；GTGo 只负责 UI、持久化、续签调度与基于本地回环的设备安装/卸载。

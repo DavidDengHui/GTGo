@@ -6,8 +6,12 @@ scope:
 source_files: []
 depends_on: []
 related_to:
+    - path: vendor_sidesign/libdeflate
+      reason: SideSign/Package.swift 依赖 ../libdeflate，Archiver/Archive.swift import libdeflate 处理 IPA 归档压缩。
+    - path: file_features/subapps
+      reason: SubAppRuntime.swift 与 SubAppStore.swift import SideSign，使用其证书与签名类型准备 guest 子应用包。
     - path: vendor_sidesign/code_sign_kit
-      reason: SideSign 的 CodeSignerAPI 调用 CodeSignKit 进行 Mach-O 解析与签名注入。
+      reason: SideSign/Package.swift 依赖 ../CodeSignKit，Sources 中 CodeSignerAPI.swift、PKCS12Parser.swift 等 import CodeSignKit 进行 Mach-O 与 CMS 签名。
 kk_module_id: 8461adc4-e663-4133-aa38-f8fb90c77cec
 kk_cards:
     architecture_design:

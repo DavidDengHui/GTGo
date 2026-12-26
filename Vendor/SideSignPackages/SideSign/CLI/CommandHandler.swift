@@ -1694,13 +1694,14 @@ public enum CommandHandler {
 
     private static func handleCLI2FA(request: TwoFactorRequest) async throws -> TwoFactorResponse {
         switch request {
-        case .selectDeliveryMethod(let preferredMode, let phoneNumbers):
+        case .selectDeliveryMethod(let preferredMode, let phoneNumbers, let canUseTrustedDevice):
             print("\nTwo-Factor Authentication Required. Select a verification method:")
             var options: [(title: String, response: TwoFactorResponse)] = []
             for mode in TwoFactorDeliveryMode.allCases {
                 let tag = (mode == preferredMode) ? " (Default)" : ""
                 switch mode {
                     case .trustedDevice:
+                        guard canUseTrustedDevice else { continue }
                         options.append(("Apple Devices\(tag)", .requestTrustedDevice))
                     case .sms:
                         let targetID = phoneNumbers.first?.id ?? "1"

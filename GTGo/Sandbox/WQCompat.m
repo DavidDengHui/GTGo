@@ -140,7 +140,9 @@ NSDictionary<NSString *, id> *gt_ls_proxy_info(NSString *bundleID)
     NSMutableDictionary<NSString *, id> *info = [NSMutableDictionary dictionary];
     NSArray<NSString *> *stringSelectors = @[
         @"localizedName", @"shortVersionString", @"bundleVersion", @"signerIdentity",
-        @"applicationType", @"teamIdentifier", @"applicationIdentifier"
+        @"signerOrganization", @"applicationType", @"teamIdentifier", @"teamID",
+        @"applicationIdentifier", @"applicationDSID", @"downloaderDSID", @"purchaserDSID",
+        @"bundleIdentifier", @"itemName", @"storeFront", @"vendorName"
     ];
     for (NSString *name in stringSelectors) {
         SEL sel = NSSelectorFromString(name);
@@ -155,8 +157,8 @@ NSDictionary<NSString *, id> *gt_ls_proxy_info(NSString *bundleID)
         }
     }
     NSArray<NSString *> *boolSelectors = @[
-        @"profileValidated", @"isAppStoreVendable", @"isFreeAppleID",
-        @"isPlaceholder", @"isDeletable", @"isSystemPlaceholder"
+        @"profileValidated", @"freeProfileValidated", @"isAppStoreVendable", @"isFreeAppleID",
+        @"isPurchasedReDownload", @"isPlaceholder", @"isDeletable", @"isSystemPlaceholder"
     ];
     for (NSString *name in boolSelectors) {
         SEL sel = NSSelectorFromString(name);
@@ -178,6 +180,39 @@ NSDictionary<NSString *, id> *gt_ls_proxy_info(NSString *bundleID)
         } @catch (NSException *exception) {
             (void)exception;
         }
+    }
+    // App Store 元数据（LSiTunesMetadata）通过 KVC 读取（iOS 27 的 LSApplicationProxy 无公开
+    // iTunesMetadata 方法但保留该键）；同时保留 distributorInfo / storeCohort 供归属解析。
+    @try {
+        id metadata = [proxy valueForKey:@"iTunesMetadata"];
+        if (metadata) {
+            NSMutableDictionary<NSString *, id> *md = [NSMutableDictionary dictionary];
+            NSArray<NSString *> *mdKeys = @[
+                @"artistName", @"itemName", @"sourceApp", @"storeCohort", @"storeItemIdentifier",
+                @"storeFront", @"versionIdentifier", @"managementDeclarationIdentifier"
+            ];
+            for (NSString *key in mdKeys) {
+                @try {
+                    id value = [metadata valueForKey:key];
+                    if (value && ![value isKindOfClass:NSNull.class]) md[key] = [value description];
+                } @catch (NSException *exception) {
+                    (void)exception;
+                }
+            }
+            @try {
+                id distributor = [metadata valueForKey:@"distributorInfo"];
+                if ([distributor isKindOfClass:NSDictionary.class] || [distributor isKindOfClass:NSArray.class]) {
+                    md[@"distributorInfo"] = distributor;
+                } else if (distributor && ![distributor isKindOfClass:NSNull.class]) {
+                    md[@"distributorInfo"] = [distributor description];
+                }
+            } @catch (NSException *exception) {
+                (void)exception;
+            }
+            if (md.count) info[@"iTunesMetadata"] = md;
+        }
+    } @catch (NSException *exception) {
+        (void)exception;
     }
     return info.count ? info : nil;
 }

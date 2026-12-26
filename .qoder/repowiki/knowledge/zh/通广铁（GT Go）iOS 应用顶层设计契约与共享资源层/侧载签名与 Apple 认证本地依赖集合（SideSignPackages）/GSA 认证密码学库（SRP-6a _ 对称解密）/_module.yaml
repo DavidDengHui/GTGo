@@ -7,10 +7,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: vendor_sidesign/side_sign
-      reason: SideSign 的 Authentication 调用 GSACryptoKit 完成 GrandSlam SRP-6a 登录认证。
-similar_to:
-    - path: vendor_sidesign/code_sign_kit
-      reason: 两者均为纯 Swift 密码学实现（Mach-O 签名注入 vs SRP-6a 认证），结构平行但服务于签名与认证不同环节。
+      reason: SideSign/Package.swift 依赖 ../GSACryptoKit，DeveloperPortal/Authentication.swift import GSACryptoKit 执行 SRP-6a Apple 认证。
 kk_module_id: 2023a2e2-22ed-4d15-995d-7a6dbda57b7f
 kk_ordinal: 2
 kk_cards:

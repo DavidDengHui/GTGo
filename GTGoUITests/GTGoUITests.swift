@@ -18,6 +18,14 @@ final class GTGoUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix))
     }
 
+    private func attach(_ name: String) {
+        let shot = app.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     private func shareCount() -> Int? {
         let bar = app.buttons["shareBar"]
         guard bar.waitForExistence(timeout: 10) else { return nil }
@@ -77,6 +85,110 @@ final class GTGoUITests: XCTestCase {
         r1.press(forDuration: 0.2, thenDragTo: r2, withVelocity: 200, thenHoldForDuration: 0.2)
         sleep(1)
         XCTAssertEqual(shareCount(), 3)
+    }
+
+    func testSideloadLoginSheetStaysOpenOnFirstTap() throws {
+        app.launchEnvironment["GT_DEMO_SCREEN"] = "settings"
+        app.launchEnvironment["GT_OPEN_SIDELOAD_SETTINGS"] = "1"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["侧载设置"].waitForExistence(timeout: 20))
+        let login = app.buttons["登录 Apple ID"]
+        XCTAssertTrue(login.waitForExistence(timeout: 5))
+        login.tap()
+        sleep(2)
+        XCTAssertTrue(app.navigationBars["登录 Apple ID"].exists, "登录 Apple ID 抽屉首次点击即应保持打开")
+        attach("loginSheet")
+    }
+
+    func testShareSheetStaysOpenOnFirstTap() throws {
+        app.launch()
+        let process = app.buttons["流程附件"]
+        XCTAssertTrue(process.waitForExistence(timeout: 15))
+        process.tap()
+        let activity = app.descendants(matching: .any).matching(identifier: "ActivityListView").firstMatch
+        XCTAssertTrue(activity.waitForExistence(timeout: 10), "首次点击分享应弹出系统分享面板")
+        sleep(2)
+        XCTAssertTrue(activity.exists, "分享面板首次打开后应保持显示")
+        attach("shareSheet")
+    }
+
+    func testLoginRequestReachesGSAAccountCheck() throws {
+        app.launchEnvironment["GT_DEMO_SCREEN"] = "settings"
+        app.launchEnvironment["GT_OPEN_SIDELOAD_SETTINGS"] = "1"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["侧载设置"].waitForExistence(timeout: 20))
+        app.buttons["登录 Apple ID"].tap()
+        XCTAssertTrue(app.navigationBars["登录 Apple ID"].waitForExistence(timeout: 5))
+        let idField = app.textFields["Apple ID"]
+        XCTAssertTrue(idField.waitForExistence(timeout: 5))
+        idField.tap()
+        idField.typeText("gtgo.fake.account@example.com")
+        let passwordField = app.secureTextFields["密码"]
+        XCTAssertTrue(passwordField.waitForExistence(timeout: 5))
+        passwordField.tap()
+        passwordField.typeText("wrong-password-123")
+        app.buttons["登录"].tap()
+        let error = app.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS '20970' OR label CONTAINS '登录失败' OR label CONTAINS 'Apple ID 或密码' OR label CONTAINS '无法连接' OR label CONTAINS 'Anisette'"
+        )).firstMatch
+        XCTAssertTrue(error.waitForExistence(timeout: 120), "假账号应在 GSA 校验后返回中文错误提示")
+    }
+
+    func testTwoFactorDeliveryMethodPicker() throws {
+        app.launchEnvironment["GT_DEMO_SCREEN"] = "sideload"
+        app.launchEnvironment["GT_SHOW_SIDELOAD_2FA_METHOD"] = "1"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["双重认证"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["发送到受信任设备"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["短信 +86 138••••0000"].exists)
+        XCTAssertTrue(app.buttons["语音电话 +86 138••••0000"].exists)
+        XCTAssertFalse(app.buttons["短信 +86 139••••1111"].exists, "仅语音号码不应显示短信选项")
+        XCTAssertTrue(app.buttons["语音电话 +86 139••••1111"].exists)
+        attach("twoFactorMethods")
+    }
+
+    func testInstalledAppsSelectionControls() throws {
+        app.launchEnvironment["GT_SIDELOAD_DEMO"] = "1"
+        app.launchEnvironment["GT_DEMO_SCREEN"] = "sideload"
+        app.launchEnvironment["GT_SHOW_INSTALLED_APPS"] = "1"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["本机应用"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["示例应用"].waitForExistence(timeout: 5))
+        attach("appsOwnership")
+        app.swipeUp()
+        sleep(1)
+        attach("appsOwnershipBottom")
+        app.swipeDown()
+        sleep(1)
+        let select = app.buttons["选择"]
+        XCTAssertTrue(select.waitForExistence(timeout: 5))
+        // 应用界面：长按选择按钮弹出 全选/反选/全不选
+        select.press(forDuration: 1.2)
+        let selectAll = app.descendants(matching: .any).matching(NSPredicate(format: "label == '全选'")).firstMatch
+        XCTAssertTrue(selectAll.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == '反选'")).firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == '全不选'")).firstMatch.exists)
+        attach("selectionMenu")
+        selectAll.tap()
+        XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 3), "选择后左上角应变为取消")
+        app.buttons["取消"].tap()
+        XCTAssertTrue(app.buttons["选择"].waitForExistence(timeout: 3))
+
+        // 缓存清理：不再有 全选/全不选 按钮框，改为左上角选择按钮
+        let cacheSegment = app.buttons["缓存清理"]
+        XCTAssertTrue(cacheSegment.waitForExistence(timeout: 5))
+        cacheSegment.tap()
+        let cacheSelect = app.buttons["选择"]
+        XCTAssertTrue(cacheSelect.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label == '全不选'")).firstMatch.exists,
+                       "未长按时不应出现全选/全不选按钮")
+        attach("cacheSelection")
+        cacheSelect.press(forDuration: 1.2)
+        XCTAssertTrue(selectAll.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == '反选'")).firstMatch.exists)
+        selectAll.tap()
+        XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 3))
+        attach("cacheSelectionAll")
     }
 
     func testPreviewDragDismissAndInfo() throws {

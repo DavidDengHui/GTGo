@@ -6,8 +6,8 @@ scope:
 source_files: []
 depends_on: []
 related_to:
-    - path: build
-      reason: scripts/build_unsigned_ipa.sh 处理 GTGoShare.appex 并使用 Config/GTGoShare.entitlements 完成重签打包。
+    - path: file_features/subapps
+      reason: SubAppShareTargets.swift 调用 SharedInboxFiles.writeShareTargets 写 ShareTargets/apps.json，ShareViewController.swift 读取同一 apps.json 生成子应用分享目标列表。
 kk_module_id: 7979c750-c0b8-4b23-99c8-b227ea9cdb8b
 kk_ordinal: 10
 kk_cards:

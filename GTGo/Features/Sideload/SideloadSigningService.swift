@@ -15,12 +15,14 @@ enum SideloadSigningService {
 
     /// 2026-11 后优先使用仍由 macOS/Windows ADI 支持的服务器；顺序参考 siboot。
     static let knownAnisetteServers: [SideloadAnisetteServerOption] = [
-        .init(name: "SideStore New", address: "https://new.ani.sidestore.io"),
-        .init(name: "jkcoxson Mac", address: "https://mac-ani.jkcoxson.com"),
         .init(name: "iLoader", address: "https://ani.iloader.app"),
+        .init(name: "SideStore New", address: "https://new.ani.sidestore.io"),
         .init(name: "StikStore 3", address: "https://ani3.stikstore.app"),
-        .init(name: "jkcoxson", address: "https://ani.jkcoxson.com"),
         .init(name: "StikStore 2", address: "https://ani2.stikstore.app"),
+        .init(name: "iLoader 2", address: "https://ani2.iloader.app"),
+        .init(name: "jkcoxson Mac", address: "https://mac-ani.jkcoxson.com"),
+        .init(name: "jkcoxson", address: "https://ani.jkcoxson.com"),
+        .init(name: "SideStore Win", address: "https://win.ani.sidestore.io"),
         .init(name: "SideStore", address: "https://ani.sidestore.io")
     ]
 
@@ -51,7 +53,8 @@ enum SideloadSigningService {
         }
         var lastError: Error?
         var tried = 0
-        var remoteInvalidAccountFailures = 0
+        var identityFailures = 0
+        let maxIdentityFailures = 12
         for attempt in attempts {
             try Task.checkCancellation()
             tried += 1
@@ -59,7 +62,7 @@ enum SideloadSigningService {
             switch attempt {
             case .localODA:
                 isLocal = true
-                progress?("正在使用本机 Anisette 生成凭据（不可用时自动回退远程服务器）…")
+                progress?("正在使用本机 Anisette 生成凭据…")
             case .remote(let url):
                 isLocal = false
                 if tried == 1 {
@@ -68,46 +71,57 @@ enum SideloadSigningService {
                     progress?("正在切换 Anisette 线路重试（\(tried)/\(attempts.count)：\(url.host ?? url.absoluteString)）…")
                 }
             }
-            AnisetteDataManager.shared.clearCache()
-            do {
-                let fetched = try await fetchAnisette(attempt: attempt, config: config, progress: progress)
-                progress?("Anisette 凭据已就绪，正在验证 Apple ID…")
-                let portal = DeveloperPortal(session: Self.freshLoginSession())
-                let auth = try await portal.authenticate(
-                    appleID: appleID,
-                    password: password,
-                    anisetteData: fetched.data,
-                    xcodeVersion: "26.0",
-                    verificationHandler: verificationHandler
-                )
-                let teams = try await portal.fetchTeams(for: auth.account, session: auth.session)
-                return (auth, teams, fetched.identity)
-            } catch {
-                if Task.isCancelled { throw CancellationError() }
-                lastError = error
+            var identityRetries = 0
+            let maxIdentityRetries = isLocal ? 4 : 4
+            while true {
+                try Task.checkCancellation()
                 AnisetteDataManager.shared.clearCache()
-                if isLocal {
-                    // 本机 ODA 仅作优先线路；组件下载/provisioning/网络/GSA 身份拒绝等失败
-                    // 自动回退远程 Anisette 服务器；用户取消、密码或验证码错误等终止性错误直接上报。
-                    if Self.shouldStopLocalFallback(error) {
+                do {
+                    let fetched = try await fetchAnisette(attempt: attempt, config: config, progress: progress)
+                    progress?("Anisette 凭据已就绪，正在验证 Apple ID…")
+                    let portal = DeveloperPortal(session: Self.freshLoginSession())
+                    let auth = try await portal.authenticate(
+                        appleID: appleID,
+                        password: password,
+                        anisetteData: fetched.data,
+                        xcodeVersion: "26.0",
+                        verificationHandler: verificationHandler
+                    )
+                    let teams = try await portal.fetchTeams(for: auth.account, session: auth.session)
+                    return (auth, teams, fetched.identity)
+                } catch {
+                    if Task.isCancelled { throw CancellationError() }
+                    lastError = error
+                    AnisetteDataManager.shared.clearCache()
+                    // -29004：Apple 在本轮登录拒绝当前临时 Anisette 身份（环境不匹配，与账号密码无关），
+                    // 换全新身份重试（对齐 siboot：约一半新身份会被拒）。
+                    if Self.isEnvironmentMismatchError(error), identityRetries < maxIdentityRetries {
+                        identityRetries += 1
+                        identityFailures += 1
+                        if identityFailures > maxIdentityFailures {
+                            throw SideloadUserError("Apple 拒绝了本次登录使用的设备身份（-29004，与 Apple ID 和密码无关），请稍后重试或切换其它 Anisette 线路。")
+                        }
+                        progress?("Apple 未接受本次临时身份，正在更换身份重试（\(identityRetries)）…")
+                        continue
+                    }
+                    if Self.isInvalidAccountError(error) {
                         throw Self.friendlyLoginError(error)
                     }
-                    let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                    let shortReason = reason.replacingOccurrences(of: "\n", with: " ")
-                    progress?("本机 Anisette 不可用（\(String(shortReason.prefix(120)))），自动切换到远程 Anisette 服务器…")
-                    continue
-                }
-                if Self.isInvalidAccountError(error) {
-                    remoteInvalidAccountFailures += 1
-                    if remoteInvalidAccountFailures >= 2 {
-                        throw SideloadUserError("Apple 登录失败：账号信息校验未通过（-20970）。请确认 Apple ID 与密码正确；若已开启双重认证请使用 App 专用密码，或稍后切换其它线路重试。")
+                    if !Self.isRetryableLoginError(error) {
+                        throw Self.friendlyLoginError(error)
                     }
-                    continue
-                }
-                if !Self.isRetryableLoginError(error) {
-                    throw Self.friendlyLoginError(error)
+                    break
                 }
             }
+        }
+        if config.mode == .local, let lastError {
+            if Self.isEnvironmentMismatchError(lastError) {
+                throw SideloadUserError("Apple 拒绝了本机设备身份（-29004，与 Apple ID 和密码无关），请稍后重试或改用远程 Anisette 线路。")
+            }
+            let mapped = Self.friendlyLoginError(lastError)
+            if let userError = mapped as? SideloadUserError { throw userError }
+            let detail = (lastError as? LocalizedError)?.errorDescription ?? lastError.localizedDescription
+            throw SideloadUserError("本机 Anisette 登录失败：\(detail)")
         }
         throw Self.exhaustedLoginError(lastError, attempts: tried)
     }
@@ -116,8 +130,8 @@ enum SideloadSigningService {
     private static func anisetteAttempts(for config: SideloadAnisetteConfiguration) async throws -> [AnisetteAttempt] {
         switch config.mode {
         case .local:
-            // 本机 ODA 优先；失败时自动回退远程服务器列表。
-            return [.localODA] + (try await automaticRemoteAttempts(for: config))
+            // 选择本机时只使用本机 ADI 凭据，不请求远程 Anisette 服务器。
+            return [.localODA]
         case .manual:
             guard let url = URL(string: config.manualServer), let scheme = url.scheme?.lowercased(),
                   scheme == "http" || scheme == "https" else {
@@ -141,9 +155,9 @@ enum SideloadSigningService {
         if let catalog = try? await AnisetteDataManager.shared.fetchServerList(from: defaultServerCatalogURL) {
             urls.append(contentsOf: catalog.servers
                 .filter { !$0.isHidden }
-                // 仅保留 macOS ADI（kind 2）或未声明类型的服务器：
-                // Windows/旧 Android 服务器在当前 Apple provisioning 边缘会持续失败。
-                .filter { $0.kind == nil || $0.kind == 2 }
+                // 只保留 macOS（kind 2）/Windows（kind 1）ADI 或未声明类型的服务器；
+                // 旧 Android ADI 服务器（kind 0）会被 Apple 以 -80046 拒绝（对齐 siboot）。
+                .filter { $0.kind == nil || $0.kind == 1 || $0.kind == 2 }
                 .compactMap { URL(string: $0.address) }
                 .filter { $0.scheme?.lowercased() == "https" })
         }
@@ -251,6 +265,7 @@ enum SideloadSigningService {
                     GrandSlamAuthErrorCodes.tooManyAttempts,
                     GrandSlamAuthErrorCodes.rateLimited,
                     -20209, // 账户安全锁定
+                    -20970, // 账号信息校验未通过：换线路/重试无益，先确认账号
                     429
                 ]
                 return !stopCodes.contains(code)
@@ -273,34 +288,6 @@ enum SideloadSigningService {
         return false
     }
 
-    /// 本机 ODA 线路遇到这些错误时不应回退远程（用户已取消或账号凭据/验证码终止性错误）。
-    private static func shouldStopLocalFallback(_ error: Error) -> Bool {
-        if let e = error as? DeveloperPortalError {
-            switch e {
-            case .incorrectCredentials, .appSpecificPasswordRequired, .tooManyAttempts,
-                 .userCancelled, .incorrectVerificationCode, .requiresTwoFactorAuthentication,
-                 .accountRepairRequired, .noTeams, .invalidParameters:
-                return true
-            default:
-                return false
-            }
-        }
-        if let e = error as? ServerError, case .underlyingError(let code, _) = e {
-            let stopCodes = [
-                GrandSlamAuthErrorCodes.incorrectCredentials,
-                GrandSlamAuthErrorCodes.appSpecificPasswordRequired,
-                GrandSlamAuthErrorCodes.appSpecificPasswordRequiredFallback,
-                GrandSlamAuthErrorCodes.incorrectVerificationCode,
-                GrandSlamAuthErrorCodes.tooManyAttempts,
-                GrandSlamAuthErrorCodes.rateLimited,
-                -20209,
-                429
-            ]
-            return stopCodes.contains(code)
-        }
-        return false
-    }
-
     /// GSA 返回 -20970（账号信息校验未通过）。
     private static func isInvalidAccountError(_ error: Error) -> Bool {
         if let serverError = error as? ServerError,
@@ -308,7 +295,19 @@ enum SideloadSigningService {
            code == -20970 {
             return true
         }
-        return false
+        let text = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        return text.contains("-20970")
+    }
+
+    /// GSA 返回 -29004（possible environment mismatch）：当前临时 Anisette 身份被拒，需换新身份重试。
+    private static func isEnvironmentMismatchError(_ error: Error) -> Bool {
+        if let serverError = error as? ServerError,
+           case .underlyingError(let code, _) = serverError,
+           code == -29004 {
+            return true
+        }
+        let text = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        return text.contains("-29004")
     }
 
     /// 将常见 GSA/开发者服务错误码转换为中文提示。
@@ -328,7 +327,9 @@ enum SideloadSigningService {
             case GrandSlamAuthErrorCodes.rateLimited:
                 return SideloadUserError("请求过于频繁，Apple 已暂时限制登录，请稍后再试。")
             case -20970:
-                return SideloadUserError("Apple 登录失败：账号信息校验未通过（-20970），请确认 Apple ID 与密码正确。")
+                return SideloadUserError("Apple 账号校验未通过（-20970），请确认 Apple ID 与密码正确后重试。")
+            case -29004:
+                return SideloadUserError("Apple 拒绝了当前设备身份（-29004，与账号密码无关），请稍后重试或切换其它 Anisette 线路。")
             default:
                 break
             }
@@ -355,7 +356,10 @@ enum SideloadSigningService {
         let text = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         let lower = text.lowercased()
         if lower.contains("-20970") {
-            return SideloadUserError("Apple 登录失败：账号信息校验未通过（-20970），已尝试 \(attempts) 条 Anisette 线路。请确认 Apple ID 与密码；若已开启双重认证请使用 App 专用密码。")
+            return SideloadUserError("Apple 账号校验未通过（-20970），请确认 Apple ID 与密码正确后重试。")
+        }
+        if lower.contains("-29004") {
+            return SideloadUserError("Apple 连续拒绝了临时设备身份（-29004，与账号密码无关），已尝试 \(attempts) 条 Anisette 线路；请稍后重试。")
         }
         if lower.contains("-22406") {
             return SideloadUserError("Apple ID 或密码不正确，请检查后重试。")

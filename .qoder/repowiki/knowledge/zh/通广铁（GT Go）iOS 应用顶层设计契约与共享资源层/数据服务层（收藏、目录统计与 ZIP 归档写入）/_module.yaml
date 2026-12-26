@@ -7,11 +7,7 @@ scope:
     - GTGo/Services/ZipWriter.swift
 source_files: []
 depends_on: []
-related_to:
-    - path: file_features/home_search_favorites
-      reason: AppModel.isFavorite 由 data_services 的 FavoritesStore 提供持久化，收藏网格与搜索批量操作复用该集合。
-    - path: sandbox
-      reason: FileService 的目录打包调用 data_services 的 ZipWriter.zip(directory:to:) 生成 ZIP 归档。
+related_to: []
 kk_module_id: 20d1cab7-2a97-461e-baca-e215bf489207
 kk_ordinal: 4
 kk_cards:

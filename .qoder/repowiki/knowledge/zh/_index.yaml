@@ -1,9 +1,9 @@
 # 知识卡导出索引文件
 schema_version: 1
 locale: zh-CN
-commit: 60ed695d1526158cd73c0e5cbc500806471614eb
+commit: f7e74803990350993b4975d040518420926a8eae
 branch: gtgo-side
-exported_at: "2026-12-25T16:17:42Z"
+exported_at: "2026-12-26T00:40:10Z"
 modules:
     app_core:
         dir_name: GT Go 广铁通沙箱逃逸文件助手 iOS 应用
@@ -17,15 +17,11 @@ modules:
         depends_on: []
         related_to:
             - path: support
-              reason: GTIntents 的快捷指令调用 AppRouter.shared.enqueue(.browse/.search/.favorites 等)，由 app_core 的 AppRouter 路由分发。
-            - path: location_features
-              reason: app_core 的 GTGoApp 消费 .simulateLocation 待处理动作并调用 location 的 PairingService.decodePairingBase64 解析配对。
-            - path: share_extension
-              reason: ShareViewController 打开 gtgo://shared URL，由 app_core 的 GTGoApp URL 处理分支接收并触发收件箱处理。
-            - path: attendance_features
-              reason: app_core 的 AppRouter 定义 .openHCMPage(HCMPage) 动作，HCMPage 由 attendance 的 HCMWebViewPage 定义并消费。
-            - path: file_features/subapps
-              reason: app_core 的 GTGoApp 处理 .openSubApps/.launchSubApp 动作并调用 router.openSubAppsList() 进入 SubApps 界面。
+              reason: GTIntents.swift 的各 AppIntent 调用 AppRouter.shared.enqueue(...)（如 .openHCMPage、.simulateLocation、.renewSideload）投递 PendingAction，由 app_core 消费。
+            - path: data_services
+              reason: "AppModel.swift 持有 FavoritesStore 并调用 ZipWriter.zip(forceZIP64: true) 与 ZipReader，使用 data_services 的收藏与归档写入。"
+            - path: sandbox
+              reason: AppModel.swift 调用 SandboxEscape.shared() 进行沙箱逃逸并构造 FileAccess 访问广铁通容器。
     attendance_features:
         dir_name: 人资 HCM WebView 与微信定位桥 _ 快捷落页模块
         title: 人资 HCM WebView 与微信定位桥 / 快捷落页模块
@@ -34,7 +30,9 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: sandbox
+              reason: WeChatSessionSync.swift 通过 SandboxEscape.shared() 与 grantAccess 访问微信容器，并解析 Cookie 导入人资 WebView。
     build:
         dir_name: Xcode 工程配置与无签名 IPA 打包发布
         title: Xcode 工程配置与无签名 IPA 打包发布
@@ -56,11 +54,7 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to:
-            - path: file_features/home_search_favorites
-              reason: AppModel.isFavorite 由 data_services 的 FavoritesStore 提供持久化，收藏网格与搜索批量操作复用该集合。
-            - path: sandbox
-              reason: FileService 的目录打包调用 data_services 的 ZipWriter.zip(directory:to:) 生成 ZIP 归档。
+        related_to: []
     file_features:
         dir_name: 通广铁（GT Go）iOS 应用编排层
         title: 通广铁（GT Go）iOS 应用编排层
@@ -87,11 +81,13 @@ modules:
         depends_on: []
         related_to:
             - path: location_features
-              reason: Settings 的 DevicePairingSheetView 注入 location 的 PairingService，并调用其设备配对入口。
+              reason: "SettingsDashboardView.swift 使用 BlinkModel.pairing 传入 DevicePairingSheetView 并嵌入 BlinkSettingsView(model: blinkModel)，与位置模块共用配对状态。"
             - path: attendance_features
-              reason: AttendanceSettingsView 与 HCMWebViewPage/WeChatJSBridge 共用 @AppStorage 键 hcm.webUA、hcm.tabPage、hcm.punchCustomLocation、hcm.punchPlaceId。
+              reason: AttendanceSettingsView.swift 观测 WeChatSessionSync.shared 并调用其 importToWebView/disableReuse，配置人资微信登录复用。
+            - path: file_features/home_search_favorites
+              reason: HomeView.swift 在存储入口执行 router.path.append(.storage)，路由到 access_storage_settings 的存储概览页。
             - path: sandbox
-              reason: AccessSetupView/HotdogSupport 调用 SandboxEscape.shared() 的 hotdogHasCarrier、probeHotdogService 检测沙箱逃逸通道。
+              reason: HotdogSupport.swift 与 AccessSetupView.swift 调用 SandboxEscape.shared().probeHotdogService、setHotdogCarrierURL 与 statusDescription 做 hotd0g 诊断。
     file_features/browsing_preview_attachments:
         dir_name: 文件浏览、手势预览与附件相册界面
         title: 文件浏览、手势预览与附件相册界面
@@ -104,7 +100,9 @@ modules:
         depends_on: []
         related_to:
             - path: data_services
-              reason: BrowserView 持有并驱动 data_services 的 DirectoryStatsStore 懒加载目录统计。
+              reason: BrowserView.swift 声明 @StateObject private var stats = DirectoryStatsStore() 使用 data_services 的目录统计懒加载缓存。
+            - path: file_features/home_search_favorites
+              reason: HomeView.swift 通过 router.path.append(.browser/.attachments/.imageGallery/.recentlyDeleted) 路由到 browsing_preview_attachments 的浏览与附件视图。
     file_features/home_search_favorites:
         dir_name: 文件主页、应用内搜索与收藏视图
         title: 文件主页、应用内搜索与收藏视图
@@ -125,21 +123,16 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: app_core
-              reason: app_core 的 GTGoApp.processSharedInboxIfNeeded 调用 sideload 的 SharedInboxStore.shared.processPending() 处理收件箱。
-            - path: support
-              reason: GTIntents 续签意图 enqueue(.renewSideload(bundleID:))，触发 Sideload 模块的续签流程。
             - path: share_extension
-              reason: ShareViewController 将文件写入 App Group 共享收件箱并打开 gtgo://shared，由 Sideload/SharedInbox.swift 的 SharedInboxFiles 读取处理。
+              reason: ShareViewController.swift 向 App Group 的 ShareInbox 与 ShareTargets/pending.json 写入文件与目标，SharedInbox.swift 用相同目录常量读取并处理。
             - path: vendor_idevice
-              reason: SideloadDeviceEngine 调用 idevice 的 AFC/设备 C 接口（afc_make_directory、idevice_plist_array_free 等）执行 6.0 侧载。
+              reason: SideloadDeviceEngine.swift import idevice 并调用 afc_make_directory、afc_remove_path_and_contents 等 AFC C ABI 安装与清理设备应用。
             - path: vendor_sidesign/side_sign
-              reason: SideloadSigningService import SideSign 并调用 authenticate/ensureKeyStore/resignAndInstall/refreshAnisette 完成重签名。
+              reason: SideloadManager.swift、SideloadSigningService.swift import SideSign，并调用 AnisetteDataManager.fetchAnisetteData 与 AuthSession/Team 完成 Apple 登录与重签。
             - path: file_features/subapps
-              reason: SubAppRuntime 通过 SideloadManager.shared.activeAccount/ensureGuestSigningCertificate 获取签名证书，SubAppManager 读取 SideloadStore.ipaURL。
-        similar_to:
-            - path: location_features
-              reason: 两者均基于 vendor_idevice C ABI 实现配对/设备连接（PairingService/DirectDeviceTunnel vs SideloadDeviceEngine），但分别服务于位置模拟与侧载安装，业务目的不同。
+              reason: SubAppRuntime.swift 调用 SideloadManager.shared.activeAccount 与 ensureGuestSigningCertificate，SideloadHomeView 又引用 SubAppManager 启动子应用。
+            - path: sandbox
+              reason: SideloadManager.swift 多处调用 SandboxEscape.shared().grantAccess(container) 访问已安装应用容器，SharedFilesBrowserView 亦读取其 statusDescription。
     file_features/subapps:
         dir_name: 子应用（保留原始 Bundle ID）安装与运行时管理
         title: 子应用（保留原始 Bundle ID）安装与运行时管理
@@ -158,12 +151,8 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: location_features
-              reason: location 的 LiveContainerBridge 检测 guest_runtime 的 LiveContainer 宿主环境并据此切换 gtgo:// URL scheme。
             - path: file_features/subapps
-              reason: SubAppRuntime/SubAppManager 调用 GTGuestRuntime 的 prepareHostEnvironment、prepareGuestBundle、relaunchIntoGuest 启动子应用。
-            - path: build
-              reason: scripts/build_guest_runtime.sh 编译 GuestRuntime 的 LiveContainer/TweakLoader/LiveProcess 产物，供内置子应用运行时使用。
+              reason: SubAppRuntime.swift 调用 GTGuestRuntime.relaunchIntoGuest、GTGuestRuntime.prepareGuestBundle 与 GTGuestWindowManager.launchGuest 启动内置子应用。
     location_features:
         dir_name: 位置模拟与传送控制
         title: 位置模拟与传送控制
@@ -174,9 +163,7 @@ modules:
         depends_on: []
         related_to:
             - path: vendor_idevice
-              reason: LocationEngine/DirectDeviceTunnel/PairingService 直接调用 idevice 的 C ABI（如 idevice_start_session、idevice_pairing_file_serialize）。
-            - path: attendance_features
-              reason: WeChatJSBridge 读取 UserDefaults 键 fakeLocation.favorites，与 location 的 BlinkModel/MapScreen 收藏地点共用同一数据。
+              reason: LocationEngine.swift 与 DirectDeviceTunnel.swift 通过 import idevice 调用 lockdownd_start_service、core_device_proxy_* 及 location_simulation_* 的 C ABI 完成免 VPN 位置下发。
     root:
         dir_name: 通广铁（GT Go）iOS 应用顶层设计契约与共享资源层
         title: 通广铁（GT Go）iOS 应用顶层设计契约与共享资源层
@@ -224,8 +211,8 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: build
-              reason: scripts/build_unsigned_ipa.sh 处理 GTGoShare.appex 并使用 Config/GTGoShare.entitlements 完成重签打包。
+            - path: file_features/subapps
+              reason: SubAppShareTargets.swift 调用 SharedInboxFiles.writeShareTargets 写 ShareTargets/apps.json，ShareViewController.swift 读取同一 apps.json 生成子应用分享目标列表。
     support:
         dir_name: 应用支持与快捷指令
         title: 应用支持与快捷指令
@@ -235,13 +222,7 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to:
-            - path: location_features
-              reason: GTIntents 位置模拟意图调用 AppRouter.shared.enqueue(.simulateLocation)，由 location 位置模拟入口执行。
-            - path: attendance_features
-              reason: GTIntents 移动签到意图调用 AppRouter.shared.enqueue(.openHCMPage(.mobileSignIn))，落到 attendance 的 HCMWebViewPage。
-            - path: file_features/subapps
-              reason: GTIntents 子应用意图 enqueue(.openSubApps/.launchSubApp)，对应 SubAppManager 的列表与启动深链。
+        related_to: []
     vendor_idevice:
         dir_name: idevice C FFI 预编译依赖（DVT 位置模拟与远程配对桥接）
         title: idevice C FFI 预编译依赖（DVT 位置模拟与远程配对桥接）
@@ -275,7 +256,7 @@ modules:
         depends_on: []
         related_to:
             - path: vendor_sidesign/side_sign
-              reason: SideSign 的 AnisetteDataManager 调用 AnisetteKit 在本地生成 Anisette 认证头。
+              reason: SideSign/Package.swift 依赖 ../AnisetteKit，AnisetteDataManager.swift 与 SideSign.swift 等 import AnisetteKit 生成本地 Anisette 请求头。
     vendor_sidesign/code_sign_kit:
         dir_name: Mach-O 代码签名与 CMS 签名工具包
         title: Mach-O 代码签名与 CMS 签名工具包
@@ -295,10 +276,7 @@ modules:
         depends_on: []
         related_to:
             - path: vendor_sidesign/side_sign
-              reason: SideSign 的 Authentication 调用 GSACryptoKit 完成 GrandSlam SRP-6a 登录认证。
-        similar_to:
-            - path: vendor_sidesign/code_sign_kit
-              reason: 两者均为纯 Swift 密码学实现（Mach-O 签名注入 vs SRP-6a 认证），结构平行但服务于签名与认证不同环节。
+              reason: SideSign/Package.swift 依赖 ../GSACryptoKit，DeveloperPortal/Authentication.swift import GSACryptoKit 执行 SRP-6a Apple 认证。
     vendor_sidesign/libdeflate:
         dir_name: libdeflate 全缓冲压缩与校验和库（本地 Vendor）
         title: libdeflate 全缓冲压缩与校验和库（本地 Vendor）
@@ -317,5 +295,9 @@ modules:
         children: []
         depends_on: []
         related_to:
+            - path: vendor_sidesign/libdeflate
+              reason: SideSign/Package.swift 依赖 ../libdeflate，Archiver/Archive.swift import libdeflate 处理 IPA 归档压缩。
+            - path: file_features/subapps
+              reason: SubAppRuntime.swift 与 SubAppStore.swift import SideSign，使用其证书与签名类型准备 guest 子应用包。
             - path: vendor_sidesign/code_sign_kit
-              reason: SideSign 的 CodeSignerAPI 调用 CodeSignKit 进行 Mach-O 解析与签名注入。
+              reason: SideSign/Package.swift 依赖 ../CodeSignKit，Sources 中 CodeSignerAPI.swift、PKCS12Parser.swift 等 import CodeSignKit 进行 Mach-O 与 CMS 签名。
