@@ -192,6 +192,23 @@ final class SubAppManager: ObservableObject {
         statusMessage = "已删除子应用 \(app.name)"
     }
 
+    func presentDeleteConfirmation(for app: SubAppRecord) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.flatMap { $0.windows }.first(where: { $0.isKeyWindow })
+            ?? scenes.flatMap { $0.windows }.first
+        var top = window?.rootViewController
+        while let presented = top?.presentedViewController { top = presented }
+        guard let top else { return }
+        let alert = UIAlertController(title: "删除「\(app.name)」？",
+                                      message: "同时删除该子应用的数据容器，且无法恢复。",
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel, handler: nil))
+        alert.addAction(UIAlertAction(title: "删除子应用", style: .destructive, handler: { [weak self] _ in
+            self?.delete(app)
+        }))
+        top.present(alert, animated: true)
+    }
+
     func launch(_ app: SubAppRecord, mode: SubAppLaunchMode, launchURL: String? = nil) async {
         errorMessage = nil
         let previousLaunch = app.lastLaunchedAt

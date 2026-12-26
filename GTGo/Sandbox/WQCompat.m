@@ -13,6 +13,7 @@
 #include <errno.h>
 #include <stdarg.h>
 #import <objc/message.h>
+#import <objc/runtime.h>
 
 void wq_log(NSString *format, ...)
 {
@@ -122,6 +123,91 @@ NSArray<NSString *> *wq_enumerate(NSString *dir, int64_t maxInode, id cancellati
 }
 
 
+static id GTMetadataSerialize(id obj, int depth)
+{
+    if (!obj || obj == NSNull.null || depth > 5) return nil;
+    if ([obj isKindOfClass:NSString.class] || [obj isKindOfClass:NSNumber.class]) return obj;
+    if ([obj isKindOfClass:NSDictionary.class]) {
+        NSMutableDictionary *out = [NSMutableDictionary dictionary];
+        for (id key in (NSDictionary *)obj) {
+            if (![key isKindOfClass:NSString.class]) continue;
+            id value = GTMetadataSerialize(((NSDictionary *)obj)[key], depth + 1);
+            if (value) out[key] = value;
+        }
+        return out.count ? out : nil;
+    }
+    if ([obj isKindOfClass:NSArray.class]) {
+        NSMutableArray *out = [NSMutableArray array];
+        for (id value in (NSArray *)obj) {
+            id serialized = GTMetadataSerialize(value, depth + 1);
+            if (serialized) [out addObject:serialized];
+        }
+        return out.count ? out : nil;
+    }
+    NSMutableDictionary *result = [NSMutableDictionary dictionary];
+    NSArray<NSString *> *commonKeys = @[
+        @"artistName", @"itemName", @"sourceApp", @"storeCohort", @"storeItemIdentifier",
+        @"storeFront", @"versionIdentifier", @"managementDeclarationIdentifier",
+        @"appleId", @"AppleID", @"appleID", @"accountName", @"accountEmail", @"email",
+        @"ownerAppleID", @"purchaserDSID", @"applicationDSID", @"downloaderDSID", @"dsid",
+        @"DSPersonID", @"accountDSID", @"accountInfo", @"AccountInfo", @"downloadInfo",
+        @"com.apple.iTunesStore.downloadInfo", @"distributorInfo", @"softwareVersionExternalIdentifier",
+        @"familyID", @"purchaseDate", @"metadata"
+    ];
+    for (NSString *key in commonKeys) {
+        if (result[key]) continue;
+        @try {
+            id value = [obj valueForKey:key];
+            id serialized = GTMetadataSerialize(value, depth + 1);
+            if (serialized) result[key] = serialized;
+        } @catch (NSException *exception) {
+            (void)exception;
+        }
+    }
+    unsigned int propertyCount = 0;
+    objc_property_t *properties = class_copyPropertyList([obj class], &propertyCount);
+    for (unsigned int i = 0; i < propertyCount; i++) {
+        const char *rawName = property_getName(properties[i]);
+        if (!rawName) continue;
+        NSString *key = [NSString stringWithUTF8String:rawName];
+        if (!key.length || result[key]) continue;
+        @try {
+            id value = [obj valueForKey:key];
+            id serialized = GTMetadataSerialize(value, depth + 1);
+            if (serialized) result[key] = serialized;
+        } @catch (NSException *exception) {
+            (void)exception;
+        }
+    }
+    if (properties) free(properties);
+    unsigned int ivarCount = 0;
+    Ivar *ivars = class_copyIvarList([obj class], &ivarCount);
+    for (unsigned int i = 0; i < ivarCount; i++) {
+        const char *rawName = ivar_getName(ivars[i]);
+        if (!rawName) continue;
+        NSString *key = [NSString stringWithUTF8String:rawName];
+        if (!key.length || result[key]) continue;
+        @try {
+            id value = [obj valueForKey:key];
+            id serialized = GTMetadataSerialize(value, depth + 1);
+            if (serialized) result[key] = serialized;
+        } @catch (NSException *exception) {
+            (void)exception;
+        }
+    }
+    if (ivars) free(ivars);
+    if (result.count == 0) {
+        @try {
+            NSString *desc = [obj description];
+            if (desc.length && desc.length < 8192 && ![desc isEqualToString:@""]) return desc;
+        } @catch (NSException *exception) {
+            (void)exception;
+        }
+        return nil;
+    }
+    return result;
+}
+
 NSDictionary<NSString *, id> *gt_ls_proxy_info(NSString *bundleID)
 {
     if (!bundleID.length) return nil;
@@ -151,6 +237,8 @@ NSDictionary<NSString *, id> *gt_ls_proxy_info(NSString *bundleID)
             id value = ((id (*)(id, SEL))objc_msgSend)(proxy, sel);
             if ([value isKindOfClass:NSString.class] && [(NSString *)value length]) {
                 info[name] = value;
+            } else if ([value isKindOfClass:NSNumber.class]) {
+                info[name] = [(NSNumber *)value stringValue];
             }
         } @catch (NSException *exception) {
             (void)exception;
@@ -185,34 +273,37 @@ NSDictionary<NSString *, id> *gt_ls_proxy_info(NSString *bundleID)
     // iTunesMetadata 方法但保留该键）；同时保留 distributorInfo / storeCohort 供归属解析。
     @try {
         id metadata = [proxy valueForKey:@"iTunesMetadata"];
+        if (!metadata) metadata = [proxy valueForKey:@"_iTunesMetadata"];
         if (metadata) {
-            NSMutableDictionary<NSString *, id> *md = [NSMutableDictionary dictionary];
-            NSArray<NSString *> *mdKeys = @[
-                @"artistName", @"itemName", @"sourceApp", @"storeCohort", @"storeItemIdentifier",
-                @"storeFront", @"versionIdentifier", @"managementDeclarationIdentifier"
-            ];
-            for (NSString *key in mdKeys) {
-                @try {
-                    id value = [metadata valueForKey:key];
-                    if (value && ![value isKindOfClass:NSNull.class]) md[key] = [value description];
-                } @catch (NSException *exception) {
-                    (void)exception;
-                }
+            id serialized = GTMetadataSerialize(metadata, 0);
+            if ([serialized isKindOfClass:NSDictionary.class]) {
+                info[@"iTunesMetadata"] = serialized;
+            } else if (serialized) {
+                info[@"iTunesMetadata"] = @{ @"raw": serialized };
             }
-            @try {
-                id distributor = [metadata valueForKey:@"distributorInfo"];
-                if ([distributor isKindOfClass:NSDictionary.class] || [distributor isKindOfClass:NSArray.class]) {
-                    md[@"distributorInfo"] = distributor;
-                } else if (distributor && ![distributor isKindOfClass:NSNull.class]) {
-                    md[@"distributorInfo"] = [distributor description];
-                }
-            } @catch (NSException *exception) {
-                (void)exception;
-            }
-            if (md.count) info[@"iTunesMetadata"] = md;
         }
     } @catch (NSException *exception) {
         (void)exception;
+    }
+    // 补充直接从代理读取账户 DSID/Apple ID 字段。
+    NSArray<NSString *> *accountKeys = @[
+        @"applicationDSID", @"downloaderDSID", @"purchaserDSID", @"storeDSID",
+        @"purchaserAppleID", @"ownerAppleID", @"accountName", @"appleID", @"appleId"
+    ];
+    for (NSString *key in accountKeys) {
+        if (info[key]) continue;
+        SEL sel = NSSelectorFromString(key);
+        if (![proxy respondsToSelector:sel]) continue;
+        @try {
+            id value = ((id (*)(id, SEL))objc_msgSend)(proxy, sel);
+            if ([value isKindOfClass:NSString.class] && [(NSString *)value length]) {
+                info[key] = value;
+            } else if ([value isKindOfClass:NSNumber.class]) {
+                info[key] = [(NSNumber *)value stringValue];
+            }
+        } @catch (NSException *exception) {
+            (void)exception;
+        }
     }
     return info.count ? info : nil;
 }

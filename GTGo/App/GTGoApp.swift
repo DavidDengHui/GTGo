@@ -157,10 +157,13 @@ struct RootView: View {
             appearance.apply()
             ShortcutMenuStore.apply()
             promptAccessIfNeeded()
-            if let raw = UserDefaults.standard.string(forKey: "GTGuestPendingDeepLink") {
+            let sharedDefaults = UserDefaults(suiteName: SharedInboxFiles.appGroupIdentifiers.first ?? SharedInboxConstants.appGroupID)
+            if let raw = UserDefaults.standard.string(forKey: "GTGuestPendingDeepLink")
+                ?? sharedDefaults?.string(forKey: "GTGuestPendingDeepLink") {
                 UserDefaults.standard.removeObject(forKey: "GTGuestPendingDeepLink")
+                sharedDefaults?.removeObject(forKey: "GTGuestPendingDeepLink")
                 if let url = URL(string: raw) {
-                    router.handleExternalURL(url)
+                    handleOpenURL(url)
                 }
             }
             consumePending()
@@ -259,6 +262,9 @@ struct RootView: View {
         }
         .onOpenURL { url in
             router.handleExternalURL(url)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("GTGuestDockShowAppListNotification"))) { _ in
+            openSideloadForcingPresentation()
         }
         .compatOnChange(of: router.externalURL) { _, newValue in
             guard let url = newValue else { return }

@@ -443,6 +443,7 @@ enum SideloadSigningService {
         pairingPath: String,
         matchedInstalledBundleIDs: [String] = [],
         overwriteTargetBundleID: String? = nil,
+        bundleIDOverride: String? = nil,
         installMode: SideloadInstallMode = .overwrite,
         explicitInstallChoice: Bool = false,
         progress: (@Sendable (String) -> Void)? = nil
@@ -480,8 +481,12 @@ enum SideloadSigningService {
         let extensionEntries = BundleIDRewriter.extensionEntries(inAppAt: appURL)
         var existingAppIDs = try await portal.fetchAppIDs(for: team, session: session)
 
+        let overrideID = bundleIDOverride?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         var mainCandidates: [String] = []
-        if explicitInstallChoice && installMode == .fresh {
+        if !overrideID.isEmpty {
+            // 用户在安装/续签确认弹窗中手动指定或快捷生成的包名：严格按该 Bundle ID 安装。
+            mainCandidates = [overrideID]
+        } else if explicitInstallChoice && installMode == .fresh {
             // 全新安装：保留已安装版本不动，生成避开已安装 Bundle ID 的 .GTGo 新包名并行安装。
             mainCandidates = BundleIDRewriter.freshMainCandidates(
                 original: originalMain,

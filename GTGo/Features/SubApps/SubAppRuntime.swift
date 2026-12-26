@@ -26,7 +26,7 @@ enum SubAppRuntimeError: LocalizedError {
         case .relaunchFailed:
             return "无法重启进入子应用。"
         case .windowRequiresiOS16:
-            return "小窗口需要 iOS 16 及以上；请改用全屏启动。"
+            return "窗口模式需要 iOS 16 及以上；请改用独占模式启动。"
         }
     }
 }

@@ -102,6 +102,10 @@ struct InstalledDeviceApp: Identifiable, Hashable, Codable, Sendable {
     var isLeftoverData: Bool = false
     /// 安装包 embedded.mobileprovision 的到期时间，用于独立应用列表倒计时。
     var profileExpiration: Date? = nil
+    /// 已安装应用包内图标文件路径（供独立应用列表显示真实图标）。
+    var iconPath: String? = nil
+    /// 已安装应用 Info.plist 中的图标名（Assets.car 场景下尝试加载）。
+    var iconName: String? = nil
 
     var id: String { bundleIdentifier }
 }

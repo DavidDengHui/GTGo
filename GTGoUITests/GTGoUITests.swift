@@ -191,6 +191,40 @@ final class GTGoUITests: XCTestCase {
         attach("accountAppExpiry")
     }
 
+    func testSubAppsDirectActionsAndDefaultWindowMode() throws {
+        app.launchEnvironment["GT_SIDELOAD_DEMO"] = "1"
+        app.launchEnvironment["GT_SUBAPPS_DEMO"] = "1"
+        app.launchEnvironment["GT_DEMO_SCREEN"] = "settings"
+        app.launchEnvironment["GT_DEBUG_OPEN_URL"] = "gtgo://applist"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["侧载"].waitForExistence(timeout: 35))
+        XCTAssertTrue(app.staticTexts["点按：窗口模式启动"].firstMatch.waitForExistence(timeout: 8), "子应用默认应以窗口模式启动")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '管理子应用'")).firstMatch.exists,
+                       "管理子应用入口应移除，操作直接放在子应用行")
+        attach("subAppsDirectDefaultWindow")
+    }
+
+    func testSideloadSettingsNewOptionsAndAccountOrder() throws {
+        app.launchEnvironment["GT_SIDELOAD_DEMO"] = "1"
+        app.launchEnvironment["GT_DEMO_SCREEN"] = "settings"
+        app.launchEnvironment["GT_OPEN_SIDELOAD_SETTINGS"] = "1"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["侧载设置"].waitForExistence(timeout: 25))
+        let importCert = app.descendants(matching: .any).matching(NSPredicate(format: "label == '导入证书 P12'")).firstMatch
+        let logout = app.descendants(matching: .any).matching(NSPredicate(format: "label == '退出当前账号'")).firstMatch
+        XCTAssertTrue(importCert.waitForExistence(timeout: 5))
+        XCTAssertTrue(logout.waitForExistence(timeout: 5))
+        XCTAssertLessThan(importCert.frame.minY, logout.frame.minY, "导入证书应位于退出账号之前")
+        attach("sideloadSettingsAccountOrder")
+        for _ in 0..<3 where !app.staticTexts["安装时确认包名"].exists {
+            app.swipeUp()
+        }
+        XCTAssertTrue(app.staticTexts["默认启动方式"].waitForExistence(timeout: 5), "应提供子应用默认启动方式设置")
+        XCTAssertTrue(app.switches["安装时确认包名"].waitForExistence(timeout: 5) || app.staticTexts["安装时确认包名"].exists,
+                      "应提供安装时确认包名开关")
+        attach("sideloadSettingsNewOptions")
+    }
+
     func testInstalledAppsSelectionControls() throws {
         app.launchEnvironment["GT_SIDELOAD_DEMO"] = "1"
         app.launchEnvironment["GT_DEMO_SCREEN"] = "sideload"

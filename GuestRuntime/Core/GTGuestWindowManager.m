@@ -2,7 +2,20 @@
 #import "GTGuestRuntime.h"
 #import "LiveContainer/MultitaskSupport/AppSceneViewController.h"
 
-@interface GTGuestWindowController : UIViewController <AppSceneViewControllerDelegate, UIGestureRecognizerDelegate>
+@class GTGuestWindowController;
+
+@protocol GTGuestWindowMenuTarget <NSObject>
+- (int)guestPID;
+- (CGFloat)guestScaleRatio;
+- (BOOL)isPiPModeActive;
+- (void)copyGuestPID;
+- (void)togglePiPMode;
+- (BOOL)isPseudoExclusiveMode;
+- (void)setPseudoExclusiveMode:(BOOL)exclusive;
+- (void)setGuestScaleRatio:(CGFloat)ratio;
+@end
+
+@interface GTGuestWindowController : UIViewController <AppSceneViewControllerDelegate, UIGestureRecognizerDelegate, GTGuestWindowMenuTarget>
 @property (nonatomic, copy) NSString *displayTitle;
 @property (nonatomic, copy) NSString *bundleFolderName;
 @property (nonatomic, copy) NSString *containerFolderName;
@@ -14,11 +27,19 @@
 @property (nonatomic, strong) UIView *contentContainer;
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UIButton *fullscreenButton;
+@property (nonatomic, strong) UIButton *menuButton;
+@property (nonatomic, strong) UIButton *minimizeButton;
 @property (nonatomic, strong) UIButton *maximizeButton;
 @property (nonatomic, strong) UIButton *closeButton;
 @property (nonatomic, strong) UIView *resizeHandle;
 @property (nonatomic, assign) BOOL maximized;
+@property (nonatomic, assign) BOOL pipMode;
+@property (nonatomic, assign) BOOL pseudoExclusive;
+@property (nonatomic, assign) BOOL prePseudoMaximized;
+@property (nonatomic, assign) BOOL prePseudoPiP;
 @property (nonatomic, assign) CGRect restoredFrame;
+@property (nonatomic, assign) CGRect prePiPFrame;
+@property (nonatomic, assign) CGRect prePseudoFrame;
 @property (nonatomic, assign) BOOL completed;
 @property (nonatomic, assign) BOOL closing;
 - (instancetype)initWithDisplayName:(NSString *)displayName
@@ -27,10 +48,60 @@
                           homePath:(NSString *)homePath;
 - (void)presentFromHostViewController:(UIViewController *)host;
 - (void)closeWindow;
+- (void)minimizeWindow;
+@end
+
+@interface GTGuestDockEffectView : UIVisualEffectView
+@property (nonatomic, assign) BOOL collapsedBar;
+@property (nonatomic, assign) NSInteger edgeSide;
+@end
+
+@implementation GTGuestDockEffectView
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    if (!self.userInteractionEnabled || self.hidden || self.alpha <= 0.01) return nil;
+    if (self.collapsedBar && self.edgeSide != 0) {
+        CGRect expanded = self.bounds;
+        const CGFloat extra = 20.0;
+        if (self.edgeSide == 1) {
+            expanded.origin.x -= extra;
+            expanded.size.width += extra;
+        } else {
+            expanded.size.width += extra;
+        }
+        expanded = CGRectInset(expanded, 0, -8.0);
+        if (CGRectContainsPoint(expanded, point)) return self;
+        return nil;
+    }
+    return [super hitTest:point withEvent:event];
+}
 @end
 
 @interface GTGuestWindowManager ()
 @property (nonatomic, strong) NSMutableDictionary<NSString *, GTGuestWindowController *> *controllers;
+@property (nonatomic, strong) NSMutableArray<NSString *> *containerOrder;
+@property (nonatomic, strong) UIView *dockView;
+@property (nonatomic, strong) UIStackView *dockStack;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, UIButton *> *dockButtons;
+@property (nonatomic, assign) BOOL dockCollapsed;
+@property (nonatomic, assign) BOOL dockAutoCollapseScheduled;
+@property (nonatomic, assign) NSInteger dockSide;
+@property (nonatomic, assign) CGFloat dockCenterY;
+@property (nonatomic, assign) CGFloat dockExpandedHeight;
+@property (nonatomic, assign) NSInteger dockPanMode;
+@property (nonatomic, assign) NSInteger dockPanStartSide;
+@property (nonatomic, assign) CGFloat dockPanStartCenterY;
+@property (nonatomic, assign) CGRect dockPanStartFrame;
+- (void)refreshDock;
+- (void)bringWindowToFrontForContainer:(NSString *)containerFolderName;
+- (void)closeWindowForContainer:(NSString *)containerFolderName;
+- (BOOL)anyPseudoExclusiveWindow;
+- (GTGuestWindowController *)frontmostWindowController;
+- (void)dockPseudoExclusiveTapped;
+- (void)dockMinimizeAllTapped;
+- (void)dockShowAppListTapped;
+- (void)handleDockPan:(UIPanGestureRecognizer *)gesture;
+- (void)layoutDockAnimated:(BOOL)animated;
+- (void)applyDockWidth:(CGFloat)width height:(CGFloat)height x:(CGFloat)x centerY:(CGFloat)centerY;
 @end
 
 @implementation GTGuestWindowManager
@@ -47,6 +118,13 @@
 - (instancetype)init {
     if (self = [super init]) {
         _controllers = [NSMutableDictionary dictionary];
+        _containerOrder = [NSMutableArray array];
+        _dockButtons = [NSMutableDictionary dictionary];
+        _dockCollapsed = NO;
+        _dockAutoCollapseScheduled = NO;
+        _dockSide = 1;
+        _dockCenterY = 0;
+        _dockExpandedHeight = 147.0;
     }
     return self;
 }
@@ -63,7 +141,7 @@
     dispatch_async(dispatch_get_main_queue(), ^{
         GTGuestWindowController *existing = self.controllers[containerFolderName];
         if (existing) {
-            [existing.view.superview bringSubviewToFront:existing.view];
+            [self bringWindowToFrontForContainer:containerFolderName];
             if (completion) completion(nil);
             return;
         }
@@ -73,7 +151,11 @@
                                                                                          homePath:homePath];
         controller.completion = completion;
         self.controllers[containerFolderName] = controller;
+        if (![self.containerOrder containsObject:containerFolderName]) {
+            [self.containerOrder addObject:containerFolderName];
+        }
         [controller presentFromHostViewController:[self hostViewController]];
+        [self refreshDock];
     });
 }
 
@@ -104,13 +186,535 @@
 - (void)removeController:(GTGuestWindowController *)controller {
     if (controller.containerFolderName.length) {
         [self.controllers removeObjectForKey:controller.containerFolderName];
+        [self.containerOrder removeObject:controller.containerFolderName];
     }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self refreshDock];
+    });
+}
+
+- (void)bringWindowToFrontForContainer:(NSString *)containerFolderName {
+    GTGuestWindowController *controller = self.controllers[containerFolderName];
+    if (!controller) return;
+    controller.view.hidden = NO;
+    [controller.view.superview bringSubviewToFront:controller.view];
+    [controller.view setNeedsLayout];
+    [self refreshDock];
+}
+
+- (void)closeWindowForContainer:(NSString *)containerFolderName {
+    GTGuestWindowController *controller = self.controllers[containerFolderName];
+    [controller closeWindow];
 }
 
 - (void)closeAllWindows {
-    for (GTGuestWindowController *controller in self.controllers.allValues) {
+    for (GTGuestWindowController *controller in [self.controllers.allValues copy]) {
         [controller closeWindow];
     }
+}
+
+#pragma mark - Multi-app Dock
+
+static UIImage *GTGuestDockFallbackIcon(NSString *title) {
+    CGSize size = CGSizeMake(34, 34);
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext * _Nonnull ctx) {
+        [[UIColor systemBlueColor] setFill];
+        [ctx fillRect:CGRectMake(0, 0, size.width, size.height)];
+        NSString *letter = title.length ? [[title substringToIndex:1] uppercaseString] : @"?";
+        UIFont *font = [UIFont systemFontOfSize:16 weight:UIFontWeightBold];
+        NSDictionary<NSAttributedStringKey, id> *attrs = @{ NSFontAttributeName: font, NSForegroundColorAttributeName: UIColor.whiteColor };
+        CGSize textSize = [letter sizeWithAttributes:attrs];
+        [letter drawAtPoint:CGPointMake((size.width - textSize.width) / 2.0,
+                                        (size.height - textSize.height) / 2.0)
+             withAttributes:attrs];
+    }];
+}
+
+- (UIImage *)dockIconForController:(GTGuestWindowController *)controller {
+    NSString *home = controller.homePath;
+    NSString *bundleFolder = controller.bundleFolderName;
+    if (home.length && bundleFolder.length) {
+        NSString *jsonPath = [home stringByAppendingPathComponent:@"subapps.json"];
+        NSData *data = [NSData dataWithContentsOfFile:jsonPath];
+        if (data) {
+            id root = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            if ([root isKindOfClass:NSArray.class]) {
+                for (NSDictionary *item in root) {
+                    if (![item isKindOfClass:NSDictionary.class]) continue;
+                    if (![item[@"bundleFolderName"] isEqualToString:bundleFolder]) continue;
+                    NSString *relative = item[@"iconRelativePath"];
+                    if ([relative isKindOfClass:NSString.class] && relative.length) {
+                        NSString *path = [[home stringByAppendingPathComponent:@"Documents/Applications"]
+                                          stringByAppendingPathComponent:bundleFolder];
+                        path = [path stringByAppendingPathComponent:relative];
+                        UIImage *image = [UIImage imageWithContentsOfFile:path];
+                        if (image) return image;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    return GTGuestDockFallbackIcon(controller.displayTitle);
+}
+
+- (void)applyDockWidth:(CGFloat)width height:(CGFloat)height x:(CGFloat)x centerY:(CGFloat)centerY {
+    UIWindow *window = [self keyWindow];
+    if (!window || !self.dockView) return;
+    CGFloat topLimit = window.safeAreaInsets.top + 52.0;
+    CGFloat bottomLimit = window.bounds.size.height - window.safeAreaInsets.bottom - 14.0;
+    CGFloat y = centerY - height / 2.0;
+    y = MAX(topLimit, MIN(y, MAX(topLimit, bottomLimit - height)));
+    self.dockView.frame = CGRectMake(x, y, width, height);
+    self.dockView.layer.cornerRadius = MIN(width, height) / 2.0;
+    self.dockView.layer.cornerCurve = kCACornerCurveContinuous;
+    self.dockView.layer.masksToBounds = YES;
+    self.dockView.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMinXMaxYCorner |
+                                          kCALayerMaxXMinYCorner | kCALayerMaxXMaxYCorner;
+    self.dockView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
+    self.dockView.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.42].CGColor;
+    BOOL showContent = width > 20.0;
+    self.dockStack.hidden = !showContent;
+    self.dockStack.alpha = showContent ? MIN(1.0, MAX(0.0, (width - 18.0) / 16.0)) : 0.0;
+    self.dockStack.frame = CGRectMake(4.0, 4.0, MAX(0.0, width - 8.0), MAX(0.0, height - 8.0));
+    [self.dockStack layoutIfNeeded];
+    GTGuestDockEffectView *dock = (GTGuestDockEffectView *)self.dockView;
+    dock.collapsedBar = !showContent;
+    dock.edgeSide = self.dockSide;
+    BOOL pseudo = [self anyPseudoExclusiveWindow];
+    self.dockView.alpha = showContent ? 0.94 : (pseudo ? 0.72 : 0.52);
+    [window bringSubviewToFront:self.dockView];
+}
+
+- (void)layoutDockAnimated:(BOOL)animated {
+    UIWindow *window = [self keyWindow];
+    if (!window || !self.dockView) return;
+    if (self.dockCenterY <= 0) {
+        self.dockCenterY = CGRectGetMidY(self.dockView.frame);
+        if (self.dockCenterY <= 0) self.dockCenterY = window.bounds.size.height / 2.0 + 20.0;
+    }
+    CGFloat width = self.dockCollapsed ? 8.0 : 42.0;
+    CGFloat height = self.dockCollapsed ? 50.0 : self.dockExpandedHeight;
+    CGFloat x = self.dockSide == 1 ? window.bounds.size.width - width : 0.0;
+    void (^changes)(void) = ^{
+        [self applyDockWidth:width height:height x:x centerY:self.dockCenterY];
+    };
+    if (animated) {
+        [UIView animateWithDuration:0.24 delay:0.0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseOut animations:changes completion:nil];
+    } else {
+        changes();
+    }
+}
+
+- (void)refreshDock {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self refreshDock]; });
+        return;
+    }
+    UIWindow *window = [self keyWindow];
+    if (!window) return;
+    NSMutableArray<GTGuestWindowController *> *ordered = [NSMutableArray array];
+    for (NSString *container in self.containerOrder) {
+        GTGuestWindowController *controller = self.controllers[container];
+        if (controller) [ordered addObject:controller];
+    }
+    if (ordered.count == 0) {
+        [self.dockView removeFromSuperview];
+        self.dockView = nil;
+        self.dockStack = nil;
+        [self.dockButtons removeAllObjects];
+        return;
+    }
+    if (!self.dockView) {
+        GTGuestDockEffectView *blur = [[GTGuestDockEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterial]];
+        blur.layer.masksToBounds = YES;
+        blur.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
+        blur.userInteractionEnabled = YES;
+        blur.contentView.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor * _Nonnull(UITraitCollection * _Nonnull traits) {
+            if (traits.userInterfaceStyle == UIUserInterfaceStyleDark) {
+                return [UIColor colorWithWhite:1.0 alpha:0.14];
+            }
+            return [UIColor colorWithWhite:0.0 alpha:0.14];
+        }];
+        self.dockView = blur;
+        self.dockStack = [[UIStackView alloc] initWithFrame:CGRectZero];
+        self.dockStack.axis = UILayoutConstraintAxisVertical;
+        self.dockStack.alignment = UIStackViewAlignmentCenter;
+        self.dockStack.spacing = 5.0;
+        [blur.contentView addSubview:self.dockStack];
+        UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleDockPan:)];
+        pan.minimumNumberOfTouches = 1;
+        pan.maximumNumberOfTouches = 1;
+        pan.cancelsTouchesInView = YES;
+        pan.delaysTouchesBegan = NO;
+        [blur addGestureRecognizer:pan];
+    }
+    if (self.dockView.superview != window) {
+        [window addSubview:self.dockView];
+    }
+    for (UIView *view in self.dockStack.arrangedSubviews) {
+        [self.dockStack removeArrangedSubview:view];
+        [view removeFromSuperview];
+    }
+    [self.dockButtons removeAllObjects];
+
+    for (GTGuestWindowController *controller in ordered) {
+        NSString *container = controller.containerFolderName;
+        UIImage *icon = [self dockIconForController:controller];
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+        button.frame = CGRectMake(0, 0, 34, 34);
+        button.layer.cornerRadius = 9.0;
+        button.layer.cornerCurve = kCACornerCurveContinuous;
+        button.layer.masksToBounds = YES;
+        [button setImage:icon forState:UIControlStateNormal];
+        button.imageView.contentMode = UIViewContentModeScaleAspectFill;
+        button.accessibilityLabel = controller.displayTitle;
+        button.accessibilityIdentifier = container;
+        [button addTarget:self action:@selector(dockButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
+        UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(dockButtonLongPressed:)];
+        [button addGestureRecognizer:longPress];
+        [NSLayoutConstraint activateConstraints:@[
+            [button.widthAnchor constraintEqualToConstant:34.0],
+            [button.heightAnchor constraintEqualToConstant:34.0]
+        ]];
+        [self.dockStack addArrangedSubview:button];
+        self.dockButtons[container] = button;
+    }
+
+    BOOL anyPseudo = [self anyPseudoExclusiveWindow];
+    UIButton *pseudoButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [pseudoButton setImage:[UIImage systemImageNamed:anyPseudo ? @"arrow.down.right.and.arrow.up.left" : @"rectangle.inset.filled"]
+                  forState:UIControlStateNormal];
+    pseudoButton.tintColor = UIColor.systemIndigoColor;
+    pseudoButton.accessibilityLabel = anyPseudo ? @"还原窗口" : @"伪独占模式";
+    [pseudoButton addTarget:self action:@selector(dockPseudoExclusiveTapped) forControlEvents:UIControlEventTouchUpInside];
+    [NSLayoutConstraint activateConstraints:@[
+        [pseudoButton.widthAnchor constraintEqualToConstant:30.0],
+        [pseudoButton.heightAnchor constraintEqualToConstant:30.0]
+    ]];
+    [self.dockStack addArrangedSubview:pseudoButton];
+
+    UIButton *minimizeAll = [UIButton buttonWithType:UIButtonTypeSystem];
+    [minimizeAll setImage:[UIImage systemImageNamed:@"rectangle.compress.vertical"] forState:UIControlStateNormal];
+    minimizeAll.tintColor = UIColor.systemYellowColor;
+    minimizeAll.accessibilityLabel = @"全部最小化";
+    [minimizeAll addTarget:self action:@selector(dockMinimizeAllTapped) forControlEvents:UIControlEventTouchUpInside];
+    [NSLayoutConstraint activateConstraints:@[
+        [minimizeAll.widthAnchor constraintEqualToConstant:30.0],
+        [minimizeAll.heightAnchor constraintEqualToConstant:30.0]
+    ]];
+    [self.dockStack addArrangedSubview:minimizeAll];
+
+    UIButton *appList = [UIButton buttonWithType:UIButtonTypeSystem];
+    [appList setImage:[UIImage systemImageNamed:@"square.grid.2x2.fill"] forState:UIControlStateNormal];
+    appList.tintColor = UIColor.systemBlueColor;
+    appList.accessibilityLabel = @"显示应用列表";
+    [appList addTarget:self action:@selector(dockShowAppListTapped) forControlEvents:UIControlEventTouchUpInside];
+    [NSLayoutConstraint activateConstraints:@[
+        [appList.widthAnchor constraintEqualToConstant:30.0],
+        [appList.heightAnchor constraintEqualToConstant:30.0]
+    ]];
+    [self.dockStack addArrangedSubview:appList];
+
+    self.dockExpandedHeight = MIN(window.bounds.size.height - 120.0, 108.0 + ordered.count * 39.0);
+    [self layoutDockAnimated:NO];
+#if DEBUG
+    if (NSProcessInfo.processInfo.environment[@"GT_GUEST_WINDOW_KEEP_DOCK"] != nil) return;
+#endif
+    if (!self.dockAutoCollapseScheduled && !self.dockCollapsed) {
+        self.dockAutoCollapseScheduled = YES;
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (!weakSelf) return;
+            if (!weakSelf.dockCollapsed) {
+                weakSelf.dockCollapsed = YES;
+                [weakSelf layoutDockAnimated:YES];
+            }
+        });
+    }
+}
+
+- (void)handleDockPan:(UIPanGestureRecognizer *)gesture {
+    UIWindow *window = [self keyWindow];
+    if (!window || !self.dockView) return;
+    CGPoint translation = [gesture translationInView:window];
+    CGPoint velocity = [gesture velocityInView:window];
+    CGFloat screenWidth = window.bounds.size.width;
+    if (gesture.state == UIGestureRecognizerStateBegan) {
+        if (self.dockCenterY <= 0) self.dockCenterY = CGRectGetMidY(self.dockView.frame);
+        self.dockPanMode = 0;
+        self.dockPanStartSide = self.dockSide;
+        self.dockPanStartCenterY = self.dockCenterY;
+        self.dockPanStartFrame = self.dockView.frame;
+        self.dockAutoCollapseScheduled = YES;
+        return;
+    }
+    if (gesture.state == UIGestureRecognizerStateChanged) {
+        if (self.dockPanMode == 0) {
+            if (MAX(fabs(translation.x), fabs(translation.y)) < 6.0) return;
+            if (fabs(translation.x) > fabs(translation.y) * 1.2) {
+                if (self.dockCollapsed) {
+                    self.dockPanMode = 3;
+                } else {
+                    CGFloat outward = self.dockPanStartSide == 1 ? translation.x : -translation.x;
+                    self.dockPanMode = outward > 0 ? 4 : 5;
+                }
+            } else if (fabs(translation.y) > fabs(translation.x) * 1.2) {
+                self.dockPanMode = 2;
+            } else {
+                return;
+            }
+        }
+        if (self.dockPanMode == 2) {
+            self.dockCenterY = self.dockPanStartCenterY + translation.y;
+            CGFloat width = self.dockCollapsed ? 8.0 : 42.0;
+            CGFloat height = self.dockCollapsed ? 50.0 : self.dockExpandedHeight;
+            CGFloat x = self.dockSide == 1 ? screenWidth - width : 0.0;
+            [self applyDockWidth:width height:height x:x centerY:self.dockCenterY];
+        } else if (self.dockPanMode == 3) {
+            CGFloat x = CGRectGetMinX(self.dockPanStartFrame) + translation.x;
+            x = MAX(0.0, MIN(screenWidth - 8.0, x));
+            CGFloat y = self.dockPanStartCenterY - 25.0;
+            self.dockView.frame = CGRectMake(x, y, 8.0, 50.0);
+        } else if (self.dockPanMode == 4) {
+            CGFloat outward = self.dockPanStartSide == 1 ? translation.x : -translation.x;
+            CGFloat progress = MAX(0.0, MIN(1.0, outward / 34.0));
+            CGFloat width = 42.0 - progress * 34.0;
+            CGFloat height = self.dockExpandedHeight - progress * (self.dockExpandedHeight - 50.0);
+            CGFloat x = self.dockSide == 1 ? screenWidth - width : 0.0;
+            [self applyDockWidth:width height:height x:x centerY:self.dockCenterY];
+        } else if (self.dockPanMode == 5) {
+            CGFloat x = CGRectGetMinX(self.dockPanStartFrame) + translation.x;
+            x = MAX(0.0, MIN(screenWidth - 42.0, x));
+            CGFloat y = self.dockCenterY - self.dockExpandedHeight / 2.0;
+            self.dockView.frame = CGRectMake(x, y, 42.0, self.dockExpandedHeight);
+        }
+        return;
+    }
+    if (gesture.state == UIGestureRecognizerStateEnded || gesture.state == UIGestureRecognizerStateCancelled) {
+        NSInteger mode = self.dockPanMode;
+        self.dockPanMode = 0;
+        if (gesture.state == UIGestureRecognizerStateCancelled) {
+            self.dockCenterY = CGRectGetMidY(self.dockView.frame);
+            [self layoutDockAnimated:YES];
+            return;
+        }
+        if (mode == 2) {
+            self.dockCenterY = CGRectGetMidY(self.dockView.frame);
+            [self layoutDockAnimated:YES];
+        } else if (mode == 3) {
+            CGFloat centerX = CGRectGetMidX(self.dockView.frame);
+            BOOL crossed = self.dockPanStartSide == 1 ? (centerX < screenWidth / 2.0) : (centerX > screenWidth / 2.0);
+            CGFloat inward = self.dockPanStartSide == 1 ? -translation.x : translation.x;
+            CGFloat inwardVelocity = self.dockPanStartSide == 1 ? -velocity.x : velocity.x;
+            if (crossed) {
+                self.dockSide = -self.dockPanStartSide;
+                self.dockCollapsed = YES;
+            } else if (inward > 24.0 || inwardVelocity > 350.0) {
+                self.dockCollapsed = NO;
+            }
+            [self layoutDockAnimated:YES];
+        } else if (mode == 4) {
+            CGFloat outward = self.dockPanStartSide == 1 ? translation.x : -translation.x;
+            CGFloat outwardVelocity = self.dockPanStartSide == 1 ? velocity.x : -velocity.x;
+            self.dockCollapsed = (outward > 18.0 || outwardVelocity > 320.0);
+            [self layoutDockAnimated:YES];
+        } else if (mode == 5) {
+            CGFloat centerX = CGRectGetMidX(self.dockView.frame);
+            BOOL crossed = self.dockSide == 1 ? (centerX < screenWidth / 2.0) : (centerX > screenWidth / 2.0);
+            if (crossed) self.dockSide = -self.dockSide;
+            self.dockCollapsed = NO;
+            [self layoutDockAnimated:YES];
+        } else {
+            [self layoutDockAnimated:YES];
+        }
+    }
+}
+
+- (GTGuestWindowController *)frontmostWindowController {
+    for (NSString *container in self.containerOrder.reverseObjectEnumerator) {
+        GTGuestWindowController *controller = self.controllers[container];
+        if (controller && !controller.view.hidden) return controller;
+    }
+    return self.controllers[self.containerOrder.lastObject];
+}
+
+- (BOOL)anyPseudoExclusiveWindow {
+    for (GTGuestWindowController *controller in self.controllers.allValues) {
+        if ([controller isPseudoExclusiveMode]) return YES;
+    }
+    return NO;
+}
+
+- (void)dockPseudoExclusiveTapped {
+    if ([self anyPseudoExclusiveWindow]) {
+        for (GTGuestWindowController *controller in [self.controllers.allValues copy]) {
+            if ([controller isPseudoExclusiveMode]) [controller setPseudoExclusiveMode:NO];
+        }
+        self.dockCollapsed = NO;
+        [self refreshDock];
+        [self layoutDockAnimated:YES];
+        return;
+    }
+    GTGuestWindowController *target = [self frontmostWindowController];
+    if (!target) return;
+    target.view.hidden = NO;
+    [target.view.superview bringSubviewToFront:target.view];
+    [target setPseudoExclusiveMode:YES];
+    self.dockCollapsed = YES;
+    [self refreshDock];
+    [self layoutDockAnimated:YES];
+}
+
+- (void)dockMinimizeAllTapped {
+    for (GTGuestWindowController *controller in [self.controllers.allValues copy]) {
+        [controller minimizeWindow];
+    }
+}
+
+- (void)dockShowAppListTapped {
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"GTGuestDockShowAppListNotification" object:nil];
+}
+
+- (void)dockButtonTapped:(UIButton *)sender {
+    NSString *container = sender.accessibilityIdentifier;
+    if (container.length) [self bringWindowToFrontForContainer:container];
+}
+
+- (void)dockButtonLongPressed:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateBegan) return;
+    UIView *view = gesture.view;
+    NSString *container = view.accessibilityIdentifier;
+    GTGuestWindowController *controller = container.length ? self.controllers[container] : nil;
+    if (!controller) return;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:controller.displayTitle
+                                                                   message:@"切换或关闭这个子应用窗口"
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    [alert addAction:[UIAlertAction actionWithTitle:@"切换到该窗口" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        [self bringWindowToFrontForContainer:container];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"关闭窗口" style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
+        [self closeWindowForContainer:container];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    UIViewController *presenter = [self hostViewController];
+    if (presenter) [presenter presentViewController:alert animated:YES completion:nil];
+}
+
+@end
+
+@interface GTGuestWindowMenuController : UIViewController <UIPopoverPresentationControllerDelegate>
+@property (nonatomic, weak) id<GTGuestWindowMenuTarget> target;
+@property (nonatomic, strong) UILabel *pidLabel;
+@property (nonatomic, strong) UIButton *pipButton;
+@property (nonatomic, strong) UISlider *scaleSlider;
+@property (nonatomic, strong) UILabel *scaleValueLabel;
+@end
+
+@implementation GTGuestWindowMenuController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 10.0;
+    stack.alignment = UIStackViewAlignmentFill;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:14.0],
+        [stack.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14.0],
+        [stack.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:12.0],
+        [stack.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor constant:-12.0]
+    ]];
+
+    self.pidLabel = [[UILabel alloc] init];
+    self.pidLabel.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium];
+    self.pidLabel.textColor = UIColor.secondaryLabelColor;
+    self.pidLabel.text = [NSString stringWithFormat:@"PID: %d", [self.target guestPID]];
+    [stack addArrangedSubview:self.pidLabel];
+
+    UIButton *copyButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [copyButton setTitle:@"复制 PID" forState:UIControlStateNormal];
+    [copyButton setImage:[UIImage systemImageNamed:@"doc.on.doc"] forState:UIControlStateNormal];
+    copyButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+    copyButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    copyButton.contentEdgeInsets = UIEdgeInsetsMake(6, 0, 6, 0);
+    [copyButton addTarget:self action:@selector(copyPIDTapped) forControlEvents:UIControlEventTouchUpInside];
+    [stack addArrangedSubview:copyButton];
+
+    self.pipButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.pipButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+    self.pipButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    self.pipButton.contentEdgeInsets = UIEdgeInsetsMake(6, 0, 6, 0);
+    [self.pipButton addTarget:self action:@selector(pipTapped) forControlEvents:UIControlEventTouchUpInside];
+    [stack addArrangedSubview:self.pipButton];
+    [self refreshPipButton];
+
+    UILabel *scaleTitle = [[UILabel alloc] init];
+    scaleTitle.text = @"缩放比例";
+    scaleTitle.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    scaleTitle.textColor = UIColor.secondaryLabelColor;
+    [stack addArrangedSubview:scaleTitle];
+
+    self.scaleSlider = [[UISlider alloc] init];
+    self.scaleSlider.minimumValue = 0.6;
+    self.scaleSlider.maximumValue = 1.4;
+    self.scaleSlider.continuous = YES;
+    self.scaleSlider.value = [self.target guestScaleRatio];
+    [self.scaleSlider addTarget:self action:@selector(scaleChanged:) forControlEvents:UIControlEventValueChanged];
+    self.scaleValueLabel = [[UILabel alloc] init];
+    self.scaleValueLabel.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium];
+    self.scaleValueLabel.textAlignment = NSTextAlignmentCenter;
+    self.scaleValueLabel.text = [NSString stringWithFormat:@"%.2f", self.scaleSlider.value];
+    [self.scaleValueLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [self.scaleValueLabel.widthAnchor constraintEqualToConstant:42.0].active = YES;
+    UIStackView *sliderRow = [[UIStackView alloc] initWithArrangedSubviews:@[self.scaleSlider, self.scaleValueLabel]];
+    sliderRow.axis = UILayoutConstraintAxisHorizontal;
+    sliderRow.spacing = 8.0;
+    sliderRow.alignment = UIStackViewAlignmentCenter;
+    [stack addArrangedSubview:sliderRow];
+
+    UILabel *hint = [[UILabel alloc] init];
+    hint.text = @"拖动标题栏移动窗口；长按 Dock 图标可切换或关闭窗口。";
+    hint.numberOfLines = 0;
+    hint.font = [UIFont systemFontOfSize:11];
+    hint.textColor = UIColor.tertiaryLabelColor;
+    [stack addArrangedSubview:hint];
+    self.preferredContentSize = CGSizeMake(270.0, 220.0);
+}
+
+- (void)refreshPipButton {
+    BOOL active = [self.target isPiPModeActive];
+    NSString *title = active ? @"退出画中画模式" : @"启用画中画模式";
+    [self.pipButton setTitle:title forState:UIControlStateNormal];
+    [self.pipButton setImage:[UIImage systemImageNamed:active ? @"pip.exit" : @"pip.enter"] forState:UIControlStateNormal];
+}
+
+- (void)copyPIDTapped {
+    [self.target copyGuestPID];
+}
+
+- (void)pipTapped {
+    [self.target togglePiPMode];
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)scaleChanged:(UISlider *)slider {
+    float rounded = roundf(slider.value * 20.0f) / 20.0f;
+    slider.value = rounded;
+    self.scaleValueLabel.text = [NSString stringWithFormat:@"%.2f", rounded];
+    [self.target setGuestScaleRatio:rounded];
+}
+
+- (UIModalPresentationStyle)adaptivePresentationStyleForPresentationController:(UIPresentationController *)controller {
+    return UIModalPresentationNone;
+}
+
+- (UIModalPresentationStyle)adaptivePresentationStyleForPresentationController:(UIPresentationController *)controller traitCollection:(UITraitCollection *)traitCollection {
+    return UIModalPresentationNone;
 }
 
 @end
@@ -127,6 +731,7 @@
         _containerFolderName = [containerFolderName copy];
         _homePath = [homePath copy];
         _maximized = NO;
+        _pseudoExclusive = NO;
         _completed = NO;
         _closing = NO;
     }
@@ -172,7 +777,7 @@
     _headerView.clipsToBounds = YES;
     [_windowView addSubview:_headerView];
 
-    _titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(12, 0, initial.size.width - 130, 44)];
+    _titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(70, 0, initial.size.width - 180, 44)];
     _titleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     _titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
     _titleLabel.textColor = UIColor.labelColor;
@@ -180,9 +785,18 @@
     _titleLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
     [_headerView addSubview:_titleLabel];
 
+    _titleLabel.userInteractionEnabled = YES;
+    [_titleLabel addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(titleTapped)]];
+    _fullscreenButton = [self headerButtonWithSymbol:@"arrow.up.left.and.arrow.down.right" tint:[UIColor systemBlueColor] action:@selector(switchToFullscreen)];
+    _menuButton = [self headerButtonWithSymbol:@"chevron.down" tint:[UIColor secondaryLabelColor] action:@selector(showWindowMenu)];
     _closeButton = [self headerButtonWithSymbol:@"xmark.circle.fill" tint:[UIColor systemRedColor] action:@selector(closeWindow)];
     _maximizeButton = [self headerButtonWithSymbol:@"arrow.up.left.and.arrow.down.right.circle.fill" tint:[UIColor systemGreenColor] action:@selector(toggleMaximize)];
-    _fullscreenButton = [self headerButtonWithSymbol:@"arrow.up.left.and.arrow.down.right" tint:[UIColor systemBlueColor] action:@selector(switchToFullscreen)];
+    _minimizeButton = [self headerButtonWithSymbol:@"minus.circle.fill" tint:[UIColor systemYellowColor] action:@selector(minimizeWindow)];
+    _fullscreenButton.accessibilityLabel = @"独占模式";
+    _menuButton.accessibilityLabel = @"窗口菜单";
+    _minimizeButton.accessibilityLabel = @"最小化";
+    _maximizeButton.accessibilityLabel = @"最大化";
+    _closeButton.accessibilityLabel = @"关闭窗口";
     [self layoutHeaderButtons];
 
     UIPanGestureRecognizer *move = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleMove:)];
@@ -223,16 +837,32 @@
 
 - (void)layoutHeaderButtons {
     CGFloat width = _headerView.bounds.size.width;
+    _fullscreenButton.frame = CGRectMake(8.0, 8, 28, 28);
+    _menuButton.frame = CGRectMake(40.0, 8, 28, 28);
     _closeButton.frame = CGRectMake(width - 38.0, 8, 28, 28);
     _maximizeButton.frame = CGRectMake(width - 70.0, 8, 28, 28);
-    _fullscreenButton.frame = CGRectMake(width - 102.0, 8, 28, 28);
+    _minimizeButton.frame = CGRectMake(width - 102.0, 8, 28, 28);
+}
+
+- (void)layoutContentFrames {
+    CGFloat width = _windowView.bounds.size.width;
+    CGFloat height = _windowView.bounds.size.height;
+    if (_pseudoExclusive) {
+        _headerView.hidden = YES;
+        _headerView.frame = CGRectMake(0, 0, width, 0);
+        _contentContainer.frame = CGRectMake(0, 0, width, height);
+    } else {
+        _headerView.frame = CGRectMake(0, 0, width, 44.0);
+        _contentContainer.frame = CGRectMake(0, 44.0, width, MAX(0, height - 44.0));
+    }
+    _titleLabel.frame = CGRectMake(70.0, 0, MAX(52.0, _headerView.bounds.size.width - 70.0 - 112.0), 44.0);
+    _resizeHandle.frame = CGRectMake(width - 30.0, height - 30.0, 30.0, 30.0);
 }
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     [self layoutHeaderButtons];
-    _titleLabel.frame = CGRectMake(12, 0, MAX(60.0, _headerView.bounds.size.width - 112.0), 44.0);
-    _resizeHandle.frame = CGRectMake(_windowView.bounds.size.width - 30.0, _windowView.bounds.size.height - 30.0, 30.0, 30.0);
+    [self layoutContentFrames];
     [self updateSceneFrameIfNeeded];
 }
 
@@ -296,7 +926,7 @@
 }
 
 - (void)handleResize:(UIPanGestureRecognizer *)gesture {
-    if (_maximized) return;
+    if (_maximized || _pipMode) return;
     UIView *superview = self.view;
     CGPoint translation = [gesture translationInView:superview];
     CGRect frame = _windowView.frame;
@@ -310,29 +940,170 @@
 }
 
 - (void)toggleMaximize {
+    if (_pipMode) return;
     if (!_maximized) {
         _restoredFrame = _windowView.frame;
-        self.view.backgroundColor = [UIColor colorWithWhite:0 alpha:0.18];
+        self.view.backgroundColor = UIColor.clearColor;
         CGRect bounds = self.view.bounds;
         UIEdgeInsets safe = self.view.safeAreaInsets;
+        CGRect target = bounds;
         if (@available(iOS 11.0, *)) {
-            CGRect target = UIEdgeInsetsInsetRect(bounds, safe);
-            target.origin.x += 8;
-            target.origin.y += 8;
-            target.size.width -= 16;
-            target.size.height -= 16;
-            _windowView.frame = target;
-        } else {
-            _windowView.frame = CGRectInset(bounds, 8, 8);
+            target = CGRectMake(0, safe.top, bounds.size.width, MAX(120.0, bounds.size.height - safe.top));
         }
+        _windowView.frame = target;
+        _windowView.layer.cornerRadius = 0;
+        _windowView.layer.shadowOpacity = 0;
+        _headerView.layer.cornerRadius = 0;
+        _contentContainer.layer.cornerRadius = 0;
+        _resizeHandle.hidden = YES;
         _maximized = YES;
         [_maximizeButton setImage:[UIImage systemImageNamed:@"arrow.down.right.and.arrow.up.left.circle.fill"] forState:UIControlStateNormal];
     } else {
         _windowView.frame = _restoredFrame;
         self.view.backgroundColor = UIColor.clearColor;
+        _windowView.layer.cornerRadius = 14.0;
+        _windowView.layer.shadowOpacity = 0.22;
+        _headerView.layer.cornerRadius = 14.0;
+        _contentContainer.layer.cornerRadius = 14.0;
+        _resizeHandle.hidden = NO;
         _maximized = NO;
         [_maximizeButton setImage:[UIImage systemImageNamed:@"arrow.up.left.and.arrow.down.right.circle.fill"] forState:UIControlStateNormal];
     }
+    [self.view setNeedsLayout];
+    [self.view layoutIfNeeded];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self updateSceneFrameIfNeeded];
+    });
+}
+
+- (void)titleTapped {
+    [self showWindowMenu];
+}
+
+- (void)showWindowMenu {
+    GTGuestWindowMenuController *menu = [[GTGuestWindowMenuController alloc] initWithNibName:nil bundle:nil];
+    menu.target = self;
+    menu.modalPresentationStyle = UIModalPresentationPopover;
+    UIPopoverPresentationController *popover = menu.popoverPresentationController;
+    popover.sourceView = _menuButton;
+    popover.sourceRect = _menuButton.bounds;
+    popover.permittedArrowDirections = UIPopoverArrowDirectionUp | UIPopoverArrowDirectionDown;
+    popover.delegate = menu;
+    [self presentViewController:menu animated:YES completion:nil];
+}
+
+- (int)guestPID {
+    return self.appSceneVC.pid;
+}
+
+- (CGFloat)guestScaleRatio {
+    return self.appSceneVC ? self.appSceneVC.scaleRatio : 1.0;
+}
+
+- (BOOL)isPiPModeActive {
+    return self.pipMode;
+}
+
+- (void)copyGuestPID {
+    UIPasteboard.generalPasteboard.string = [NSString stringWithFormat:@"%d", self.guestPID];
+}
+
+- (void)setGuestScaleRatio:(CGFloat)ratio {
+    if (!self.appSceneVC) return;
+    self.appSceneVC.scaleRatio = MAX(0.6, MIN(1.4, ratio));
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self.view setNeedsLayout];
+        [self.view layoutIfNeeded];
+        [self updateSceneFrameIfNeeded];
+    });
+}
+
+- (void)togglePiPMode {
+    if (!_pipMode) {
+        if (_maximized) {
+            [self toggleMaximize];
+        }
+        _prePiPFrame = _windowView.frame;
+        _pipMode = YES;
+        self.view.backgroundColor = UIColor.clearColor;
+        _resizeHandle.hidden = YES;
+        _maximizeButton.enabled = NO;
+        _maximizeButton.alpha = 0.35;
+        _minimizeButton.enabled = NO;
+        _minimizeButton.alpha = 0.35;
+        CGRect bounds = self.view.bounds;
+        CGFloat width = MIN(210.0, MAX(150.0, bounds.size.width * 0.5));
+        CGFloat height = MIN(190.0, MAX(130.0, bounds.size.height * 0.24));
+        CGFloat x = bounds.size.width - width - 12.0;
+        CGFloat y = bounds.size.height - self.view.safeAreaInsets.bottom - 84.0 - height;
+        _windowView.frame = CGRectMake(MAX(8.0, x), MAX(60.0, y), width, height);
+    } else {
+        _pipMode = NO;
+        _resizeHandle.hidden = _maximized;
+        _maximizeButton.enabled = YES;
+        _maximizeButton.alpha = 1.0;
+        _minimizeButton.enabled = YES;
+        _minimizeButton.alpha = 1.0;
+        _windowView.frame = CGRectIsEmpty(_prePiPFrame) ? _restoredFrame : _prePiPFrame;
+    }
+    [self.view setNeedsLayout];
+    [self.view layoutIfNeeded];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self updateSceneFrameIfNeeded];
+    });
+}
+
+- (void)minimizeWindow {
+    self.view.hidden = YES;
+}
+
+- (BOOL)isPseudoExclusiveMode {
+    return self.pseudoExclusive;
+}
+
+- (void)setPseudoExclusiveMode:(BOOL)exclusive {
+    if (exclusive == _pseudoExclusive) return;
+    if (exclusive) {
+        _prePseudoFrame = _windowView.frame;
+        _prePseudoMaximized = _maximized;
+        _prePseudoPiP = _pipMode;
+        _pseudoExclusive = YES;
+        _headerView.hidden = YES;
+        _resizeHandle.hidden = YES;
+        if (_pipMode) {
+            _pipMode = NO;
+            _maximizeButton.enabled = YES;
+            _maximizeButton.alpha = 1.0;
+            _minimizeButton.enabled = YES;
+            _minimizeButton.alpha = 1.0;
+        }
+        self.view.hidden = NO;
+        self.view.backgroundColor = UIColor.clearColor;
+        _windowView.frame = self.view.bounds;
+        _windowView.layer.cornerRadius = 0;
+        _windowView.layer.shadowOpacity = 0;
+        _windowView.layer.borderWidth = 0;
+        _headerView.layer.cornerRadius = 0;
+        _contentContainer.layer.cornerRadius = 0;
+    } else {
+        _pseudoExclusive = NO;
+        _headerView.hidden = NO;
+        _windowView.frame = CGRectIsEmpty(_prePseudoFrame) ? _restoredFrame : _prePseudoFrame;
+        _windowView.layer.cornerRadius = _prePseudoMaximized ? 0 : 14.0;
+        _windowView.layer.shadowOpacity = _prePseudoMaximized ? 0 : 0.22;
+        _windowView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
+        _headerView.layer.cornerRadius = _prePseudoMaximized ? 0 : 14.0;
+        _contentContainer.layer.cornerRadius = _prePseudoMaximized ? 0 : 14.0;
+        _maximized = _prePseudoMaximized;
+        _pipMode = _prePseudoPiP;
+        _resizeHandle.hidden = _maximized || _pipMode;
+        _maximizeButton.enabled = !_pipMode;
+        _maximizeButton.alpha = _pipMode ? 0.35 : 1.0;
+        _minimizeButton.enabled = !_pipMode;
+        _minimizeButton.alpha = _pipMode ? 0.35 : 1.0;
+    }
+    [self layoutHeaderButtons];
+    [self layoutContentFrames];
     [self.view setNeedsLayout];
     [self.view layoutIfNeeded];
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -404,6 +1175,22 @@
         dispatch_async(dispatch_get_main_queue(), ^{
             [self updateSceneFrameIfNeeded];
         });
+#if DEBUG
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            NSDictionary<NSString *, NSString *> *env = NSProcessInfo.processInfo.environment;
+            NSString *scale = env[@"GT_GUEST_WINDOW_SCALE"];
+            if (scale.doubleValue > 0) {
+                self.appSceneVC.scaleRatio = MAX(0.6, MIN(1.4, scale.doubleValue));
+                [self.view setNeedsLayout];
+                [self.view layoutIfNeeded];
+                [self updateSceneFrameIfNeeded];
+            }
+            if (env[@"GT_GUEST_WINDOW_MAXIMIZE"]) [self toggleMaximize];
+            if (env[@"GT_GUEST_WINDOW_PIP"]) [self togglePiPMode];
+            if (env[@"GT_GUEST_WINDOW_PSEUDO"]) [self setPseudoExclusiveMode:YES];
+            if (env[@"GT_GUEST_WINDOW_MENU"]) [self showWindowMenu];
+        });
+#endif
     });
 }
 

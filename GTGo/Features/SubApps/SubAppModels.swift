@@ -1,6 +1,6 @@
 import Foundation
 
-/// 子应用启动方式：全屏或小窗口。
+/// 子应用启动方式：独占模式（全屏）或窗口模式（小窗口）。
 enum SubAppLaunchMode: String, CaseIterable, Codable, Identifiable, Sendable {
     case fullscreen
     case window
@@ -9,8 +9,15 @@ enum SubAppLaunchMode: String, CaseIterable, Codable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .fullscreen: return "全屏"
-        case .window: return "小窗口"
+        case .fullscreen: return "独占模式"
+        case .window: return "窗口模式"
+        }
+    }
+
+    var menuTitle: String {
+        switch self {
+        case .fullscreen: return "独占模式启动"
+        case .window: return "窗口模式启动"
         }
     }
 
@@ -30,10 +37,12 @@ enum SubAppLaunchMode: String, CaseIterable, Codable, Identifiable, Sendable {
 
     static func parse(_ raw: String?) -> SubAppLaunchMode {
         switch (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "window", "small", "smallwindow", "floating", "小窗口", "小窗":
+        case "fullscreen", "full", "exclusive", "独占", "独占模式", "全屏":
+            return .fullscreen
+        case "window", "small", "smallwindow", "floating", "窗口", "窗口模式", "小窗口", "小窗":
             return .window
         default:
-            return .fullscreen
+            return SubAppPreferences.defaultLaunchMode
         }
     }
 }
@@ -83,4 +92,20 @@ struct SubAppLaunchRequest: Identifiable, Equatable, Sendable {
 struct SubAppInstallChoiceRequest: Identifiable, Sendable {
     let id = UUID()
     let itemIDs: [UUID]
+}
+
+
+/// 子应用默认启动方式偏好（默认窗口模式）。
+enum SubAppPreferences {
+    static let defaultLaunchModeKey = "sideload.subAppDefaultLaunchMode"
+
+    static var defaultLaunchMode: SubAppLaunchMode {
+        get {
+            let raw = UserDefaults.standard.string(forKey: defaultLaunchModeKey) ?? ""
+            return SubAppLaunchMode(rawValue: raw) ?? .window
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: defaultLaunchModeKey)
+        }
+    }
 }

@@ -89,15 +89,20 @@ enum SideloadStore {
         try LocalStore.write(data, to: sourcesURL())
     }
 
+    private static let installedAppsCacheVersion = 3
+
     static func loadInstalledAppsCache() -> (apps: [InstalledDeviceApp], generatedAt: Date)? {
         guard let url = try? installedAppsCacheURL(),
               let data = try? Data(contentsOf: url),
-              let snapshot = try? decoder.decode(InstalledAppsCacheFile.self, from: data) else { return nil }
+              let snapshot = try? decoder.decode(InstalledAppsCacheFile.self, from: data),
+              snapshot.version == installedAppsCacheVersion else { return nil }
         return (snapshot.apps, snapshot.generatedAt)
     }
 
     static func saveInstalledAppsCache(_ apps: [InstalledDeviceApp], generatedAt: Date = Date()) throws {
-        let data = try encoder.encode(InstalledAppsCacheFile(apps: apps, generatedAt: generatedAt))
+        let data = try encoder.encode(InstalledAppsCacheFile(apps: apps,
+                                                             generatedAt: generatedAt,
+                                                             version: installedAppsCacheVersion))
         try LocalStore.write(data, to: installedAppsCacheURL())
     }
 
@@ -281,4 +286,5 @@ enum SideloadStore {
 private struct InstalledAppsCacheFile: Codable {
     let apps: [InstalledDeviceApp]
     let generatedAt: Date
+    let version: Int?
 }

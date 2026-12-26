@@ -53,6 +53,7 @@ enum SideloadSettingsKeys {
     static let customWindowEnabled = "sideload.customWindowEnabled"
     static let customWindowStart = "sideload.customWindowStart"
     static let customWindowEnd = "sideload.customWindowEnd"
+    static let confirmBundleIDOnInstall = "sideload.confirmBundleIDOnInstall"
 }
 
 enum SideloadScheduleConfig {
@@ -224,9 +225,17 @@ final class SideloadManager: ObservableObject {
         }
     }
 
+    @Published var confirmBundleIDOnInstall: Bool = UserDefaults.standard.object(forKey: SideloadSettingsKeys.confirmBundleIDOnInstall) as? Bool ?? false {
+        didSet {
+            guard oldValue != confirmBundleIDOnInstall else { return }
+            defaults.set(confirmBundleIDOnInstall, forKey: SideloadSettingsKeys.confirmBundleIDOnInstall)
+        }
+    }
+
     private let defaults = UserDefaults.standard
     private var twoFactorContinuation: CheckedContinuation<TwoFactorResponse, Error>?
     private var installChoiceContinuation: CheckedContinuation<SideloadInstallMode?, Never>?
+    private var bundleIDContinuation: CheckedContinuation<String?, Never>?
     private var activeInstalledAppsScanID: UUID?
     private var activeAppCacheScanID: UUID?
     private var didAttemptAutoSelfRenew = false
@@ -782,6 +791,54 @@ final class SideloadManager: ObservableObject {
         let continuation = installChoiceContinuation
         installChoiceContinuation = nil
         continuation?.resume(returning: mode)
+    }
+
+    private func resumeBundleID(_ bundleID: String?) {
+        let continuation = bundleIDContinuation
+        bundleIDContinuation = nil
+        continuation?.resume(returning: bundleID)
+    }
+
+    /// 「安装时确认包名」开启时弹窗：可编辑 Bundle ID，并提供快捷加尾缀或保持原包名的操作。
+    private func askBundleIDConfirmation(appName: String,
+                                        defaultID: String,
+                                        originalID: String,
+                                        teamIdentifier: String) async -> String? {
+        if let pending = bundleIDContinuation {
+            bundleIDContinuation = nil
+            pending.resume(returning: nil)
+        }
+        return await withCheckedContinuation { continuation in
+            guard let top = Self.topViewController() else {
+                continuation.resume(returning: defaultID)
+                return
+            }
+            bundleIDContinuation = continuation
+            let suffixCandidate = BundleIDRewriter.mainCandidates(original: originalID, teamIdentifier: teamIdentifier).first ?? defaultID
+            let alert = UIAlertController(title: "确认安装包名",
+                                          message: "「\(appName)」\n可编辑 Bundle ID；点「快捷加尾缀」使用 \(suffixCandidate)，或点「确认安装」直接使用输入框中的包名。",
+                                          preferredStyle: .alert)
+            alert.addTextField { textField in
+                textField.text = defaultID
+                textField.placeholder = originalID
+                textField.autocapitalizationType = .none
+                textField.autocorrectionType = .no
+                textField.spellCheckingType = .no
+                textField.clearButtonMode = .whileEditing
+            }
+            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in
+                self?.resumeBundleID(nil)
+            })
+            alert.addAction(UIAlertAction(title: "快捷加尾缀", style: .default) { [weak self] _ in
+                let candidate = BundleIDRewriter.mainCandidates(original: originalID, teamIdentifier: teamIdentifier).first ?? suffixCandidate
+                self?.resumeBundleID(candidate)
+            })
+            alert.addAction(UIAlertAction(title: "确认安装", style: .default) { [weak self, weak alert] _ in
+                let current = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                self?.resumeBundleID(current.isEmpty ? defaultID : current)
+            })
+            top.present(alert, animated: true)
+        }
     }
 
     /// 检测到设备已安装相同应用时弹窗询问：覆盖安装或全新安装。
@@ -1559,6 +1616,27 @@ final class SideloadManager: ObservableObject {
                 installMode = choice
                 explicitChoice = true
             }
+            var bundleIDOverride: String?
+            if !silent, confirmBundleIDOnInstall {
+                var defaultID = targetMatch?.bundleIdentifier
+                    ?? item.signedBundleIdentifier
+                    ?? item.bundleIdentifier
+                if explicitChoice && installMode == .fresh {
+                    defaultID = BundleIDRewriter.freshMainCandidates(
+                        original: item.bundleIdentifier,
+                        teamIdentifier: team.identifier,
+                        excluding: Set(matches.map { $0.bundleIdentifier })
+                    ).first ?? defaultID
+                }
+                guard let chosen = await askBundleIDConfirmation(appName: item.name,
+                                                                 defaultID: defaultID,
+                                                                 originalID: item.bundleIdentifier,
+                                                                 teamIdentifier: team.identifier) else {
+                    statusMessage = "已取消安装 \(item.name)"
+                    return false
+                }
+                bundleIDOverride = chosen
+            }
             let udid = try await SideloadDeviceEngine.fetchUDID(pairingPath: pairingPath)
             let ipaURL = try SideloadStore.ipaURL(for: item)
             guard FileManager.default.fileExists(atPath: ipaURL.path) else {
@@ -1576,6 +1654,7 @@ final class SideloadManager: ObservableObject {
                 pairingPath: pairingPath,
                 matchedInstalledBundleIDs: matches.map(\.bundleIdentifier),
                 overwriteTargetBundleID: targetMatch?.bundleIdentifier,
+                bundleIDOverride: bundleIDOverride,
                 installMode: installMode,
                 explicitInstallChoice: explicitChoice,
                 progress: { text in
@@ -1663,10 +1742,12 @@ final class SideloadManager: ObservableObject {
         #if targetEnvironment(simulator)
         // 模拟器无设备安装服务，保留本地容器扫描用于界面验证。
         let base = await Task.detached(priority: .userInitiated) {
-            let profiles = Self.loadProvisioningProfileTeamNames()
+            let profileMeta = Self.loadInstalledProfileMetadata()
             return Self.scanInstalledAppsFast(report: report,
                                               accountByTeam: accountByTeam,
-                                              profileTeamNames: profiles)
+                                              profileTeamNames: profileMeta.teamNames,
+                                              profileExpirationsByBundle: profileMeta.expirationsByBundle,
+                                              profileExpirationsByTeam: profileMeta.expirationsByTeam)
         }.value
         guard activeInstalledAppsScanID == scanID else { return }
         if base.apps.isEmpty {
@@ -1720,10 +1801,12 @@ final class SideloadManager: ObservableObject {
             guard activeInstalledAppsScanID == scanID else { return }
             report("正在统计占用与安装信息…", 0.45)
             let enriched = await Task.detached(priority: .utility) {
-                let profiles = Self.loadProvisioningProfileTeamNames()
+                let profileMeta = Self.loadInstalledProfileMetadata()
                 return Self.enrichInstalledAppsMetrics(snapshot.apps,
                                                        accountByTeam: accountByTeam,
-                                                       profileTeamNames: profiles)
+                                                       profileTeamNames: profileMeta.teamNames,
+                                                       profileExpirationsByBundle: profileMeta.expirationsByBundle,
+                                                       profileExpirationsByTeam: profileMeta.expirationsByTeam)
             }.value
             guard activeInstalledAppsScanID == scanID else { return }
             report("正在查找残留数据…", 0.82)
@@ -1762,7 +1845,9 @@ final class SideloadManager: ObservableObject {
     private nonisolated static func scanInstalledAppsFast(
         report: @escaping @Sendable (String, Double) -> Void,
         accountByTeam: [String: String] = [:],
-        profileTeamNames: [String: String] = [:]
+        profileTeamNames: [String: String] = [:],
+        profileExpirationsByBundle: [String: Date] = [:],
+        profileExpirationsByTeam: [String: Date] = [:]
     ) -> (apps: [InstalledDeviceApp], error: String?) {
         let sandbox = SandboxEscape.shared()
         report("正在扫描应用容器…", 0.03)
@@ -1839,7 +1924,9 @@ final class SideloadManager: ObservableObject {
                                          bundlePath: entry.bundlePath,
                                          forceLeftover: false,
                                          accountByTeam: accountByTeam,
-                                         profileTeamNames: profileTeamNames))
+                                         profileTeamNames: profileTeamNames,
+                                         profileExpirationsByBundle: profileExpirationsByBundle,
+                                         profileExpirationsByTeam: profileExpirationsByTeam))
             if index % 8 == 0 || index == installedEntries.count - 1 {
                 report("正在整理应用列表 \(index + 1)/\(total)…", 0.44 + 0.12 * Double(index + 1) / Double(total))
             }
@@ -1851,7 +1938,9 @@ final class SideloadManager: ObservableObject {
                                          bundlePath: nil,
                                          forceLeftover: true,
                                          accountByTeam: accountByTeam,
-                                         profileTeamNames: profileTeamNames))
+                                         profileTeamNames: profileTeamNames,
+                                         profileExpirationsByBundle: profileExpirationsByBundle,
+                                         profileExpirationsByTeam: profileExpirationsByTeam))
             if index % 8 == 0 || index == installedEntries.count + leftoverEntries.count - 1 {
                 report("正在整理应用列表 \(index + 1)/\(total)…", 0.44 + 0.12 * Double(index + 1) / Double(total))
             }
@@ -1875,7 +1964,9 @@ final class SideloadManager: ObservableObject {
                                                      bundlePath: String?,
                                                      forceLeftover: Bool,
                                                      accountByTeam: [String: String] = [:],
-                                                     profileTeamNames: [String: String] = [:]) -> InstalledDeviceApp {
+                                                     profileTeamNames: [String: String] = [:],
+                                                     profileExpirationsByBundle: [String: Date] = [:],
+                                                     profileExpirationsByTeam: [String: Date] = [:]) -> InstalledDeviceApp {
         let sandbox = SandboxEscape.shared()
         if !container.isEmpty { _ = sandbox.grantAccess(container) }
         let folderURL = URL(fileURLWithPath: container, isDirectory: true)
@@ -1988,6 +2079,19 @@ final class SideloadManager: ObservableObject {
         )
         if !forceLeftover, app.teamIdentifier == nil {
             if let team = Self.embeddedProfileInfo(bundlePath: bundlePath ?? "").team { app.teamIdentifier = team }
+        }
+        if !forceLeftover, app.profileExpiration == nil {
+            let key = bundleID.lowercased()
+            if let expiry = profileExpirationsByBundle[key] {
+                app.profileExpiration = expiry
+            } else if let team = app.teamIdentifier?.uppercased(), let expiry = profileExpirationsByTeam[team] {
+                app.profileExpiration = expiry
+            }
+        }
+        if !forceLeftover, !(bundlePath ?? "").isEmpty, app.iconPath == nil {
+            let iconInfo = Self.embeddedIconInfo(bundlePath: bundlePath ?? "")
+            app.iconPath = iconInfo.path
+            app.iconName = iconInfo.name
         }
         if !forceLeftover {
             let resolved = resolveOwnership(app: app,
@@ -2129,7 +2233,9 @@ final class SideloadManager: ObservableObject {
     /// 补充安装信息缺失的创建/修改时间与容器体积，并解析各渠道的应用归属。
     nonisolated private static func enrichInstalledAppsMetrics(_ apps: [InstalledDeviceApp],
                                                               accountByTeam: [String: String] = [:],
-                                                              profileTeamNames: [String: String] = [:]) -> [InstalledDeviceApp] {
+                                                              profileTeamNames: [String: String] = [:],
+                                                              profileExpirationsByBundle: [String: Date] = [:],
+                                                              profileExpirationsByTeam: [String: Date] = [:]) -> [InstalledDeviceApp] {
         let sandbox = SandboxEscape.shared()
         return apps.map { app in
             var updated = app
@@ -2164,6 +2270,20 @@ final class SideloadManager: ObservableObject {
             if updated.teamIdentifier == nil {
                 updated.teamIdentifier = teamIDFromProxyInfo(proxyInfo)
             }
+            if updated.profileExpiration == nil, !app.isLeftoverData {
+                let key = app.bundleIdentifier.lowercased()
+                if let expiry = profileExpirationsByBundle[key] {
+                    updated.profileExpiration = expiry
+                } else if let team = updated.teamIdentifier?.uppercased(), let expiry = profileExpirationsByTeam[team] {
+                    updated.profileExpiration = expiry
+                }
+            }
+            if updated.iconPath == nil, !app.path.isEmpty {
+                _ = sandbox.grantAccess(app.path)
+                let iconInfo = Self.embeddedIconInfo(bundlePath: app.path)
+                updated.iconPath = iconInfo.path
+                updated.iconName = iconInfo.name
+            }
             if updated.signerIdentity == nil {
                 updated.signerIdentity = proxyInfo?["signerIdentity"] as? String
             }
@@ -2194,15 +2314,21 @@ final class SideloadManager: ObservableObject {
         return map
     }
 
-    /// 读取 /var/mobile/Library 下已安装的描述文件（hotd0g 可达），建立 TeamID → TeamName 映射：
-    /// 企业应用显示企业名称，侧载应用可显示签名团队/证书主体。
-    nonisolated private static func loadProvisioningProfileTeamNames() -> [String: String] {
+    nonisolated private struct InstalledProfileMetadata {
+        var teamNames: [String: String] = [:]
+        var expirationsByBundle: [String: Date] = [:]
+        var expirationsByTeam: [String: Date] = [:]
+    }
+
+    /// 读取 /var/mobile/Library 下已安装的描述文件（hotd0g 可达）：
+    /// TeamID → TeamName、Bundle/TeamID → ExpirationDate，用于企业/侧载归属与有效期倒计时兜底。
+    nonisolated private static func loadInstalledProfileMetadata() -> InstalledProfileMetadata {
         let directories = [
             "/private/var/mobile/Library/MobileDevice/Provisioning Profiles",
             "/private/var/mobile/Library/Developer/Provisioning Profiles"
         ]
         let sandbox = SandboxEscape.shared()
-        var map: [String: String] = [:]
+        var meta = InstalledProfileMetadata()
         for directory in directories {
             _ = sandbox.grantAccess(directory)
             guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory), !names.isEmpty else { continue }
@@ -2213,14 +2339,91 @@ final class SideloadManager: ObservableObject {
                       let plist = mobileProvisionPlist(from: data) else { continue }
                 let teamName = (plist["TeamName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 let teams = (plist["TeamIdentifier"] as? [String]) ?? []
-                guard !teamName.isEmpty else { continue }
+                let expiry = plist["ExpirationDate"] as? Date
                 for team in teams where !team.isEmpty {
                     let key = team.uppercased()
-                    if map[key] == nil { map[key] = teamName }
+                    if !teamName.isEmpty, meta.teamNames[key] == nil { meta.teamNames[key] = teamName }
+                    if let expiry {
+                        meta.expirationsByTeam[key] = max(meta.expirationsByTeam[key] ?? .distantPast, expiry)
+                    }
+                }
+                if let expiry,
+                   let entitlements = plist["Entitlements"] as? [String: Any],
+                   let appID = entitlements["application-identifier"] as? String,
+                   !appID.isEmpty {
+                    let lower = appID.lowercased()
+                    meta.expirationsByBundle[lower] = max(meta.expirationsByBundle[lower] ?? .distantPast, expiry)
+                    if let dot = lower.firstIndex(of: ".") {
+                        let suffix = String(lower[lower.index(after: dot)...])
+                        if !suffix.isEmpty {
+                            meta.expirationsByBundle[suffix] = max(meta.expirationsByBundle[suffix] ?? .distantPast, expiry)
+                        }
+                    }
                 }
             }
         }
-        return map
+        return meta
+    }
+
+    nonisolated private static func loadProvisioningProfileTeamNames() -> [String: String] {
+        loadInstalledProfileMetadata().teamNames
+    }
+
+    nonisolated private static func embeddedIconInfo(bundlePath: String) -> (path: String?, name: String?) {
+        guard !bundlePath.isEmpty else { return (nil, nil) }
+        let sandbox = SandboxEscape.shared()
+        _ = sandbox.grantAccess(bundlePath)
+        let fm = FileManager.default
+        let infoURL = URL(fileURLWithPath: bundlePath).appendingPathComponent("Info.plist")
+        guard let data = try? Data(contentsOf: infoURL),
+              let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] else {
+            return (nil, nil)
+        }
+        let iconName = (plist["CFBundleIconName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var wanted = Set<String>()
+        func add(_ value: Any?) {
+            if let s = value as? String, !s.isEmpty { wanted.insert(s) }
+            if let arr = value as? [String] { for s in arr where !s.isEmpty { wanted.insert(s) } }
+        }
+        for key in ["CFBundleIcons", "CFBundleIcons~ipad"] {
+            if let icons = plist[key] as? [String: Any],
+               let primary = icons["CFBundlePrimaryIcon"] as? [String: Any] {
+                add(primary["CFBundleIconName"])
+                add(primary["CFBundleIconFiles"])
+            }
+        }
+        add(plist["CFBundleIconFiles"])
+        add(plist["CFBundleIconFile"])
+        if let iconName { wanted.insert(iconName) }
+        let lowerWanted = wanted.map { $0.lowercased() }
+        let bundleURL = URL(fileURLWithPath: bundlePath, isDirectory: true)
+        let contents = (try? fm.contentsOfDirectory(at: bundleURL,
+                                                    includingPropertiesForKeys: [.fileSizeKey],
+                                                    options: [.skipsHiddenFiles])) ?? []
+        let images = contents.filter { url in
+            let ext = url.pathExtension.lowercased()
+            return ext == "png" || ext == "jpg" || ext == "jpeg"
+        }
+        func isMatch(_ url: URL) -> Bool {
+            let base = url.deletingPathExtension().lastPathComponent.lowercased()
+            if lowerWanted.isEmpty {
+                return base.contains("appicon") || base.contains("icon")
+            }
+            return lowerWanted.contains { name in
+                base == name || base.hasPrefix(name + "@") || base.hasPrefix(name + ".") || base.hasPrefix(name + "-")
+            }
+        }
+        let candidates = images.filter(isMatch)
+        let pool = candidates.isEmpty && !lowerWanted.isEmpty ? images.filter { url in
+            let base = url.deletingPathExtension().lastPathComponent.lowercased()
+            return base.contains("appicon") || base.contains("icon")
+        } : candidates
+        let best = pool.max { lhs, rhs in
+            let ls = (try? lhs.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            let rs = (try? rhs.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            return ls < rs
+        }
+        return (best?.path, iconName ?? wanted.first)
     }
 
     nonisolated private static func mobileProvisionPlist(from data: Data) -> [String: Any]? {
@@ -2232,9 +2435,17 @@ final class SideloadManager: ObservableObject {
     }
 
     nonisolated private static func cleanProxyString(_ value: Any?) -> String? {
-        guard let raw = value as? String else { return nil }
+        let raw: String?
+        if let string = value as? String {
+            raw = string
+        } else if let number = value as? NSNumber {
+            raw = number.stringValue
+        } else {
+            raw = nil
+        }
+        guard let raw else { return nil }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
+        guard !trimmed.isEmpty, trimmed != "0" else { return nil }
         let lower = trimmed.lowercased()
         if ["none", "null", "(null)", "unvalidated", "unknown", "unknown organization"].contains(lower) {
             return nil
@@ -2334,7 +2545,13 @@ final class SideloadManager: ObservableObject {
             .first(where: { $0 != "0" })
         switch channel {
         case .appStore:
-            if let storeAppleID { return (channel, storeAppleID) }
+            if let storeAppleID {
+                let trimmed = storeAppleID.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.allSatisfy({ $0.isNumber }) {
+                    return (channel, "DSID \(trimmed)")
+                }
+                return (channel, storeAppleID)
+            }
             if let dsid { return (channel, "DSID \(dsid)") }
             return (channel, nil)
         case .enterprise:
@@ -2383,12 +2600,25 @@ final class SideloadManager: ObservableObject {
     nonisolated private static func inferOwnerAppleID(fromPlist plist: Any, depth: Int = 0) -> String? {
         guard depth <= 5 else { return nil }
         if let dict = plist as? [String: Any] {
+            let ownerKeys: Set<String> = [
+                "appleid", "ownerappleid", "accountname", "accountemail", "appleidemail", "email",
+                "dspersonid", "dsid", "accountdsid", "purchaserdsid", "applicationdsid", "downloaderdsid",
+                "storeaccountid", "accountid"
+            ]
             for (key, value) in dict {
                 let normalizedKey = key.lowercased()
-                if ["appleid", "ownerappleid", "accountname", "accountemail", "appleidemail", "email"].contains(normalizedKey),
-                   let raw = value as? String {
-                    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !trimmed.isEmpty, trimmed.count <= 254 {
+                guard ownerKeys.contains(normalizedKey) else { continue }
+                let candidate: String?
+                if let string = value as? String {
+                    candidate = string
+                } else if let number = value as? NSNumber {
+                    candidate = number.stringValue
+                } else {
+                    candidate = nil
+                }
+                if let candidate {
+                    let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty, trimmed != "0", trimmed.count <= 254 {
                         return trimmed
                     }
                 }

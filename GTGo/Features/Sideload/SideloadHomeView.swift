@@ -6,6 +6,7 @@ struct SideloadHomeView: View {
     @ObservedObject private var manager = SideloadManager.shared
     @ObservedObject private var subApps = SubAppManager.shared
     @ObservedObject private var router = AppRouter.shared
+    @StateObject private var iconStore = AppIconStore.shared
     @State private var showLogin = false
     @State private var showImporter = false
     @State private var showLinkImport = false
@@ -35,6 +36,9 @@ struct SideloadHomeView: View {
             if manager.installedApps.isEmpty && !manager.installedAppsScanning {
                 await manager.refreshInstalledApps()
             }
+        }
+        .task(id: sideloadIconRequestKey) {
+            iconStore.load(bundleIDs: sideloadIconRequestKey.isEmpty ? [] : sideloadIconRequestKey.components(separatedBy: ","))
         }
         .navigationTitle("侧载")
         .navigationBarTitleDisplayMode(.large)
@@ -231,6 +235,46 @@ struct SideloadHomeView: View {
         return "已安装 \(installed) 个，支持多选卸载与清理缓存"
     }
 
+    private var sideloadIconRequestKey: String {
+        let libraryIDs = manager.library.map(\.bundleIdentifier)
+        let installedIDs = manager.managedInstalledSideloadApps.map(\.bundleIdentifier)
+        return (libraryIDs + installedIDs).joined(separator: ",")
+    }
+
+    private func effectiveExpiration(for app: InstalledDeviceApp) -> Date? {
+        if let date = app.profileExpiration { return date }
+        if app.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame {
+            return SelfAppProfile.current().expirationDate
+        }
+        return nil
+    }
+
+    private func iconImage(for app: InstalledDeviceApp?) -> UIImage? {
+        guard let app else { return nil }
+        if let path = app.iconPath, let image = UIImage(contentsOfFile: path) {
+            return image
+        }
+        if let name = app.iconName, !name.isEmpty, !app.path.isEmpty,
+           let bundle = Bundle(path: app.path),
+           let image = UIImage(named: name, in: bundle, compatibleWith: nil) {
+            return image
+        }
+        if app.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame {
+            if let path = Bundle.main.path(forResource: "AppIcon60x60@2x", ofType: "png"),
+               let image = UIImage(contentsOfFile: path) {
+                return image
+            }
+        }
+        return iconStore.icon(for: app.bundleIdentifier)
+    }
+
+    private func libraryIconImage(_ item: SideloadedIPA, installed: InstalledDeviceApp?) -> UIImage? {
+        if let installed, let image = iconImage(for: installed) { return image }
+        if let image = iconStore.icon(for: item.bundleIdentifier) { return image }
+        if let signed = item.signedBundleIdentifier, let image = iconStore.icon(for: signed) { return image }
+        return nil
+    }
+
     private var librarySection: some View {
         let installedExtras = manager.managedInstalledSideloadApps
         return Section {
@@ -267,7 +311,7 @@ struct SideloadHomeView: View {
 
     private func libraryRow(_ item: SideloadedIPA) -> some View {
         let installed = manager.installedApp(matching: item)
-        let expiry = item.expirationDate ?? installed?.profileExpiration
+        let expiry = item.expirationDate ?? installed.flatMap { effectiveExpiration(for: $0) }
         let busy = manager.activeInstallItemID == item.id
             || (installed.map { manager.activeRenewBundleID == $0.bundleIdentifier } ?? false)
         return HStack(spacing: 10) {
@@ -275,7 +319,7 @@ struct SideloadHomeView: View {
                 selectedItemID = item.id
             } label: {
                 HStack(spacing: 12) {
-                    AppIconView(image: nil, name: item.name)
+                    AppIconView(image: libraryIconImage(item, installed: installed), name: item.name)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.name)
                             .foregroundStyle(.primary)
@@ -338,12 +382,13 @@ struct SideloadHomeView: View {
     private func installedRow(_ app: InstalledDeviceApp) -> some View {
         let busy = manager.activeRenewBundleID == app.bundleIdentifier
         let version = app.shortVersion.isEmpty ? app.version : app.shortVersion
+        let expiry = effectiveExpiration(for: app)
         return HStack(spacing: 10) {
             Button {
                 selectedInstalledBundleID = app.bundleIdentifier
             } label: {
                 HStack(spacing: 12) {
-                    AppIconView(image: nil, name: app.name)
+                    AppIconView(image: iconImage(for: app), name: app.name)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(app.name)
                             .foregroundStyle(.primary)
@@ -366,7 +411,7 @@ struct SideloadHomeView: View {
             } label: {
                 if busy {
                     busyBadge
-                } else if let expiry = app.profileExpiration {
+                } else if let expiry {
                     expiryBadge(expiry)
                 } else {
                     actionBadge("续签")
@@ -374,7 +419,7 @@ struct SideloadHomeView: View {
             }
             .buttonStyle(.plain)
             .disabled(manager.isBusy)
-            .accessibilityLabel(busy ? "正在续签 \(app.name)" : (app.profileExpiration != nil ? "续签 \(app.name)，\(expiryText(app.profileExpiration))" : "续签 \(app.name)"))
+            .accessibilityLabel(busy ? "正在续签 \(app.name)" : (expiry != nil ? "续签 \(app.name)，\(expiryText(expiry))" : "续签 \(app.name)"))
         }
         .contextMenu {
             Button {
@@ -426,11 +471,7 @@ struct SideloadHomeView: View {
     }
 
     private func sendToHomeScreen(_ app: SubAppRecord) {
-        if let url = SubAppHomeShortcut.makeProfile(for: app) {
-            SubAppShortcutPresenter.present(url)
-        } else {
-            subApps.errorMessage = "生成桌面快捷方式描述文件失败。"
-        }
+        SubAppShortcutPresenter.presentModeChooser(for: app)
     }
 
     private var subAppsSection: some View {
@@ -441,85 +482,90 @@ struct SideloadHomeView: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(subApps.apps) { app in
-                    HStack(spacing: 12) {
-                        SubAppIconView(app: app, size: 38)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(app.name)
-                                .foregroundStyle(.primary)
-                            Text("\(app.versionDisplay) · \(app.bundleIdentifier)")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 8)
-                        Menu {
-                            Button {
-                                router.requestSubAppLaunch(bundleID: app.bundleIdentifier, mode: .fullscreen)
-                            } label: {
-                                Label("全屏启动", systemImage: SubAppLaunchMode.fullscreen.symbol)
-                            }
-                            Button {
-                                router.requestSubAppLaunch(bundleID: app.bundleIdentifier, mode: .window)
-                            } label: {
-                                Label("小窗口启动", systemImage: SubAppLaunchMode.window.symbol)
-                            }
-                            Button {
-                                sendToHomeScreen(app)
-                            } label: {
-                                Label("发送到桌面快捷方式", systemImage: "square.and.arrow.up.on.square")
-                            }
-                        } label: {
-                            Image(systemName: "play.circle.fill")
-                                .font(.title2)
-                                .foregroundStyle(Theme.accent)
-                                .frame(width: 36, height: 36)
-                                .contentShape(Rectangle())
-                        }
-                    }
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        router.requestSubAppLaunch(bundleID: app.bundleIdentifier, mode: .fullscreen)
-                    }
-                    .contextMenu {
-                        Button {
-                            router.requestSubAppLaunch(bundleID: app.bundleIdentifier, mode: .fullscreen)
-                        } label: {
-                            Label("全屏启动", systemImage: SubAppLaunchMode.fullscreen.symbol)
-                        }
-                        Button {
-                            router.requestSubAppLaunch(bundleID: app.bundleIdentifier, mode: .window)
-                        } label: {
-                            Label("小窗口启动", systemImage: SubAppLaunchMode.window.symbol)
-                        }
-                        Button {
-                            sendToHomeScreen(app)
-                        } label: {
-                            Label("发送到桌面快捷方式", systemImage: "square.and.arrow.up.on.square")
-                        }
-                    }
+                    subAppRow(app)
                 }
             }
-            Button {
-                router.openSubAppsList()
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "shippingbox.and.arrow.backward.fill")
-                        .foregroundStyle(Theme.accent)
-                    Text(subApps.apps.isEmpty ? "查看子应用" : "管理子应用（\(subApps.apps.count)）")
-                        .foregroundStyle(.primary)
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
         } header: {
             Text("子应用")
         } footer: {
-            Text("保留原始 Bundle ID，不占 Apple ID 签名名额；支持全屏/小窗口、深链与快捷指令。")
+            Text("保留原始 Bundle ID，不占 Apple ID 签名名额；点按按默认方式启动（可在侧载设置更改），长按/菜单可切换独占模式、窗口模式、添加到主屏幕或删除。")
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func subAppRow(_ app: SubAppRecord) -> some View {
+        HStack(spacing: 12) {
+            SubAppIconView(app: app, size: 38)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(app.name)
+                    .foregroundStyle(.primary)
+                Text("\(app.versionDisplay) · \(app.bundleIdentifier)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text("点按：\(SubAppPreferences.defaultLaunchMode.title)启动")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            Spacer(minLength: 8)
+            Menu {
+                subAppActionMenu(app)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            launchSubApp(app, mode: SubAppPreferences.defaultLaunchMode)
+        }
+        .contextMenu {
+            subAppActionMenu(app)
+        }
+    }
+
+    private func launchSubApp(_ app: SubAppRecord, mode: SubAppLaunchMode) {
+        Task { @MainActor in
+            await subApps.launch(app, mode: mode)
+            if let error = subApps.errorMessage, !error.isEmpty {
+                subApps.errorMessage = nil
+                manager.errorMessage = error
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func subAppActionMenu(_ app: SubAppRecord) -> some View {
+        Button {
+            launchSubApp(app, mode: .fullscreen)
+        } label: {
+            Label(SubAppLaunchMode.fullscreen.menuTitle, systemImage: SubAppLaunchMode.fullscreen.symbol)
+        }
+        Button {
+            launchSubApp(app, mode: .window)
+        } label: {
+            Label(SubAppLaunchMode.window.menuTitle, systemImage: SubAppLaunchMode.window.symbol)
+        }
+        Button {
+            sendToHomeScreen(app)
+        } label: {
+            Label("添加到主屏幕", systemImage: "square.and.arrow.up.on.square")
+        }
+        Button {
+            UIPasteboard.general.string = SubAppManager.launchDeepLink(bundleID: app.bundleIdentifier,
+                                                                        mode: SubAppPreferences.defaultLaunchMode)
+            subApps.statusMessage = "已复制启动深链"
+        } label: {
+            Label("复制启动深链", systemImage: "link")
+        }
+        Divider()
+        Button(role: .destructive) {
+            subApps.presentDeleteConfirmation(for: app)
+        } label: {
+            Label("删除子应用", systemImage: "trash")
         }
     }
 
@@ -801,9 +847,6 @@ struct SideloadAccountSettingsSection: View {
                         Label("导出当前证书", systemImage: "square.and.arrow.up")
                     }
                 }
-                Button("退出当前账号", role: .destructive) {
-                    manager.logout()
-                }
             } else {
                 Button {
                     showLogin = true
@@ -815,6 +858,11 @@ struct SideloadAccountSettingsSection: View {
                 showCertificateImporter = true
             } label: {
                 Label("导入证书 P12", systemImage: "square.and.arrow.down")
+            }
+            if manager.activeAccount != nil {
+                Button("退出当前账号", role: .destructive) {
+                    manager.logout()
+                }
             }
         } header: {
             Text("Apple ID")
@@ -832,6 +880,7 @@ struct SideloadSettingsView: View {
     @State private var showLogin = false
     @State private var showCertificateImporter = false
     @State private var pendingDeleteCertificate: SideloadCertificateInfo?
+    @AppStorage(SubAppPreferences.defaultLaunchModeKey) private var subAppDefaultModeRaw = SubAppLaunchMode.window.rawValue
 
     var body: some View {
         List {
@@ -847,6 +896,29 @@ struct SideloadSettingsView: View {
             )
             certificateSection
             selfRenewSection
+            Section {
+                Picker("默认启动方式", selection: Binding(
+                    get: { SubAppLaunchMode(rawValue: subAppDefaultModeRaw) ?? .window },
+                    set: { subAppDefaultModeRaw = $0.rawValue }
+                )) {
+                    ForEach(SubAppLaunchMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+            } header: {
+                Text("子应用")
+            } footer: {
+                Text("点按子应用列表行时使用该方式；独占模式会重启进入全屏子应用，窗口模式在悬浮窗口运行。长按/菜单仍可临时选择任一模式。")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Section {
+                Toggle("安装时确认包名", isOn: $manager.confirmBundleIDOnInstall)
+            } header: {
+                Text("安装")
+            } footer: {
+                Text("开启后手动安装/续签会弹窗确认 Bundle ID，可编辑包名、快捷加尾缀或保持原包名；自动续签仍直接沿用旧包名。")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             SideloadSettingsSection(manager: manager)
             SideloadAnisetteSection(manager: manager)
         }
@@ -2362,12 +2434,21 @@ struct InstalledAppsSheet: View {
         CompatNavigationStack {
             List {
                 Section {
-                    Picker("界面", selection: $mode) {
+                    HStack(spacing: 22) {
+                        Spacer(minLength: 0)
                         ForEach(ViewMode.allCases) { item in
-                            Text(item.rawValue).tag(item)
+                            Button {
+                                mode = item
+                            } label: {
+                                Text(item.rawValue)
+                                    .font(.subheadline.weight(mode == item ? .semibold : .regular))
+                                    .foregroundStyle(mode == item ? Theme.accent : .secondary)
+                                    .padding(.vertical, 4)
+                            }
+                            .buttonStyle(.plain)
                         }
+                        Spacer(minLength: 0)
                     }
-                    .pickerStyle(.segmented)
                 }
 
                 if mode == .apps && manager.installedAppsScanning {
@@ -2402,12 +2483,22 @@ struct InstalledAppsSheet: View {
                         }
                     }
                     if mode == .apps {
-                        Picker("渠道", selection: $channelFilter) {
-                            ForEach(ChannelFilter.allCases) { item in
-                                Text(item.rawValue).tag(item)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 16) {
+                                ForEach(ChannelFilter.allCases) { item in
+                                    Button {
+                                        channelFilter = item
+                                    } label: {
+                                        Text(item.rawValue)
+                                            .font(.footnote.weight(channelFilter == item ? .semibold : .regular))
+                                            .foregroundStyle(channelFilter == item ? Theme.accent : .secondary)
+                                            .padding(.vertical, 3)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
+                            .padding(.vertical, 1)
                         }
-                        .pickerStyle(.segmented)
                         HStack {
                             Text("归属")
                             Spacer()

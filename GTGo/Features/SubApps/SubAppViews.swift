@@ -227,7 +227,7 @@ struct SubAppsSheet: View {
                 } header: {
                     Text("子应用")
                 } footer: {
-                    Text("保留原始 Bundle ID，不占用 Apple ID 签名名额；全屏由 GT Go 内置运行时启动，小窗口在 GT Go 内悬浮运行（iOS 16+）。")
+                    Text("保留原始 Bundle ID，不占用 Apple ID 签名名额；独占模式由 GT Go 内置运行时全屏启动，窗口模式在 GT Go 内悬浮运行（iOS 16+）。点按子应用按设置中的默认启动方式打开。")
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -246,7 +246,7 @@ struct SubAppsSheet: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
-                    Text("快捷指令：打开子应用列表 / 启动子应用（可指定 Bundle ID 和全屏或小窗口）。")
+                    Text("快捷指令：打开子应用列表 / 启动子应用（可指定 Bundle ID 和独占模式或窗口模式）。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -340,30 +340,30 @@ struct SubAppsSheet: View {
                 Button {
                     launch(app, mode: .fullscreen)
                 } label: {
-                    Label("全屏启动", systemImage: SubAppLaunchMode.fullscreen.symbol)
+                    Label(SubAppLaunchMode.fullscreen.menuTitle, systemImage: SubAppLaunchMode.fullscreen.symbol)
                 }
                 Button {
                     launch(app, mode: .window)
                 } label: {
-                    Label("小窗口启动", systemImage: SubAppLaunchMode.window.symbol)
+                    Label(SubAppLaunchMode.window.menuTitle, systemImage: SubAppLaunchMode.window.symbol)
                 }
                 Button {
                     sendToHomeScreen(app)
                 } label: {
-                    Label("发送到桌面快捷方式", systemImage: "square.and.arrow.up.on.square")
+                    Label("添加到主屏幕", systemImage: "square.and.arrow.up.on.square")
                 }
                 Divider()
                 Button {
                     copy(SubAppManager.launchDeepLink(bundleID: app.bundleIdentifier, mode: .fullscreen),
-                         label: "全屏启动深链")
+                         label: "独占模式启动深链")
                 } label: {
-                    Label("复制全屏启动深链", systemImage: "link")
+                    Label("复制独占模式启动深链", systemImage: "link")
                 }
                 Button {
                     copy(SubAppManager.launchDeepLink(bundleID: app.bundleIdentifier, mode: .window),
-                         label: "小窗口启动深链")
+                         label: "窗口模式启动深链")
                 } label: {
-                    Label("复制小窗口启动深链", systemImage: "link")
+                    Label("复制窗口模式启动深链", systemImage: "link")
                 }
                 Divider()
                 Button(role: .destructive) {
@@ -381,23 +381,23 @@ struct SubAppsSheet: View {
         }
         .contentShape(Rectangle())
         .onTapGesture {
-            launch(app, mode: .fullscreen)
+            launch(app, mode: SubAppPreferences.defaultLaunchMode)
         }
         .contextMenu {
             Button {
                 launch(app, mode: .fullscreen)
             } label: {
-                Label("全屏启动", systemImage: SubAppLaunchMode.fullscreen.symbol)
+                Label(SubAppLaunchMode.fullscreen.menuTitle, systemImage: SubAppLaunchMode.fullscreen.symbol)
             }
             Button {
                 launch(app, mode: .window)
             } label: {
-                Label("小窗口启动", systemImage: SubAppLaunchMode.window.symbol)
+                Label(SubAppLaunchMode.window.menuTitle, systemImage: SubAppLaunchMode.window.symbol)
             }
             Button {
                 sendToHomeScreen(app)
             } label: {
-                Label("发送到桌面快捷方式", systemImage: "square.and.arrow.up.on.square")
+                Label("添加到主屏幕", systemImage: "square.and.arrow.up.on.square")
             }
             Button(role: .destructive) {
                 pendingDelete = app
@@ -408,11 +408,7 @@ struct SubAppsSheet: View {
     }
 
     private func sendToHomeScreen(_ app: SubAppRecord) {
-        if let url = SubAppHomeShortcut.makeProfile(for: app) {
-            SubAppShortcutPresenter.present(url)
-        } else {
-            manager.errorMessage = "生成桌面快捷方式描述文件失败。"
-        }
+        SubAppShortcutPresenter.presentModeChooser(for: app)
     }
 
     private func launch(_ app: SubAppRecord, mode: SubAppLaunchMode) {

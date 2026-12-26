@@ -399,6 +399,11 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
     }
     NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
     [ud setObject:url.absoluteString forKey:@"GTGuestPendingDeepLink"];
+    NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:[LCSharedUtils appGroupID]];
+    if (shared) {
+        [shared setObject:url.absoluteString forKey:@"GTGuestPendingDeepLink"];
+        [shared synchronize];
+    }
     [ud removeObjectForKey:@"selected"];
     [ud removeObjectForKey:@"selectedContainer"];
     [ud removeObjectForKey:@"GTGuestHomePath"];

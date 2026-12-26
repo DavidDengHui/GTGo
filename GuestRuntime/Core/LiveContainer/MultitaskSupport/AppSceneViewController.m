@@ -25,9 +25,11 @@
 @property(nonatomic) NSString *sceneID;
 @property(nonatomic) NSExtension* extension;
 @property(nonatomic) bool isAppTerminationCleanUpCalled;
+- (void)applyScaleRatioTransform;
 @end
 
 @implementation AppSceneViewController
+@synthesize scaleRatio = _scaleRatio;
 
 
 - (instancetype)initWithBundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID delegate:(id<AppSceneViewControllerDelegate>)delegate {
@@ -268,10 +270,12 @@
 }
 
 - (void)viewWillLayoutSubviews {
+    [super viewWillLayoutSubviews];
     /// For native window we let iPadOS handle it however it wants, which is usually live resize (autoresizingMask set in appSceneVCWillActivateScene)
     if(_contentView.autoresizingMask != (UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight)) {
         [self updateFrameWithSettingsBlock:nil];
     }
+    [self applyScaleRatioTransform];
 }
 - (void)updateFrameWithSettingsBlock:(void (^)(UIMutableApplicationSceneSettings *settings))block {
     __block int currentDebounceToken = ++_resizeDebounceToken;
@@ -335,7 +339,11 @@
         if(@available(iOS 19.0, *)) { if(@available(iOS 27.0, *)) {} else isiOS26 = YES; }
         // Discard position
         frame.origin = CGPointZero;
+        self.contentView.transform = CGAffineTransformIdentity;
         self.contentView.frame = frame;
+        if (self.usesHostingControllerAPI) {
+            [self applyScaleRatioTransform];
+        }
     } else {
         // This method can be called while contentView is nil to set up initial frame
         self.view.frame = frame;
@@ -421,6 +429,33 @@
         context.actions = [NSSet setWithObject:action];
         return context;
     }];
+}
+
+- (void)setScaleRatio:(CGFloat)scaleRatio {
+    CGFloat clamped = MAX(0.5, MIN(1.5, scaleRatio));
+    if (fabs(_scaleRatio - clamped) < 0.0001) return;
+    _scaleRatio = clamped;
+    [self applyScaleRatioTransform];
+    if (!self.usesHostingControllerAPI) {
+        [self updateFrameWithSettingsBlock:nil];
+    }
+}
+
+- (void)applyScaleRatioTransform {
+    if (!self.contentView || !self.usesHostingControllerAPI) return;
+    CGRect bounds = self.view.bounds;
+    if (bounds.size.width <= 0 || bounds.size.height <= 0) return;
+    CALayer *layer = self.contentView.layer;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    layer.transform = CATransform3DIdentity;
+    layer.anchorPoint = CGPointMake(0.5, 0.5);
+    layer.bounds = CGRectMake(0, 0, bounds.size.width, bounds.size.height);
+    layer.position = CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds));
+    if (fabs(self.scaleRatio - 1.0) > 0.001) {
+        layer.transform = CATransform3DMakeScale(self.scaleRatio, self.scaleRatio, 1.0);
+    }
+    [CATransaction commit];
 }
 
 - (BOOL)usesHostingControllerAPI {

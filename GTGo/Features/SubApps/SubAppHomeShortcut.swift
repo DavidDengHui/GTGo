@@ -1,6 +1,13 @@
 import Foundation
 import UIKit
 
+struct SubAppShortcutFile: Identifiable {
+    let id = UUID()
+    let url: URL
+    let appName: String
+    let mode: SubAppLaunchMode
+}
+
 /// 弹出系统分享面板，用于保存/交给系统安装已自动生成的桌面图标描述文件。
 @MainActor
 final class SubAppShortcutPresenter: NSObject {
@@ -8,10 +15,49 @@ final class SubAppShortcutPresenter: NSObject {
     private var fallbackShare: UIActivityViewController?
 
     static func present(_ url: URL) {
-        shared.show(url)
+        shared.showShare(url)
     }
 
-    private func show(_ url: URL) {
+    static func present(url: URL, appName: String, mode: SubAppLaunchMode) {
+        shared.showGuide(url: url, appName: appName, mode: mode)
+    }
+
+    /// 先让用户选择桌面快捷方式的启动模式，再生成对应 WebClip 描述文件。
+    static func presentModeChooser(for app: SubAppRecord) {
+        guard let top = topViewController() else { return }
+        let alert = UIAlertController(title: "添加到主屏幕",
+                                      message: "为「\(app.name)」选择桌面图标的启动方式",
+                                      preferredStyle: .alert)
+        for mode in [SubAppLaunchMode.window, .fullscreen] {
+            alert.addAction(UIAlertAction(title: mode.title, style: .default, handler: { _ in
+                DispatchQueue.main.async {
+                    if let url = SubAppHomeShortcut.makeProfile(for: app, mode: mode) {
+                        present(url: url, appName: app.name, mode: mode)
+                    }
+                }
+            }))
+        }
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel, handler: nil))
+        top.present(alert, animated: true)
+    }
+
+    private func showGuide(url: URL, appName: String, mode: SubAppLaunchMode) {
+        guard let top = Self.topViewController() else { return }
+        let alert = UIAlertController(
+            title: "添加到主屏幕",
+            message: "将生成「\(appName)（\(mode.title)）」桌面图标描述文件（.mobileconfig）。\n点「继续」后在系统分享面板选择「保存到“文件”」，再到「文件」中打开保存的描述文件并点按安装；完成后桌面会出现图标，点击即以\(mode.title)启动。",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel, handler: nil))
+        alert.addAction(UIAlertAction(title: "继续", style: .default, handler: { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.showShare(url)
+            }
+        }))
+        top.present(alert, animated: true)
+    }
+
+    private func showShare(_ url: URL) {
         guard let top = Self.topViewController() else { return }
         let share = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         if let popover = share.popoverPresentationController {
@@ -41,7 +87,7 @@ final class SubAppShortcutPresenter: NSObject {
 /// 为子应用生成主屏幕图标描述文件（WebClip）：包含自定义图标与 gtgo:// 深链，
 /// 安装后桌面图标可直接启动对应子应用，无需手工创建快捷指令。
 enum SubAppHomeShortcut {
-    static func makeProfile(for app: SubAppRecord) -> URL? {
+    static func makeProfile(for app: SubAppRecord, mode: SubAppLaunchMode) -> URL? {
         let fm = FileManager.default
         let directory = fm.temporaryDirectory.appendingPathComponent("GTGoSubAppShortcuts", isDirectory: true)
         do {
@@ -49,13 +95,18 @@ enum SubAppHomeShortcut {
         } catch {
             return nil
         }
-        let url = directory.appendingPathComponent("SubApp-\(app.id.uuidString).mobileconfig")
+        let safeName = app.name
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: ":", with: "_")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let fileBase = safeName.isEmpty ? app.id.uuidString : "\(safeName)-\(mode.title)"
+        let url = directory.appendingPathComponent("\(fileBase).mobileconfig")
         var components = URLComponents()
         components.scheme = "gtgo"
         components.host = "subapp"
         components.queryItems = [
             URLQueryItem(name: "bundle-id", value: app.bundleIdentifier),
-            URLQueryItem(name: "mode", value: SubAppLaunchMode.fullscreen.deepLinkValue)
+            URLQueryItem(name: "mode", value: mode.deepLinkValue)
         ]
         guard let launchURL = components.string else { return nil }
 
@@ -74,9 +125,9 @@ enum SubAppHomeShortcut {
         }
         let profile: [String: Any] = [
             "PayloadType": "Configuration",
-            "PayloadIdentifier": "com.ddh.GTGo.subapp.\(app.id.uuidString)",
-            "PayloadDisplayName": "\(app.name) 桌面快捷方式",
-            "PayloadDescription": "在桌面添加「\(app.name)」图标，点击后由 GT Go 启动子应用。",
+            "PayloadIdentifier": "com.ddh.GTGo.subapp.\(app.id.uuidString).\(mode.rawValue)",
+            "PayloadDisplayName": "\(app.name)（\(mode.title)）桌面快捷方式",
+            "PayloadDescription": "在桌面添加「\(app.name)」图标，点击后由 GT Go 以\(mode.title)启动子应用。",
             "PayloadOrganization": "GT Go",
             "PayloadVersion": 1,
             "PayloadRemovalDisallowed": false,
