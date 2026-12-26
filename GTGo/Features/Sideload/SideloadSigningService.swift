@@ -479,6 +479,9 @@ enum SideloadSigningService {
             throw SideloadUserError("缺少可重签的安装包。")
         }
         let originalMain = item.bundleIdentifier
+        let sourceMain = BundleIDRewriter.readBundleIdentifier(
+            fromInfoPlistAt: appURL.appendingPathComponent("Info.plist")
+        ) ?? originalMain
         let extensionEntries = BundleIDRewriter.extensionEntries(inAppAt: appURL)
         var existingAppIDs = try await portal.fetchAppIDs(for: team, session: session)
         let initiallyExistingAppIDs = existingAppIDs
@@ -556,10 +559,41 @@ enum SideloadSigningService {
         var signedExtensionIDs: [String] = []
         for entry in extensionEntries {
             if preserveBundleIdentifiers {
-                // 续签既有应用：扩展包名保持原样，不新建扩展 App ID。
+                // 续签既有应用：不新建扩展 App ID，也不追加 .GTGo 尾缀；
+                // 仅当缓存副本的扩展前缀与已安装主包名前缀不一致时，按 iOS 要求映射为 <主包名>.<扩展后缀>。
+                let desiredExtensionID: String
+                let extLower = entry.bundleIdentifier.lowercased()
+                let sourceLower = sourceMain.lowercased()
+                let mainLower = newMain.lowercased()
+                if extLower.hasPrefix(mainLower + ".") {
+                    desiredExtensionID = entry.bundleIdentifier
+                } else if extLower.hasPrefix(sourceLower + ".") {
+                    desiredExtensionID = newMain + entry.bundleIdentifier.dropFirst(sourceMain.count)
+                } else {
+                    // 缓存副本可能是改名前的原扩展 ID（如 com.vendor.app.LiveProcess），
+                    // 按共同点分前缀取扩展后缀并挂到已安装主包名下，满足 iOS 扩展前缀要求。
+                    let extParts = entry.bundleIdentifier.split(separator: ".").map(String.init)
+                    let mainParts = newMain.split(separator: ".").map(String.init)
+                    var common = 0
+                    while common < extParts.count && common < mainParts.count &&
+                            extParts[common].caseInsensitiveCompare(mainParts[common]) == .orderedSame {
+                        common += 1
+                    }
+                    if common >= 2 && common < extParts.count {
+                        desiredExtensionID = newMain + "." + extParts[common...].joined(separator: ".")
+                    } else if let last = extParts.last, !last.isEmpty {
+                        desiredExtensionID = newMain + "." + last
+                    } else {
+                        desiredExtensionID = newMain + ".extension"
+                    }
+                }
+                if desiredExtensionID.caseInsensitiveCompare(entry.bundleIdentifier) != .orderedSame {
+                    try BundleIDRewriter.updateBundleIdentifier(infoPlistURL: entry.infoPlistURL,
+                                                                 to: desiredExtensionID)
+                }
                 // 本团队已注册的扩展 App ID 复用原描述文件；未单独注册的扩展由主描述文件签名（与 SideStore 使用主描述文件一致）。
                 if let existingExtension = existingAppIDs.first(where: {
-                    $0.bundleIdentifier.caseInsensitiveCompare(entry.bundleIdentifier) == .orderedSame
+                    $0.bundleIdentifier.caseInsensitiveCompare(desiredExtensionID) == .orderedSame
                 }), let profile = try? await portal.downloadProvisioningProfile(
                     for: existingExtension,
                     isTeamProfile: true,
@@ -569,7 +603,7 @@ enum SideloadSigningService {
                 ) {
                     profiles.append(profile)
                 }
-                signedExtensionIDs.append(entry.bundleIdentifier)
+                signedExtensionIDs.append(desiredExtensionID)
                 continue
             }
             let candidates = BundleIDRewriter.extensionCandidates(

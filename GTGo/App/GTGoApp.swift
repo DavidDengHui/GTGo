@@ -60,10 +60,26 @@ struct RootView: View {
     @State private var selectedTab = TabFeatureFlags.firstEnabledTag
 
     var body: some View {
-        if quickLaunch.isRedirecting {
-            Color(.systemBackground).ignoresSafeArea()
-        } else {
-            mainContent
+        Group {
+            if quickLaunch.isRedirecting || router.isLaunchingSubApp {
+                Color(.systemBackground).ignoresSafeArea()
+            } else {
+                mainContent
+            }
+        }
+        .alert("无法启动子应用", isPresented: Binding(
+            get: { router.subAppLaunchError != nil },
+            set: { if !$0 { router.subAppLaunchError = nil } }
+        )) {
+            Button("好", role: .cancel) { router.subAppLaunchError = nil }
+        } message: {
+            Text(router.subAppLaunchError ?? "")
+        }
+        .onAppear {
+            if router.isLaunchingSubApp { consumePending() }
+        }
+        .compatOnChange(of: router.pending) { _ in
+            consumePending()
         }
     }
 
@@ -228,9 +244,6 @@ struct RootView: View {
         .compatOnChange(of: appearance.mode) { _, _ in
             appearance.apply()
         }
-        .compatOnChange(of: router.pending) { _ in
-            consumePending()
-        }
         .compatOnChange(of: model.isResolved) { _ in
             promptAccessIfNeeded()
             if model.isResolved, router.pending != nil { consumePending() }
@@ -386,22 +399,12 @@ struct RootView: View {
         case "applist":
             router.enqueue(.openAppList)
         case "subapps", "subapp", "runsubapp", "run-subapp":
-            let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-            let queryKeys = ["bundle-id", "bundleId", "bundleID", "bundle", "id"]
-            let queryTarget = queryKeys.compactMap { key in
-                components?.queryItems?.first(where: { $0.name.lowercased() == key.lowercased() })?.value
-            }.first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
-            let rawPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            let reservedPaths: Set<String> = ["open", "launch", "run", "list", ""]
-            let pathTarget = reservedPaths.contains(rawPath.lowercased()) ? nil : rawPath
-            let bundleID = (queryTarget ?? pathTarget ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            switchToTab(.sideload)
-            if bundleID.isEmpty {
-                router.enqueue(.openSubApps)
+            if let target = AppRouter.subAppLaunchTarget(from: url) {
+                router.beginSubAppLaunch()
+                router.enqueue(.launchSubApp(bundleID: target.bundleID, mode: target.mode))
             } else {
-                let modeRaw = components?.queryItems?.first(where: { $0.name.lowercased() == "mode" })?.value
-                let mode = SubAppLaunchMode.parse(modeRaw)
-                router.enqueue(.launchSubApp(bundleID: bundleID, mode: mode))
+                switchToTab(.sideload)
+                router.enqueue(.openSubApps)
             }
         case "shared":
             processSharedInboxIfNeeded()
@@ -491,8 +494,36 @@ struct RootView: View {
         case .openAppList:
             openSideloadForcingPresentation()
         case .launchSubApp(let bundleID, let mode):
-            switchToTab(.sideload)
-            router.requestSubAppLaunch(bundleID: bundleID, mode: mode)
+            startSubAppFromPending(bundleID: bundleID, mode: mode)
+        }
+    }
+
+    /// 深链 / 快捷指令直接启动子应用：不切 Tab、不弹出子应用面板，独占模式用空白遮罩直达 guest。
+    private func startSubAppFromPending(bundleID: String, mode: SubAppLaunchMode) {
+        router.showAccessSetup = false
+        router.showSharedFiles = false
+        router.showSubAppsSheet = false
+        sideload.installChoiceRequest = nil
+        model.share = nil
+        model.chatSelection = nil
+        model.info = nil
+        model.previewURL = nil
+        model.previewImage = nil
+        if mode == .fullscreen {
+            router.beginSubAppLaunch()
+        }
+        Task { @MainActor in
+            await subApps.launch(bundleID: bundleID, mode: mode)
+            if let error = subApps.errorMessage, !error.isEmpty {
+                subApps.errorMessage = nil
+                if mode == .fullscreen {
+                    router.endSubAppLaunch(error: error)
+                } else {
+                    router.subAppLaunchError = error
+                }
+            } else if mode == .window {
+                router.endSubAppLaunch()
+            }
         }
     }
 
@@ -509,7 +540,6 @@ struct RootView: View {
         model.previewImage = nil
         router.showAccessSetup = false
         router.showSharedFiles = false
-        router.pendingSubAppLaunch = nil
         sideload.installChoiceRequest = nil
         router.showSubAppsSheet = false
         if !AppTab.sideload.isEnabled() {
@@ -552,10 +582,11 @@ struct RootView: View {
                         subApps.statusMessage = message
                     }
                     let launchURL = delivery.files.first?.absoluteString
+                    router.beginSubAppLaunch()
                     await SubAppManager.shared.launch(app, mode: .fullscreen, launchURL: launchURL)
                     if let error = SubAppManager.shared.errorMessage, !error.isEmpty {
                         SubAppManager.shared.errorMessage = nil
-                        model.alert = AlertPayload(title: "无法启动子应用", message: error)
+                        router.endSubAppLaunch(error: error)
                     }
                     return
                 }

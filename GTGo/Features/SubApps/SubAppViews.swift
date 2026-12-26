@@ -356,10 +356,7 @@ struct SubAppsSheet: View {
             BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
         }
         .onAppear {
-            consumePendingLaunch()
-        }
-        .compatOnChange(of: router.pendingSubAppLaunch) { _, _ in
-            consumePendingLaunch()
+            manager.refresh()
         }
         .alert("无法启动子应用", isPresented: Binding(
             get: { manager.errorMessage != nil },
@@ -428,6 +425,16 @@ struct SubAppsSheet: View {
                 } label: {
                     Label("兼容性防护…", systemImage: "shield.lefthalf.filled")
                 }
+                Button {
+                    copy(app.bundleIdentifier, label: "Bundle ID")
+                } label: {
+                    Label("复制 Bundle ID", systemImage: "doc.on.doc")
+                }
+                Button {
+                    saveIcon(app)
+                } label: {
+                    Label("保存应用图标", systemImage: "square.and.arrow.down")
+                }
                 Divider()
                 Button {
                     copy(SubAppManager.launchDeepLink(bundleID: app.bundleIdentifier, mode: .fullscreen),
@@ -480,6 +487,16 @@ struct SubAppsSheet: View {
             } label: {
                 Label("兼容性防护…", systemImage: "shield.lefthalf.filled")
             }
+            Button {
+                copy(app.bundleIdentifier, label: "Bundle ID")
+            } label: {
+                Label("复制 Bundle ID", systemImage: "doc.on.doc")
+            }
+            Button {
+                saveIcon(app)
+            } label: {
+                Label("保存应用图标", systemImage: "square.and.arrow.down")
+            }
             Button(role: .destructive) {
                 pendingDelete = app
             } label: {
@@ -492,23 +509,30 @@ struct SubAppsSheet: View {
         SubAppShortcutPresenter.presentModeChooser(for: app)
     }
 
-    private func launch(_ app: SubAppRecord, mode: SubAppLaunchMode) {
-        copiedHint = nil
+    private func saveIcon(_ app: SubAppRecord) {
+        copiedHint = "正在保存应用图标…"
         Task { @MainActor in
-            await manager.launch(app, mode: mode)
-            if mode == .window && manager.errorMessage == nil {
-                dismiss()
-            }
+            copiedHint = await SubAppIconSaver.saveIcon(for: app)
         }
     }
 
-    private func consumePendingLaunch() {
-        guard let request = router.pendingSubAppLaunch else { return }
-        router.pendingSubAppLaunch = nil
+    private func launch(_ app: SubAppRecord, mode: SubAppLaunchMode) {
+        copiedHint = nil
+        if mode == .fullscreen {
+            router.beginSubAppLaunch()
+        }
+        dismiss()
         Task { @MainActor in
-            await manager.launch(bundleID: request.bundleID, mode: request.mode)
-            if request.mode == .window && manager.errorMessage == nil {
-                dismiss()
+            await manager.launch(app, mode: mode)
+            if let error = manager.errorMessage, !error.isEmpty {
+                manager.errorMessage = nil
+                if mode == .fullscreen {
+                    router.endSubAppLaunch(error: error)
+                } else {
+                    router.subAppLaunchError = error
+                }
+            } else if mode == .window {
+                router.endSubAppLaunch()
             }
         }
     }

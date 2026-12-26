@@ -31,6 +31,16 @@ final class AppIconStore: ObservableObject {
         icons[bundleIdentifier.lowercased()]
     }
 
+    /// 保存从 IPA 提取或外部获取的图标到内存与磁盘缓存。
+    func storeIconData(_ data: Data, for bundleIdentifier: String) {
+        guard !bundleIdentifier.isEmpty, data.count <= 2 * 1024 * 1024,
+              let image = UIImage(data: data) else { return }
+        let key = bundleIdentifier.lowercased()
+        icons[key] = image
+        requested.insert(key)
+        Self.writeCached(data, key: key, directory: cacheDirectory)
+    }
+
     func remoteIcon(for rawURL: String?) -> UIImage? {
         guard let key = Self.normalizedRemoteURL(rawURL) else { return nil }
         return remoteIcons[key]

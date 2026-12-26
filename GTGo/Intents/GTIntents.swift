@@ -1,4 +1,5 @@
 import AppIntents
+import UniformTypeIdentifiers
 
 @available(iOS 16.0, *)
 struct ShareLatestChatIntent: AppIntent {
@@ -219,6 +220,86 @@ struct LaunchSubAppIntent: AppIntent {
         let targetMode = mode.launchMode
         await AppRouter.shared.enqueue(.launchSubApp(bundleID: id, mode: targetMode))
         return .result()
+    }
+}
+
+@available(iOS 16.0, *)
+struct InstallIPAIntent: AppIntent {
+    static var title: LocalizedStringResource = "安装 IPA"
+    static var description = IntentDescription("输入 http(s) IPA 链接，或传入 .ipa 文件，导入 IPA 书库并弹出独立应用/子应用安装方式选择。")
+    static var openAppWhenRun: Bool = true
+
+    @Parameter(title: "IPA 网址", description: "可选，直接填写 .ipa 的 http(s) 下载链接")
+    var url: URL?
+
+    @Parameter(title: "IPA 文件", description: "可选，从分享面板、文件选择器或快捷指令变量传入 .ipa 文件")
+    var file: IntentFile?
+
+    init() {}
+
+    init(url: URL? = nil, file: IntentFile? = nil) {
+        self.url = url
+        self.file = file
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let rawURL = url?.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard file != nil || !rawURL.isEmpty else {
+            throw InstallIPAIntentError.missingInput
+        }
+
+        AppRouter.shared.enqueue(.sideload)
+        try? await Task.sleep(nanoseconds: 300_000_000)
+
+        let manager = SideloadManager.shared
+        let idsBefore = Set(manager.library.map(\.id))
+        var importedFileURL: URL?
+
+        if let file {
+            let originalName = file.filename.isEmpty ? "input.ipa" : file.filename
+            let safeName = URL(fileURLWithPath: originalName).lastPathComponent
+            guard safeName.lowercased().hasSuffix(".ipa") else {
+                throw InstallIPAIntentError.notIPA
+            }
+            let tempURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("Intent-\(UUID().uuidString)-\(safeName)")
+            do {
+                try file.data.write(to: tempURL, options: .atomic)
+            } catch {
+                throw InstallIPAIntentError.failed("无法读取 IPA 文件：\(error.localizedDescription)")
+            }
+            importedFileURL = tempURL
+            defer { try? FileManager.default.removeItem(at: tempURL) }
+            let ok = await manager.importIPA(from: tempURL, autoInstall: false)
+            guard ok else {
+                throw InstallIPAIntentError.failed(manager.errorMessage ?? "IPA 导入失败。")
+            }
+        } else {
+            if let error = await manager.importIPAFromLink(rawURL, autoInstall: false) {
+                throw InstallIPAIntentError.failed(error)
+            }
+        }
+
+        guard let added = manager.library.first(where: { !idsBefore.contains($0.id) }) else {
+            throw InstallIPAIntentError.failed("IPA 已导入但未找到对应书库条目。")
+        }
+        manager.requestInstallChoice(for: [added.id])
+        return .result(dialog: "已导入 \(added.name)，请在 GT Go 中选择安装方式。")
+    }
+}
+
+enum InstallIPAIntentError: LocalizedError {
+    case missingInput
+    case notIPA
+    case failed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .missingInput: return "请填写 IPA 网址或传入 .ipa 文件。"
+        case .notIPA: return "传入的文件不是 .ipa 安装包。"
+        case .failed(let message): return message
+        }
     }
 }
 

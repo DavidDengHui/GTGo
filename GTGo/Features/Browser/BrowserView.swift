@@ -7,6 +7,7 @@ struct BrowserView: View {
 
     let url: URL
     var highlightID: String? = nil
+    var onOpenRoute: ((Route) -> Void)? = nil
 
     @State private var entries: [FileEntry] = []
     @State private var isLoading = true
@@ -259,7 +260,7 @@ struct BrowserView: View {
                 var isDir: ObjCBool = false
                 if FileManager.default.fileExists(atPath: target.path, isDirectory: &isDir) {
                     if isDir.boolValue {
-                        router.path.append(.browser(target))
+                        navigate(to: .browser(target))
                     } else if let entry = try? FileEntry(url: target) {
                         open(entry)
                     }
@@ -739,9 +740,17 @@ struct BrowserView: View {
         }
     }
 
+    private func navigate(to route: Route) {
+        if let onOpenRoute {
+            onOpenRoute(route)
+        } else {
+            router.path.append(route)
+        }
+    }
+
     private func open(_ entry: FileEntry) {
         if entry.isDirectory {
-            router.path.append(.browser(entry.url))
+            navigate(to: .browser(entry.url))
         } else {
             model.preview(entry)
         }

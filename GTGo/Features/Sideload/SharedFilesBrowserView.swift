@@ -5,12 +5,13 @@ struct SharedFilesBrowserView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model: AppModel?
     @State private var errorMessage: String?
+    @State private var path: [Route] = []
 
     var body: some View {
         Group {
             if let model, let root = model.baseURL {
-                CompatNavigationStack {
-                    BrowserView(url: root)
+                CompatRouteNavigationStack(path: $path) {
+                    BrowserView(url: root, onOpenRoute: { path.append($0) })
                         .environmentObject(model)
                         .environmentObject(AppRouter.shared)
                         .toolbar {
@@ -18,6 +19,8 @@ struct SharedFilesBrowserView: View {
                                 Button("完成") { dismiss() }
                             }
                         }
+                } destination: { route in
+                    ExternalBrowserRouteDestination(route: route, model: model, path: $path)
                 }
             } else if let errorMessage {
                 VStack(spacing: 14) {
@@ -54,5 +57,27 @@ struct SharedFilesBrowserView: View {
         } catch {
             errorMessage = "无法打开共享文件目录：\(error.localizedDescription)"
         }
+    }
+}
+
+/// 供独立弹层内的 BrowserView 使用的本地路由目标（避免修改主 Tab 的 router.path）。
+struct ExternalBrowserRouteDestination: View {
+    let route: Route
+    let model: AppModel
+    @Binding var path: [Route]
+
+    var body: some View {
+        Group {
+            switch route {
+            case .browser(let url):
+                BrowserView(url: url, onOpenRoute: { path.append($0) })
+            case .browserHighlight(let url, let targetID):
+                BrowserView(url: url, highlightID: targetID, onOpenRoute: { path.append($0) })
+            default:
+                EmptyView()
+            }
+        }
+        .environmentObject(model)
+        .environmentObject(AppRouter.shared)
     }
 }

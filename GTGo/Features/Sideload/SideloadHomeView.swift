@@ -484,6 +484,13 @@ struct SideloadHomeView: View {
         SubAppShortcutPresenter.presentModeChooser(for: app)
     }
 
+    private func saveSubAppIcon(_ app: SubAppRecord) {
+        subApps.statusMessage = "正在保存应用图标…"
+        Task { @MainActor in
+            subApps.statusMessage = await SubAppIconSaver.saveIcon(for: app)
+        }
+    }
+
     private var subAppsSection: some View {
         Section {
             if subApps.apps.isEmpty {
@@ -538,11 +545,20 @@ struct SideloadHomeView: View {
     }
 
     private func launchSubApp(_ app: SubAppRecord, mode: SubAppLaunchMode) {
+        if mode == .fullscreen {
+            AppRouter.shared.beginSubAppLaunch()
+        }
         Task { @MainActor in
             await subApps.launch(app, mode: mode)
             if let error = subApps.errorMessage, !error.isEmpty {
                 subApps.errorMessage = nil
-                manager.errorMessage = error
+                if mode == .fullscreen {
+                    AppRouter.shared.endSubAppLaunch(error: error)
+                } else {
+                    manager.errorMessage = error
+                }
+            } else if mode == .window {
+                AppRouter.shared.endSubAppLaunch()
             }
         }
     }
@@ -568,6 +584,17 @@ struct SideloadHomeView: View {
             subAppCompatibilityTarget = app
         } label: {
             Label("兼容性防护…", systemImage: "shield.lefthalf.filled")
+        }
+        Button {
+            UIPasteboard.general.string = app.bundleIdentifier
+            subApps.statusMessage = "已复制 Bundle ID：\(app.bundleIdentifier)"
+        } label: {
+            Label("复制 Bundle ID", systemImage: "doc.on.doc")
+        }
+        Button {
+            saveSubAppIcon(app)
+        } label: {
+            Label("保存应用图标", systemImage: "square.and.arrow.down")
         }
         Button {
             UIPasteboard.general.string = SubAppManager.launchDeepLink(bundleID: app.bundleIdentifier,
@@ -1831,7 +1858,7 @@ struct SideloadSourceDetailView: View {
                                                             onCloseSourcesForInstall: onCloseSourcesForInstall)
                             } label: {
                                 HStack(spacing: 12) {
-                                    AppIconView(image: sourceAppIcon(app), name: app.name, size: 32)
+                                    AppIconView(image: sourceAppIcon(app), name: app.name, size: 32, fallbackColor: sourceTintColor(app))
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(app.name)
                                         Text(app.bundleIdentifier)
@@ -1919,7 +1946,8 @@ struct SideloadSourceAppDetailView: View {
             Section {
                 HStack(spacing: 12) {
                     AppIconView(image: iconStore.remoteIcon(for: app.iconURL) ?? iconStore.icon(for: app.bundleIdentifier),
-                                name: app.name, size: 52, fontSize: 20, cornerRadius: 12)
+                                name: app.name, size: 52, fontSize: 20, cornerRadius: 12,
+                                fallbackColor: sourceTintColor(app))
                     VStack(alignment: .leading, spacing: 3) {
                         Text(app.name)
                             .font(.headline)
@@ -2254,12 +2282,22 @@ struct AccountAppsSheet: View {
     }
 }
 
+private func sourceTintColor(_ app: AltStoreApp) -> Color {
+    var hex = (app.tintColor ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    if hex.hasPrefix("#") { hex.removeFirst() }
+    if hex.count == 6, let value = UInt32(hex, radix: 16) {
+        return Color(hex: value)
+    }
+    return Theme.accent
+}
+
 private struct AppIconView: View {
     let image: UIImage?
     let name: String
     var size: CGFloat = 36
     var fontSize: CGFloat = 15
     var cornerRadius: CGFloat = 8
+    var fallbackColor: Color = Theme.accent
 
     var body: some View {
         Group {
@@ -2272,7 +2310,7 @@ private struct AppIconView: View {
                     .font(.system(size: fontSize, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Theme.accent)
+                    .background(fallbackColor)
             }
         }
         .frame(width: size, height: size)
@@ -3059,12 +3097,13 @@ struct AppDataBrowserView: View {
     @State private var model: AppModel?
     @State private var errorMessage: String?
     @State private var loading = true
+    @State private var path: [Route] = []
 
     var body: some View {
         Group {
             if let model, let root = model.baseURL {
-                CompatNavigationStack {
-                    BrowserView(url: root)
+                CompatRouteNavigationStack(path: $path) {
+                    BrowserView(url: root, onOpenRoute: { path.append($0) })
                         .environmentObject(model)
                         .environmentObject(AppRouter.shared)
                         .toolbar {
@@ -3072,6 +3111,8 @@ struct AppDataBrowserView: View {
                                 Button("完成") { dismiss() }
                             }
                         }
+                } destination: { route in
+                    ExternalBrowserRouteDestination(route: route, model: model, path: $path)
                 }
             } else if let errorMessage {
                 VStack(spacing: 14) {

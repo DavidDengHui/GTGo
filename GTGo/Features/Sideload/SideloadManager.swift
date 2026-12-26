@@ -1139,6 +1139,39 @@ final class SideloadManager: ObservableObject {
         sources.first(where: { $0.id == id })?.name ?? "软件源"
     }
 
+    nonisolated private static func extractIconData(fromIPAAt ipaURL: URL) -> Data? {
+        let fm = FileManager.default
+        let temp = fm.temporaryDirectory.appendingPathComponent("GTGoIPAIcon-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try fm.createDirectory(at: temp, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: temp) }
+            let appURL = try fm.unzipAppBundle(at: ipaURL, to: temp)
+            let info = embeddedIconInfo(bundlePath: appURL.path)
+            var candidates: [URL] = []
+            if let path = info.path { candidates.append(URL(fileURLWithPath: path)) }
+            if let name = info.name, !name.isEmpty {
+                for ext in ["png", "jpg", "jpeg"] {
+                    candidates.append(appURL.appendingPathComponent("\(name).\(ext)"))
+                }
+            }
+            let contents = (try? fm.contentsOfDirectory(at: appURL, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles])) ?? []
+            let icons = contents.filter { ["png", "jpg", "jpeg"].contains($0.pathExtension.lowercased()) }
+                .sorted { lhs, rhs in
+                    ((try? lhs.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) >
+                    ((try? rhs.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                }
+            candidates.append(contentsOf: icons)
+            for url in candidates {
+                if let data = try? Data(contentsOf: url), data.count <= 2 * 1024 * 1024, UIImage(data: data) != nil {
+                    return data
+                }
+            }
+        } catch {
+            return nil
+        }
+        return nil
+    }
+
     /// 从软件源下载指定版本 IPA，按包内 Info.plist 校验 Bundle ID 与源声明一致后返回条目 ID，由调用方直接发起安装方式选择。
     func downloadSourceApp(app: AltStoreApp, version: AltStoreVersion, source: SideloadSource) async -> (itemID: UUID?, error: String?) {
         guard !isBusy else { return (nil, "正在处理中，请稍后再试。") }
@@ -1171,6 +1204,11 @@ final class SideloadManager: ObservableObject {
             let item = try SideloadStore.importIPA(from: tempURL, info: info)
             library.insert(item, at: 0)
             try SideloadStore.saveLibrary(library)
+            if let iconData = await Task.detached(priority: .utility, operation: {
+                Self.extractIconData(fromIPAAt: tempURL)
+            }).value {
+                AppIconStore.shared.storeIconData(iconData, for: item.bundleIdentifier)
+            }
             statusMessage = "已从 \(source.name) 下载 \(item.name) \(item.version)，请选择安装方式"
             return (item.id, nil)
         } catch {

@@ -1,5 +1,7 @@
 import Foundation
+import Photos
 import SideSign
+import UIKit
 
 /// 子应用本地存储：解包后的 .app 与独立数据容器都放在 Application Support/SubApps，
 /// 不进入系统安装目录，不修改原始 Bundle ID，也不触发 Apple 签名/App ID 配额。
@@ -362,6 +364,46 @@ enum SubAppStoreError: LocalizedError {
         case .missingBundleIdentifier: return "IPA 内缺少 Bundle ID。"
         case .missingExecutable: return "IPA 内缺少可执行文件。"
         case .systemAppNotAllowed: return "不允许把系统应用安装为子应用。"
+        }
+    }
+}
+
+/// 把子应用图标保存到系统相册（仅添加权限），返回中文结果提示。
+enum SubAppIconSaver {
+    @MainActor
+    static func saveIcon(for app: SubAppRecord) async -> String {
+        guard let url = SubAppStore.iconURL(for: app), let image = UIImage(contentsOfFile: url.path) else {
+            return "未找到「\(app.name)」的应用图标。"
+        }
+        let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        var authorized = status == .authorized || status == .limited
+        if status == .notDetermined {
+            authorized = await withCheckedContinuation { continuation in
+                PHPhotoLibrary.requestAuthorization(for: .addOnly) { newStatus in
+                    continuation.resume(returning: newStatus == .authorized || newStatus == .limited)
+                }
+            }
+        }
+        guard authorized else {
+            return "未获得相册权限，请在系统设置中允许 GT Go 添加照片。"
+        }
+        do {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                PHPhotoLibrary.shared().performChanges({
+                    PHAssetChangeRequest.creationRequestForAsset(from: image)
+                }) { success, error in
+                    if success {
+                        continuation.resume()
+                    } else {
+                        let failure = error ?? NSError(domain: "SubAppIconSaver", code: -1,
+                                                       userInfo: [NSLocalizedDescriptionKey: "相册写入失败"])
+                        continuation.resume(throwing: failure)
+                    }
+                }
+            }
+            return "已保存「\(app.name)」图标到相册。"
+        } catch {
+            return "保存图标失败：\(error.localizedDescription)"
         }
     }
 }

@@ -33,6 +33,7 @@
 @property (nonatomic, assign) CGRect prePseudoFrame;
 @property (nonatomic, assign) BOOL completed;
 @property (nonatomic, assign) BOOL closing;
+@property (nonatomic, assign) BOOL focused;
 - (instancetype)initWithDisplayName:(NSString *)displayName
                   bundleFolderName:(NSString *)bundleFolderName
                containerFolderName:(NSString *)containerFolderName
@@ -44,6 +45,8 @@
 - (void)unminimizeWindowPiP;
 - (void)togglePiPMode;
 - (void)updatePiPButton;
+- (void)setFocused:(BOOL)focused;
+- (void)focusSelf;
 - (void)togglePseudoExclusive;
 - (BOOL)isPseudoExclusiveMode;
 - (void)setPseudoExclusiveMode:(BOOL)exclusive;
@@ -53,6 +56,8 @@
 
 @interface GTGuestWindowRootView : UIView
 @property (nonatomic, weak) UIView *activeWindowView;
+@property (nonatomic, copy, nullable) void (^onTouchInside)(void);
+@property (nonatomic, assign) BOOL pendingFocusRequest;
 @end
 
 /// 窗口右下角的缩放手柄：只绘制贴角的半透明小弧形，不使用箭头图标。
@@ -94,7 +99,18 @@
     if (self.activeWindowView && !CGRectContainsPoint(self.activeWindowView.frame, point)) {
         return nil;
     }
-    return [super hitTest:point withEvent:event];
+    UIView *hit = [super hitTest:point withEvent:event];
+    if (hit && self.onTouchInside && !self.pendingFocusRequest) {
+        self.pendingFocusRequest = YES;
+        __weak typeof(self) weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) root = weakSelf;
+            if (!root) return;
+            root.pendingFocusRequest = NO;
+            root.onTouchInside();
+        });
+    }
+    return hit;
 }
 @end
 
@@ -108,6 +124,7 @@
 @property (nonatomic, copy) NSString *normalSymbolName;
 @property (nonatomic, copy) NSString *activeSymbolName;
 @property (nonatomic, assign) BOOL symbolActive;
+@property (nonatomic, assign) BOOL forcedInactive;
 - (instancetype)initWithDiscColor:(UIColor *)discColor
                      normalSymbol:(NSString *)normalSymbol
                      activeSymbol:(NSString *)activeSymbol
@@ -183,8 +200,13 @@
     return mode;
 }
 
+- (void)setForcedInactive:(BOOL)forcedInactive {
+    _forcedInactive = forcedInactive;
+    [self updateDimming];
+}
+
 - (void)updateDimming {
-    BOOL dimmed = [self resolvedTintAdjustmentMode] == UIViewTintAdjustmentModeDimmed;
+    BOOL dimmed = self.forcedInactive || [self resolvedTintAdjustmentMode] == UIViewTintAdjustmentModeDimmed;
     self.discLayer.fillColor = (dimmed ? [self.discColor colorWithAlphaComponent:0.42] : self.discColor).CGColor;
     self.iconView.alpha = dimmed ? 0.62 : 1.0;
     self.discLayer.opacity = dimmed ? 0.75 : 1.0;
@@ -252,6 +274,10 @@
 @property (nonatomic, assign) NSInteger dockPanStartSide;
 @property (nonatomic, assign) CGFloat dockPanStartCenterY;
 @property (nonatomic, assign) CGRect dockPanStartFrame;
+@property (nonatomic, weak, nullable) GTGuestWindowController *focusedController;
+- (void)focusWindowController:(GTGuestWindowController *)controller;
+- (void)windowControllerDidMinimize:(GTGuestWindowController *)controller;
+- (GTGuestWindowController *)frontmostVisibleController;
 - (void)refreshDock;
 - (void)bringWindowToFrontForContainer:(NSString *)containerFolderName;
 - (void)closeWindowForContainer:(NSString *)containerFolderName;
@@ -316,6 +342,7 @@
             [self.containerOrder addObject:containerFolderName];
         }
         [controller presentFromHostViewController:[self hostViewController]];
+        [self focusWindowController:controller];
         [self refreshDock];
     });
 }
@@ -349,6 +376,13 @@
         [self.controllers removeObjectForKey:controller.containerFolderName];
         [self.containerOrder removeObject:controller.containerFolderName];
     }
+    if (self.focusedController == controller) {
+        GTGuestWindowController *next = [self frontmostVisibleController];
+        self.focusedController = next;
+        for (GTGuestWindowController *candidate in self.controllers.allValues) {
+            [candidate setFocused:(candidate == next)];
+        }
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
         [self refreshDock];
     });
@@ -358,8 +392,8 @@
     GTGuestWindowController *controller = self.controllers[containerFolderName];
     if (!controller) return;
     controller.view.hidden = NO;
-    [controller.view.superview bringSubviewToFront:controller.view];
     [controller.view setNeedsLayout];
+    [self focusWindowController:controller];
     [self refreshDock];
 }
 
@@ -428,7 +462,8 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
     CGFloat y = centerY - height / 2.0;
     y = MAX(topLimit, MIN(y, MAX(topLimit, bottomLimit - height)));
     self.dockView.frame = CGRectMake(x, y, width, height);
-    self.dockView.layer.cornerRadius = MIN(width, height) / 2.0;
+    // 展开态圆角与应用图标（34pt 图标 9pt 圆角）保持一致的弧度比例，不再使用胶囊半圆。
+    self.dockView.layer.cornerRadius = width > 20.0 ? MIN(width / 2.0, 11.0) : MIN(width, height) / 2.0;
     self.dockView.layer.cornerCurve = kCACornerCurveContinuous;
     self.dockView.layer.masksToBounds = YES;
     self.dockView.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMinXMaxYCorner |
@@ -674,11 +709,42 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
     }
 }
 
-- (GTGuestWindowController *)frontmostWindowController {
+- (GTGuestWindowController *)frontmostVisibleController {
     for (NSString *container in self.containerOrder.reverseObjectEnumerator) {
         GTGuestWindowController *controller = self.controllers[container];
         if (controller && !controller.view.hidden) return controller;
     }
+    return nil;
+}
+
+- (void)focusWindowController:(GTGuestWindowController *)controller {
+    if (!controller || self.controllers[controller.containerFolderName] != controller) return;
+    if (!controller.view.hidden && controller.view.superview) {
+        [controller.view.superview bringSubviewToFront:controller.view];
+    }
+    if (self.focusedController == controller && controller.focused) return;
+    self.focusedController = controller;
+    for (GTGuestWindowController *candidate in self.controllers.allValues) {
+        [candidate setFocused:(candidate == controller)];
+    }
+}
+
+- (void)windowControllerDidMinimize:(GTGuestWindowController *)controller {
+    if (self.focusedController != controller) return;
+    GTGuestWindowController *next = [self frontmostVisibleController];
+    self.focusedController = next;
+    if (next && next.view.superview) {
+        [next.view.superview bringSubviewToFront:next.view];
+    }
+    for (GTGuestWindowController *candidate in self.controllers.allValues) {
+        [candidate setFocused:(candidate == next)];
+    }
+}
+
+- (GTGuestWindowController *)frontmostWindowController {
+    if (self.focusedController && !self.focusedController.view.hidden) return self.focusedController;
+    GTGuestWindowController *visible = [self frontmostVisibleController];
+    if (visible) return visible;
     return self.controllers[self.containerOrder.lastObject];
 }
 
@@ -717,6 +783,7 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
     if (!container.length) return;
     GTGuestWindowController *controller = self.controllers[container];
     if ([controller isPseudoExclusiveMode]) {
+        [self focusWindowController:controller];
         [controller setPseudoExclusiveMode:NO];
         [self refreshDock];
         [self layoutDockAnimated:YES];
@@ -982,7 +1049,12 @@ API_AVAILABLE(ios(16.0))
     _windowView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
     _windowView.layer.borderColor = UIColor.separatorColor.CGColor;
     if ([self.view isKindOfClass:GTGuestWindowRootView.class]) {
-        ((GTGuestWindowRootView *)self.view).activeWindowView = _windowView;
+        GTGuestWindowRootView *rootView = (GTGuestWindowRootView *)self.view;
+        rootView.activeWindowView = _windowView;
+        __weak typeof(self) weakSelf = self;
+        rootView.onTouchInside = ^{
+            [weakSelf focusSelf];
+        };
     }
     [self.view addSubview:_windowView];
 
@@ -1192,6 +1264,7 @@ API_AVAILABLE(ios(16.0))
 }
 
 - (void)toggleMaximize {
+    [self focusSelf];
     if (_pipMode) return;
     if (!_maximized) {
         _restoredFrame = _windowView.frame;
@@ -1244,6 +1317,27 @@ API_AVAILABLE(ios(16.0))
     [self refreshDimmingForActionButtons];
 }
 
+- (void)focusSelf {
+    [[GTGuestWindowManager shared] focusWindowController:self];
+}
+
+- (void)setFocused:(BOOL)focused {
+    if (_focused == focused) return;
+    _focused = focused;
+    UIColor *closeTint = focused ? UIColor.systemRedColor : UIColor.systemGray3Color;
+    UIColor *minTint = focused ? UIColor.systemYellowColor : UIColor.systemGray3Color;
+    UIColor *maxTint = focused ? UIColor.systemGreenColor : UIColor.systemGray3Color;
+    self.closeButton.tintColor = closeTint;
+    self.minimizeButton.tintColor = minTint;
+    self.maximizeButton.tintColor = maxTint;
+    for (UIButton *button in @[self.fullscreenButton, self.menuButton, self.pseudoButton]) {
+        if ([button isKindOfClass:GTGuestCircleActionButton.class]) {
+            ((GTGuestCircleActionButton *)button).forcedInactive = !focused;
+        }
+    }
+    [self refreshDimmingForActionButtons];
+}
+
 - (int)guestPID {
     return self.appSceneVC.pid;
 }
@@ -1256,6 +1350,7 @@ API_AVAILABLE(ios(16.0))
 }
 
 - (void)togglePiPMode {
+    [self focusSelf];
     if (@available(iOS 16.0, *)) {
         if ([GTGuestPiPManager.shared isPiPWithController:self]) {
             [GTGuestPiPManager.shared stopPiP];
@@ -1297,6 +1392,7 @@ API_AVAILABLE(ios(16.0))
 }
 
 - (void)togglePseudoExclusive {
+    [self focusSelf];
     [self setPseudoExclusiveMode:!_pseudoExclusive];
 }
 
@@ -1317,8 +1413,10 @@ API_AVAILABLE(ios(16.0))
 }
 
 - (void)minimizeWindow {
+    [self focusSelf];
     if (_pipMode) return;
     self.view.hidden = YES;
+    [[GTGuestWindowManager shared] windowControllerDidMinimize:self];
 }
 
 - (BOOL)isPseudoExclusiveMode {
@@ -1329,6 +1427,7 @@ API_AVAILABLE(ios(16.0))
     if (exclusive == _pseudoExclusive) return;
     if (exclusive && _pipMode) return;
     if (exclusive) {
+        [self focusSelf];
         _prePseudoFrame = _windowView.frame;
         _prePseudoMaximized = _maximized;
         _pseudoExclusive = YES;
@@ -1371,6 +1470,7 @@ API_AVAILABLE(ios(16.0))
 }
 
 - (void)switchToFullscreen {
+    [self focusSelf];
     NSString *bundle = [_bundleFolderName copy];
     NSString *container = [_containerFolderName copy];
     NSString *home = [_homePath copy];
@@ -1386,6 +1486,7 @@ API_AVAILABLE(ios(16.0))
 }
 
 - (void)closeWindow {
+    [self focusSelf];
     if (_closing) return;
     _closing = YES;
     if (self.appSceneVC) {

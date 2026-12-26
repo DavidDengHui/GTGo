@@ -106,6 +106,17 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.17.3 多窗口焦点、导航与图标修复
+
+- 多窗口焦点：`GTGuestWindowManager.focusedController` 跟踪当前焦点；`GTGuestWindowManager.focusWindowController:` 置顶并重排 `GTGuestWindowRootView.hitTest` 观察触摸（异步聚焦），各操作按钮入口先 `focusSelf`；`setFocused:` 将左侧关闭/最小化/最大化 tint 切为 `systemGray3Color`，右侧 `GTGuestCircleActionButton.forcedInactive` 同步置灰；最小化/关闭自动把焦点交给下一个可见窗口，后台窗口操作按钮点击后该窗口置前、原窗口变灰。
+- 续签扩展前缀：`resignAndInstall(preserveBundleIdentifiers:)` 读取源 Info.plist `sourceMain`，扩展 ID 若已以目标主包名为前缀则保持，若以源主包名为前缀则替换前缀，否则按与目标主包名的公共点分前缀取扩展后缀映射为 `newMain.<后缀>`；只复用已有扩展 App ID 描述文件，否则使用主描述文件，不创建扩展 App ID。
+- 应用容器/共享文件浏览：`BrowserView` 新增 `onOpenRoute` 回调与 `navigate(to:)`，独立弹层改用 `CompatRouteNavigationStack(path:)` + `ExternalBrowserRouteDestination`，解决只能显示目录列表、点击文件夹/文件无响应。
+- 软件源图标：`AppIconView` 支持 `fallbackColor` 使用 `AltStoreApp.tintColor`；`SideloadManager.extractIconData(fromIPAAt:)` 在源码下载校验后解包 IPA 提取主图标并经 `AppIconStore.storeIconData` 写入内存与磁盘缓存。
+- Dock 圆角：`applyDockWidth...` 展开态 `cornerRadius = min(width/2, 11.0)`，与应用图标 34pt/9pt 圆角比例一致；折叠态保持 `min(width,height)/2`。
+- 桌面快捷方式直达：`AppRouter.handleExternalURL` 解析 `gtgo://subapp?bundle-id=&mode=` 为 `launchSubApp` 并立即置 `isLaunchingSubApp`；`RootView` 在空白遮罩下仍监听 `router.pending` 并在首次出现时消费，`GTGoApp.startSubAppFromPending` 直接调用 `SubAppManager.launch`（不切 Tab、不设置 `showSubAppsSheet`、不读取已删除的 `pendingSubAppLaunch`），失败经 `subAppLaunchError` 弹窗；`SubAppsSheet.launch` 先按模式启动遮罩并 `dismiss()`，再异步准备，独占模式由 `GTGuestRuntime.relaunchIntoGuest` 进入 guest。WebClip 描述文件由 `SubAppHomeShortcut` 生成：外层 `Configuration` 载荷（`ConsentText`、`PayloadIdentifier`、随机 UUID、`PayloadOrganization=GT Go`、`PayloadRemovalDisallowed=NO`）内嵌 `com.apple.webClip.managed`（`Label`、180×180 PNG `Icon`、`URL=gtgo://subapp?bundle-id=<bid>&mode=<fullscreen|window>`、`FullScreen=true`、`IgnoreManifestScope=true`、`Precomposed=false`、`IsRemovable=true`），经本机回环 HTTP + `SFSafariViewController` 触发系统安装提示。
+- 子应用菜单与图标导出：「复制 Bundle ID」写入 `UIPasteboard` 并提示；「保存应用图标」由 `SubAppIconSaver` 以 `.addOnly` 请求相册权限，经 `PHPhotoLibrary.performChanges` 保存 `PHAssetChangeRequest.creationRequestForAsset(from:)`，未授权/失败给中文提示；SubAppsSheet 与侧载页子应用行菜单均提供。
+- 安装 IPA 快捷指令：`InstallIPAIntent`（iOS 16+ AppIntent，`openAppWhenRun`）提供可选 URL（http/https 下载链接）与可选 `IntentFile` 参数；传入文件时落临时 .ipa 调 `SideloadManager.importIPA(autoInstall:false)`，传入链接调 `importIPAFromLink(autoInstall:false)`，随后 `requestInstallChoice` 弹出独立应用/子应用选择，缺输入或非 .ipa 抛出中文 `InstallIPAIntentError`。
+
 ### 6.17.2 界面与功能补强
 
 - 应用管理：`InstalledAppsSheet` 顶部改为原生 `Picker(...).pickerStyle(.segmented)`；筛选区合并为单行横向 `ScrollView` 液态玻璃胶囊菜单（渠道、归属、排序、升降序图标按钮，`nativeGlassButtonStyle().controlSize(.small)`）。

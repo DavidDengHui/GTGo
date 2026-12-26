@@ -123,7 +123,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.17.2-beta.206（Build 206，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.17.3-beta.207（Build 207，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.17.3 修复与增强：多窗口操作焦点切换——仅焦点窗口的左右操作按钮高亮，背后窗口操作按钮置灰；点击/操作背后窗口任意按钮或内容时自动将其置顶并获得焦点，原焦点窗口退后置灰，最小化/关闭后自动转移焦点。续签保持原包名修复——缓存副本的扩展 Bundle ID 若与已安装主包名前缀不一致（如 iload/SideStore 安装的 LiveContainer），按公共点分前缀映射为 `<已安装主包名>.<扩展后缀>` 并通过主描述文件签名，不新建扩展 App ID、不追加 .GTGo 尾缀。应用容器内容浏览修复：`AppDataBrowserView`/`SharedFilesBrowserView` 使用独立 `CompatRouteNavigationStack` 与本地路由目标，文件夹进入与文件预览恢复响应。软件源图标补充：描述缺少 `iconURL` 时按 `tintColor` 回退占位，下载校验后从 IPA 提取主图标并缓存供源列表/应用详情继续显示；Dock 展开态圆角改为与应用图标一致的 11pt 弧度（不再使用半圆胶囊），收起竖条保持小圆角。桌面 WebClip 快捷方式直达修复：`gtgo://subapp?bundle-id=...&mode=...` 直接调用 `SubAppManager.launch`，不再切换侧载 Tab 或弹出旧子应用面板；独占模式启动前用全局空白遮罩覆盖宿主界面，子应用面板点击启动立即关闭并直达 guest，消除闪烁跳页。子应用长按/菜单新增「复制 Bundle ID」与「保存应用图标」（保存到系统相册）；快捷指令新增「安装 IPA」，可填 http(s) IPA 网址或传入 .ipa 文件，导入书库后弹出独立应用/子应用安装方式选择。
 
 6.17.2 修复与增强：本机已安装应用续签严格保持原有主 Bundle ID 与全部扩展 Bundle ID 不变，不再生成 `.GTGoXXXXXX` 尾缀、不再新增扩展 App ID；续签只复用当前账号已注册的主 App ID 与主描述文件，扩展已单独注册时复用原扩展描述文件、未单独注册时使用主描述文件签名（与 SideStore 使用主描述文件一致）；覆盖续签跳过包名编辑确认，续签成功后自动清理旧版逻辑为应用扩展生成的 `.GTGoXXXXXX` 冗余 App ID。应用管理顶部「应用 / 缓存清理」改为系统分段控件，渠道/归属/排序/顺序筛选合并为单行液态玻璃菜单胶囊；软件源应用按钮改为直接「安装」，下载校验后直接弹出独立应用/子应用选择，无需先加入书库再点安装。App Store 应用归属识别增强：hotd0g 新增 `/private/var/containers` 访问并从 iTunesMetadata.plist 解析 Apple ID 邮箱/DSID，同时解析 installation_proxy 顶层/嵌套账户字段与 LSApplicationProxy KVC 账户键。子应用小窗实现真实画中画：基于 AVKit `AVPictureInPictureVideoCallViewController` 内容源，启用后切换到桌面仍以系统画中画窗口运行，可从系统画中画还原；主 App 增加 `audio` 后台模式；移除 PID 复制与缩放菜单，右侧按钮改为画中画图标直接切换。伪独占按钮从 Dock 移到窗口右侧圆形按钮（右侧依次为独占、伪独占、画中画且画中画在最右），Dock 只保留应用图标与应用列表；右侧圆形按钮跟随系统 tintAdjustmentMode 与左侧按钮同步置灰；小窗最大化时窗口铺满全屏、操作栏延伸覆盖状态栏且同色无分界线。
 
