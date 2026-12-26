@@ -147,6 +147,26 @@ final class GTGoUITests: XCTestCase {
         attach("twoFactorMethods")
     }
 
+    func testShortcutMenuOffersAppList() throws {
+        app.launchEnvironment["GT_DEMO_SCREEN"] = "settings"
+        app.launchEnvironment["GT_SHORTCUT_MENU"] = "1"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["应用快捷菜单"].waitForExistence(timeout: 20))
+        for _ in 0..<4 where !app.staticTexts["应用列表"].exists {
+            app.swipeUp()
+        }
+        XCTAssertTrue(app.staticTexts["应用列表"].waitForExistence(timeout: 5), "应用快捷菜单应提供「应用列表」")
+        attach("shortcutAppList")
+    }
+
+    func testOpenSubAppsListFromAnyTab() throws {
+        app.launchEnvironment["GT_DEMO_SCREEN"] = "settings"
+        app.launchEnvironment["GT_DEBUG_OPEN_URL"] = "gtgo://subapps"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["子应用"].waitForExistence(timeout: 25), "应用列表快捷入口应强制打开子应用列表")
+        attach("appListSheet")
+    }
+
     func testInstalledAppsSelectionControls() throws {
         app.launchEnvironment["GT_SIDELOAD_DEMO"] = "1"
         app.launchEnvironment["GT_DEMO_SCREEN"] = "sideload"

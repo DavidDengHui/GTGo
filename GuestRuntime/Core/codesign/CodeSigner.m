@@ -50,6 +50,85 @@ static void installAppleDevelopmentIntermediate(void) {
     });
 }
 
+static BOOL GTReadDERLength(const uint8_t *bytes, NSUInteger len, NSUInteger *pos, NSUInteger *outLen) {
+    if (*pos >= len) return NO;
+    uint8_t first = bytes[*pos];
+    *pos += 1;
+    if ((first & 0x80) == 0) {
+        *outLen = first;
+        return YES;
+    }
+    NSUInteger count = first & 0x7F;
+    if (count == 0 || count > 4 || *pos + count > len) return NO;
+    NSUInteger value = 0;
+    for (NSUInteger i = 0; i < count; i++) value = (value << 8) | bytes[*pos + i];
+    *pos += count;
+    *outLen = value;
+    return YES;
+}
+
+/// SecKeyCreateWithData 需要 PKCS#1 RSAPrivateKey DER；若传入 PKCS#8 PrivateKeyInfo 则取出内部 OCTET STRING。
+static NSData *GTNormalizeRSAPrivateKeyDER(NSData *der) {
+    const uint8_t *bytes = der.bytes;
+    NSUInteger len = der.length;
+    if (len < 8 || bytes[0] != 0x30) return der;
+    NSUInteger pos = 1, contentLen = 0;
+    if (!GTReadDERLength(bytes, len, &pos, &contentLen)) return der;
+    NSUInteger end = pos + contentLen;
+    if (end > len) return der;
+    // INTEGER version
+    if (pos >= end || bytes[pos] != 0x02) return der;
+    NSUInteger p = pos + 1, l = 0;
+    if (!GTReadDERLength(bytes, end, &p, &l)) return der;
+    p += l;
+    // AlgorithmIdentifier SEQUENCE
+    if (p >= end || bytes[p] != 0x30) return der;
+    p += 1;
+    if (!GTReadDERLength(bytes, end, &p, &l)) return der;
+    p += l;
+    // OCTET STRING 内部为 PKCS#1
+    if (p >= end || bytes[p] != 0x04) return der;
+    p += 1;
+    if (!GTReadDERLength(bytes, end, &p, &l)) return der;
+    if (p + l > end) return der;
+    return [der subdataWithRange:NSMakeRange(p, l)];
+}
+
+static SecIdentityRef copyKeyPairIdentity(NSData *certificateData, NSData *privateKeyData, NSError **error) CF_RETURNS_RETAINED {
+    if (!certificateData.length) {
+        if (error) *error = securityError(errSecParam, @"Missing certificate data");
+        return NULL;
+    }
+    if (!privateKeyData.length) {
+        if (error) *error = securityError(errSecParam, @"Missing private key data");
+        return NULL;
+    }
+    SecCertificateRef cert = SecCertificateCreateWithData(NULL, (__bridge CFDataRef)certificateData);
+    if (!cert) {
+        if (error) *error = securityError(errSecDecode, @"Could not parse the signing certificate");
+        return NULL;
+    }
+    NSData *rsaDER = GTNormalizeRSAPrivateKeyDER(privateKeyData);
+    NSDictionary *attrs = @{
+        (__bridge id)kSecAttrKeyType: (__bridge id)kSecAttrKeyTypeRSA,
+        (__bridge id)kSecAttrKeyClass: (__bridge id)kSecAttrKeyClassPrivate
+    };
+    CFErrorRef cfError = NULL;
+    SecKeyRef key = SecKeyCreateWithData((__bridge CFDataRef)rsaDER, (__bridge CFDictionaryRef)attrs, &cfError);
+    if (!key) {
+        if (error) *error = CFBridgingRelease(cfError) ?: securityError(errSecDecode, @"Could not parse the signing private key");
+        CFRelease(cert);
+        return NULL;
+    }
+    SecIdentityRef identity = SecIdentityCreate(NULL, cert, key);
+    CFRelease(cert);
+    CFRelease(key);
+    if (!identity) {
+        if (error) *error = securityError(errSecDecode, @"Could not create the signing identity");
+    }
+    return identity;
+}
+
 static SecIdentityRef copyPKCS12Identity(NSData *data, NSString *password, NSError **error) CF_RETURNS_RETAINED {
     if (!data.length) {
         if (error) *error = securityError(errSecParam, @"Missing PKCS#12 data");
@@ -189,15 +268,8 @@ static void fixMachO(NSURL *file) {
     });
 }
 
-static void signFiles(NSArray<NSURL *> *files, NSData *data, NSString *password, NSProgress *progress,
-                      void (^completion)(BOOL, NSError *)) {
-    NSError *error;
-    SecIdentityRef identity = copyPKCS12Identity(data, password, &error);
-    if (!identity) {
-        completion(NO, error);
-        return;
-    }
-
+static void signFilesWithIdentity(NSArray<NSURL *> *files, SecIdentityRef identity, NSProgress *progress,
+                                  void (^completion)(BOOL, NSError *)) {
     NSDictionary *parameters = @{
         (__bridge id)kSecCodeSignerIdentity: CFBridgingRelease(identity),
         (__bridge id)kSecCodeSignerIdentifier: NSBundle.mainBundle.bundleIdentifier
@@ -223,6 +295,17 @@ static void signFiles(NSArray<NSURL *> *files, NSData *data, NSString *password,
     }
 }
 
+static void signFiles(NSArray<NSURL *> *files, NSData *data, NSString *password, NSProgress *progress,
+                      void (^completion)(BOOL, NSError *)) {
+    NSError *error;
+    SecIdentityRef identity = copyPKCS12Identity(data, password, &error);
+    if (!identity) {
+        completion(NO, error);
+        return;
+    }
+    signFilesWithIdentity(files, identity, progress, completion);
+}
+
 @implementation SecuritySigner
 
 + (NSProgress *)signWithAppURL:(NSURL *)appURL key:(NSData *)key pass:(NSString *)pass completionHandler:(void (^)(BOOL, NSError *))completionHandler {
@@ -235,6 +318,25 @@ static void signFiles(NSArray<NSURL *> *files, NSData *data, NSString *password,
             return;
         }
         signFiles(files, key, pass, progress, completionHandler);
+    });
+    return progress;
+}
+
++ (NSProgress *)signWithAppURL:(NSURL *)appURL certificateData:(NSData *)certificateData privateKeyData:(NSData *)privateKeyData completionHandler:(void (^)(BOOL, NSError * _Nullable))completionHandler {
+    NSProgress *progress = [NSProgress progressWithTotalUnitCount:1];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSError *error = nil;
+        NSArray<NSURL *> *files = nestedMachOFiles(appURL, &error);
+        if (!files.count) {
+            completionHandler(NO, error ?: securityError(errSecCSNoMainExecutable, @"No Mach-O executables found"));
+            return;
+        }
+        SecIdentityRef identity = copyKeyPairIdentity(certificateData, privateKeyData, &error);
+        if (!identity) {
+            completionHandler(NO, error);
+            return;
+        }
+        signFilesWithIdentity(files, identity, progress, completionHandler);
     });
     return progress;
 }

@@ -1,4 +1,5 @@
 @import UIKit;
+#import <objc/message.h>
 #import "LCSharedUtils.h"
 #import "UIKitPrivate.h"
 #import "../LiveContainer/utils.h"
@@ -9,9 +10,101 @@ UIInterfaceOrientation LCOrientationLock = UIInterfaceOrientationUnknown;
 NSMutableArray<NSString*>* LCSupportedUrlSchemes = nil;
 BOOL launchURLProcessed = NO;
 
+static UIViewController *GTGuestTopViewController(void) {
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        UIWindowScene *windowScene = (UIWindowScene *)scene;
+        UIWindow *key = nil;
+        for (UIWindow *window in windowScene.windows) {
+            if (window.isKeyWindow) { key = window; break; }
+        }
+        if (!key) key = windowScene.windows.firstObject;
+        UIViewController *vc = key.rootViewController;
+        while (vc.presentedViewController) vc = vc.presentedViewController;
+        if (vc) return vc;
+    }
+    return nil;
+}
+
+/// guest（全屏子应用）内收到 GT Go 快捷菜单「应用列表」：
+/// 若会中断当前全屏运行的应用，先弹窗确认，再清理 guest 状态并拉起宿主应用列表。
+static BOOL GTGuestHandleAppListShortcut(UIApplicationShortcutItem *item) {
+    if (![item.type isKindOfClass:NSString.class] || ![item.type hasPrefix:@"com.ddh.GTGo.action."]) return NO;
+    NSString *action = [item.type substringFromIndex:[@"com.ddh.GTGo.action." length]];
+    if (![action isEqualToString:@"appList"]) return NO;
+    void (^proceed)(void) = ^{
+        [NSClassFromString(@"LCSharedUtils") handleGTGoDeepLinkFromGuest:[NSURL URLWithString:@"gtgo://subapps"]];
+    };
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController *top = GTGuestTopViewController();
+        if (!top) { proceed(); return; }
+        NSString *name = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleDisplayName"]
+            ?: [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleName"]
+            ?: @"当前应用";
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"打开应用列表？"
+                                                                       message:[NSString stringWithFormat:@"将中断当前全屏运行的应用「%@」，是否继续？", name]
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"继续" style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
+            proceed();
+        }]];
+        [top presentViewController:alert animated:YES completion:nil];
+    });
+    return YES;
+}
+
+static void GTGuestAppPerformShortcut(id self, SEL _cmd, UIApplication *application, UIApplicationShortcutItem *item, void (^completionHandler)(BOOL)) {
+    if (GTGuestHandleAppListShortcut(item)) {
+        if (completionHandler) completionHandler(YES);
+        return;
+    }
+    if (completionHandler) completionHandler(NO);
+}
+
+static void GTGuestScenePerformShortcut(id self, SEL _cmd, UIWindowScene *windowScene, UIApplicationShortcutItem *item, void (^completionHandler)(BOOL)) {
+    if (GTGuestHandleAppListShortcut(item)) {
+        if (completionHandler) completionHandler(YES);
+        return;
+    }
+    if (completionHandler) completionHandler(NO);
+}
+
+static void GTInstallAppDelegateShortcutHook(id delegate) {
+    if (!delegate) return;
+    Class cls = object_getClass(delegate);
+    SEL sel = NSSelectorFromString(@"application:performActionForShortcutItem:completionHandler:");
+    if (!class_respondsToSelector(cls, sel)) {
+        class_addMethod(cls, sel, (IMP)GTGuestAppPerformShortcut, "v@:@@@?");
+    }
+}
+
+static void GTInstallSceneDelegateShortcutHook(id scene) {
+    if (!scene || ![scene respondsToSelector:NSSelectorFromString(@"delegate")]) return;
+    id delegate = ((id (*)(id, SEL))objc_msgSend)(scene, NSSelectorFromString(@"delegate"));
+    if (!delegate) return;
+    Class cls = object_getClass(delegate);
+    SEL sel = NSSelectorFromString(@"windowScene:performActionForShortcutItem:completionHandler:");
+    if (!class_respondsToSelector(cls, sel)) {
+        class_addMethod(cls, sel, (IMP)GTGuestScenePerformShortcut, "v@:@@@?");
+    }
+}
+
+static void GTInstallGuestShortcutObservers(void) {
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserverForName:UISceneWillConnectNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification * _Nonnull note) {
+        GTInstallSceneDelegateShortcutHook(note.object);
+    }];
+    [center addObserverForName:UISceneDidActivateNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification * _Nonnull note) {
+        GTInstallSceneDelegateShortcutHook(note.object);
+    }];
+}
+
 __attribute__((constructor))
 static void UIKitGuestHooksInit() {
     if(!NSUserDefaults.lcGuestAppId) return;
+    if(!NSUserDefaults.isLiveProcess) {
+        GTInstallGuestShortcutObservers();
+    }
     swizzle(UIApplication.class, @selector(_applicationOpenURLAction:payload:origin:), @selector(hook__applicationOpenURLAction:payload:origin:));
     swizzle(UIApplication.class, @selector(_connectUISceneFromFBSScene:transitionContext:), @selector(hook__connectUISceneFromFBSScene:transitionContext:));
     swizzle(UIApplication.class, @selector(openURL:options:completionHandler:), @selector(hook_openURL:options:completionHandler:));
@@ -640,6 +733,7 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
 }
 
 - (void)hook_setDelegate:(id<UIApplicationDelegate>)delegate {
+    GTInstallAppDelegateShortcutHook(delegate);
     if(![delegate respondsToSelector:@selector(application:configurationForConnectingSceneSession:options:)]) {
         // Fix old apps black screen when UIApplicationSupportsMultipleScenes is YES
         swizzle(UIWindow.class, @selector(makeKeyAndVisible), @selector(hook_makeKeyAndVisible));

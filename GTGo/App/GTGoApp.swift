@@ -479,8 +479,7 @@ struct RootView: View {
             switchToTab(.files)
             router.showSharedFiles = true
         case .openSubApps:
-            switchToTab(.sideload)
-            router.openSubAppsList()
+            openSubAppsListForcingPresentation()
         case .launchSubApp(let bundleID, let mode):
             switchToTab(.sideload)
             router.requestSubAppLaunch(bundleID: bundleID, mode: mode)
@@ -490,6 +489,23 @@ struct RootView: View {
     /// 处理系统分享扩展写入收件箱的文件：
     /// - 分享面板选择了子应用：把文件转交到子应用 Inbox 并自动启动该子应用；
     /// - 选择了本体（或未指定目标）：展示确认框列出将执行的操作，确认后再导入。
+    /// 快捷菜单「应用列表」：无论当前处于哪个 Tab 或正在展示其他弹层，都强制打开子应用列表抽屉。
+    private func openSubAppsListForcingPresentation() {
+        model.share = nil
+        model.chatSelection = nil
+        model.info = nil
+        model.previewURL = nil
+        model.previewImage = nil
+        router.showAccessSetup = false
+        router.showSharedFiles = false
+        router.pendingSubAppLaunch = nil
+        sideload.installChoiceRequest = nil
+        switchToTab(.sideload)
+        DispatchQueue.main.async {
+            router.showSubAppsSheet = true
+        }
+    }
+
     private func processSharedInboxIfNeeded() {
         guard !sharedInbox.isProcessing else { return }
         Task {

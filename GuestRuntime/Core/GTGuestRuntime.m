@@ -244,6 +244,7 @@ static NSString *GTPatchExecutableAndExtensions(NSString *appPath,
 
 + (void)prepareGuestBundleAtPath:(NSString *)bundlePath
                  certificateData:(nullable NSData *)certificateData
+                  privateKeyData:(nullable NSData *)privateKeyData
                         password:(nullable NSString *)password
                       completion:(void (^)(BOOL, NSString * _Nullable))completion {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -305,11 +306,7 @@ static NSString *GTPatchExecutableAndExtensions(NSString *appPath,
 #endif
                 return;
             }
-            NSString *pass = password ?: @"";
-            [SecuritySigner signWithAppURL:[NSURL fileURLWithPath:bundlePath]
-                                       key:certificateData
-                                      pass:pass
-                         completionHandler:^(BOOL success, NSError * _Nullable error) {
+            void (^signCompletion)(BOOL, NSError * _Nullable) = ^(BOOL success, NSError * _Nullable error) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     if (!success) {
                         completion(NO, error.localizedDescription ?: @"子应用签名失败");
@@ -319,7 +316,19 @@ static NSString *GTPatchExecutableAndExtensions(NSString *appPath,
                         completion(YES, nil);
                     }
                 });
-            }];
+            };
+            if (privateKeyData.length) {
+                [SecuritySigner signWithAppURL:[NSURL fileURLWithPath:bundlePath]
+                               certificateData:certificateData
+                                privateKeyData:privateKeyData
+                             completionHandler:signCompletion];
+            } else {
+                NSString *pass = password ?: @"";
+                [SecuritySigner signWithAppURL:[NSURL fileURLWithPath:bundlePath]
+                                           key:certificateData
+                                          pass:pass
+                             completionHandler:signCompletion];
+            }
         }
     });
 }

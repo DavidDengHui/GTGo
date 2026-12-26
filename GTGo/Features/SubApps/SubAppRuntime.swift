@@ -37,6 +37,12 @@ enum SubAppRuntimeError: LocalizedError {
 final class SubAppRuntime {
     static let shared = SubAppRuntime()
 
+    private struct GuestSigningMaterial {
+        let certificateData: Data
+        let privateKeyData: Data?
+        let password: String
+    }
+
     /// 全屏运行：宿主准备子应用（TweakLoader 注入 + 证书签名），写入启动状态后重启自身进入 guest。
     /// 小窗口运行：由 LiveProcess 扩展在后代进程中运行（多窗口运行时接入中）。
     func launch(_ app: SubAppRecord, mode: SubAppLaunchMode, launchURL: String? = nil) async throws {
@@ -80,10 +86,11 @@ final class SubAppRuntime {
     }
 
     private func prepareGuestBundle(at bundleURL: URL,
-                                    certificate: (data: Data, password: String)?) async throws {
+                                    certificate: GuestSigningMaterial?) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             GTGuestRuntime.prepareGuestBundle(atPath: bundleURL.path,
-                                              certificateData: certificate?.data,
+                                              certificateData: certificate?.certificateData,
+                                              privateKeyData: certificate?.privateKeyData,
                                               password: certificate?.password) { success, error in
                 if success {
                     continuation.resume()
@@ -95,12 +102,14 @@ final class SubAppRuntime {
     }
 
     /// 获取用于 guest 签名的证书。模拟器不需要签名；真机要求与 GT Go 同团队证书。
-    private func signingMaterial() async throws -> (data: Data, password: String)? {
+    private func signingMaterial() async throws -> GuestSigningMaterial? {
         #if DEBUG
         let env = ProcessInfo.processInfo.environment
         if let path = env["GT_GUEST_CERT_PATH"], !path.isEmpty,
            let data = FileManager.default.contents(atPath: path) {
-            return (data, env["GT_GUEST_CERT_PASSWORD"] ?? "")
+            return GuestSigningMaterial(certificateData: data,
+                                        privateKeyData: nil,
+                                        password: env["GT_GUEST_CERT_PASSWORD"] ?? "")
         }
         #endif
         #if targetEnvironment(simulator)
@@ -115,7 +124,10 @@ final class SubAppRuntime {
             throw SubAppRuntimeError.signingTeamMismatch(host: hostTeam, account: account.teamIdentifier)
         }
         do {
-            return try await SideloadManager.shared.ensureGuestSigningCertificate()
+            let material = try await SideloadManager.shared.ensureGuestSigningCertificate()
+            return GuestSigningMaterial(certificateData: material.certificateData,
+                                        privateKeyData: material.privateKeyData,
+                                        password: material.password)
         } catch {
             let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             throw SubAppRuntimeError.preparationFailed("签名证书准备失败：\(reason)")

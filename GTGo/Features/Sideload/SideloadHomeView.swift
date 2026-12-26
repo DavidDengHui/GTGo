@@ -778,24 +778,24 @@ struct SideloadSettingsView: View {
                                 .lineLimit(1)
                         }
                         Spacer(minLength: 4)
-                        if cert.isImported {
-                            HStack(spacing: 12) {
-                                Button {
-                                    if let url = manager.exportCertificate(cert) {
-                                        exportedCertificate = ExportedCertificate(url: url)
-                                    } else {
-                                        alertTitle = "证书"
-                                        alertMessage = "无法导出该证书文件。"
-                                    }
-                                } label: {
-                                    Image(systemName: "square.and.arrow.up")
-                                        .font(.body.weight(.medium))
-                                        .foregroundStyle(Theme.accent)
-                                        .frame(width: 30, height: 30)
-                                        .contentShape(Rectangle())
+                        HStack(spacing: 12) {
+                            Button {
+                                if let url = manager.exportCertificate(cert) {
+                                    exportedCertificate = ExportedCertificate(url: url)
+                                } else {
+                                    alertTitle = "证书"
+                                    alertMessage = "无法导出该证书文件。"
                                 }
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel("导出证书")
+                            } label: {
+                                Image(systemName: "square.and.arrow.up")
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(Theme.accent)
+                                    .frame(width: 30, height: 30)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("导出证书")
+                            if cert.isImported {
                                 Button(role: .destructive) {
                                     pendingDeleteCertificate = cert
                                 } label: {

@@ -627,6 +627,16 @@ final class AppUpdateService: ObservableObject {
 
     /// 按运行环境识别侧载工具并安装：只发现一个时直接使用；
     /// 发现多个时弹窗让用户选择用哪个安装；均不可用时打开 IPA 下载链接。
+    /// 当前安装是否来自可自更新的 GT Go（带侧载功能、原始包名、非外部 LiveContainer）。
+    static var supportsSelfUpdateChannel: Bool {
+        guard !AppEnvironment.isLiveContainer else { return false }
+        let profile = SelfAppProfile.current()
+        let bundleID = Bundle.main.bundleIdentifier ?? ""
+        let profileID = profile.bundleIdentifier ?? bundleID
+        return bundleID.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame
+            && profileID.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame
+    }
+
     @MainActor
     func install(ipaURLString rawURL: String) {
         // 通用下载（LiveContainer / AltStore / 直接下载）始终使用带版本号文件名的资产；
@@ -634,6 +644,11 @@ final class AppUpdateService: ObservableObject {
         let urls = updateDownloadURLs(rawURL: rawURL)
         let ipaURLString = urls.general
         let sideStoreIPA = urls.sideStore
+        // 渠道判断：安装了带侧载功能的独立版 GT Go 时，直接使用 GT Go 自更新（自续签）安装自己。
+        if Self.supportsSelfUpdateChannel {
+            runSelfUpdate(rawURL: rawURL, downloadURLString: ipaURLString)
+            return
+        }
         guard let ipa = URL(string: ipaURLString) else { return }
         let encoded = ipaURLString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ipaURLString
         let sideStoreEncoded = sideStoreIPA.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? sideStoreIPA
@@ -656,6 +671,40 @@ final class AppUpdateService: ObservableObject {
             return
         }
         presentInstallerChooser(channels: channels, ipaURLString: ipaURLString)
+    }
+
+    /// 使用 GT Go 内置侧载能力下载 appcast IPA、重签并覆盖安装自身。
+    @MainActor
+    private func runSelfUpdate(rawURL: String, downloadURLString: String) {
+        beginInstall("正在准备 GT Go 自更新…")
+        Task { @MainActor in
+            let progressTask = Task { @MainActor in
+                while !Task.isCancelled {
+                    if let text = SideloadManager.shared.busyText, !text.isEmpty {
+                        self.updateInstallStatus(text)
+                    }
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                }
+            }
+            let ok = await SideloadManager.shared.renewSelf(silent: false)
+            progressTask.cancel()
+            endInstall()
+            if ok {
+                let message = SideloadManager.shared.statusMessage ?? "已安装新版本，请重新打开应用后生效。"
+                let alert = UIAlertController(title: "更新完成", message: message, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "好", style: .default))
+                if let top = Self.topViewController() {
+                    top.present(alert, animated: true)
+                }
+            } else {
+                let message = SideloadManager.shared.errorMessage ?? "GT Go 自更新失败。"
+                SideloadManager.shared.errorMessage = nil
+                self.failInstall(title: "GT Go 自更新失败",
+                                 message: message,
+                                 downloadURL: downloadURLString,
+                                 retry: { [weak self] in self?.install(ipaURLString: rawURL) })
+            }
+        }
     }
 
     @MainActor

@@ -25,9 +25,12 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)setGuestCertificatePassword:(NSString *)password;
 
 /// 给子应用打 TweakLoader 注入补丁并（如提供证书）签名。
+/// certificateData + privateKeyData 为证书 DER 与私钥 DER（直接创建 SecIdentity）；
+/// 仅提供 certificateData + password 时按 PKCS#12 导入。
 /// completion 始终在主线程回调。
 + (void)prepareGuestBundleAtPath:(NSString *)bundlePath
                  certificateData:(nullable NSData *)certificateData
+                  privateKeyData:(nullable NSData *)privateKeyData
                         password:(nullable NSString *)password
                       completion:(void (^)(BOOL success, NSString * _Nullable error))completion;
 

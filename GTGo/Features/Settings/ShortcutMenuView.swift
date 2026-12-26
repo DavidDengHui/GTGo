@@ -12,6 +12,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
     case selfFieldwork
     case location
     case renew
+    case appList
 
     var id: String { rawValue }
 
@@ -28,6 +29,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .selfFieldwork: return "移动签到"
         case .location: return "位置模拟"
         case .renew: return "一键续签"
+        case .appList: return "应用列表"
         }
     }
 
@@ -44,6 +46,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .selfFieldwork: return "figure.walk"
         case .location: return "location"
         case .renew: return "arrow.triangle.2.circlepath"
+        case .appList: return "square.grid.2x2.fill"
         }
     }
 
@@ -52,7 +55,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .latestChat, .latestProcess, .latestMedia, .browse: return .files
         case .search, .favorites: return .files
         case .web, .selfFieldwork: return .attendance
-        case .quickAttendance: return nil
+        case .quickAttendance, .appList: return nil
         case .location: return .location
         case .renew: return .sideload
         }
@@ -70,6 +73,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .browse: return .browse
         case .selfFieldwork: return .openHCMPage(.mobileSignIn)
         case .renew: return .renewSideload(bundleID: SideloadQuickTarget.current)
+        case .appList: return .openSubApps
         case .web, .location, .quickAttendance: return nil
         }
     }

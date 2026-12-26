@@ -210,9 +210,51 @@ enum SideloadStore {
                 isImported: url.lastPathComponent.hasPrefix("imported-")
             )
         }
-        return infos.sorted { lhs, rhs in
-            if lhs.isImported != rhs.isImported { return lhs.isImported }
+        // 同一证书（相同序列号）可能在账号证书与导入 P12 中各存一份，按序列号去重并优先保留账号证书。
+        let preferred = infos.sorted { lhs, rhs in
+            if lhs.isImported != rhs.isImported { return !lhs.isImported }
             return (lhs.expiryDate ?? .distantPast) > (rhs.expiryDate ?? .distantPast)
+        }
+        var result: [SideloadCertificateInfo] = []
+        var indexBySerial: [String: Int] = [:]
+        for info in preferred {
+            let key = info.serialNumber.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if key.isEmpty || key == "-" {
+                result.append(info)
+                continue
+            }
+            if let index = indexBySerial[key] {
+                if result[index].isImported && !info.isImported {
+                    result[index] = info
+                }
+                continue
+            }
+            indexBySerial[key] = result.count
+            result.append(info)
+        }
+        return result.sorted { lhs, rhs in
+            if lhs.isImported != rhs.isImported { return !lhs.isImported }
+            return (lhs.expiryDate ?? .distantPast) > (rhs.expiryDate ?? .distantPast)
+        }
+    }
+
+    /// 删除与 keptSerial 相同序列号的多余证书文件（保留 keepFileName 与 accounts 引用中的文件）。
+    static func removeDuplicateCertificates(keepingSerial serial: String,
+                                            keepFileName: String,
+                                            protectedFileNames: Set<String>) {
+        guard !serial.isEmpty, let dir = try? certificateDirectory(),
+              let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else {
+            return
+        }
+        for url in files where url.pathExtension.lowercased() == "p12" {
+            let name = url.lastPathComponent
+            if name == keepFileName || protectedFileNames.contains(name) { continue }
+            guard let data = try? Data(contentsOf: url),
+                  let keyStore = try? KeyStore(p12Data: data),
+                  keyStore.certificate.serialNumberHex.caseInsensitiveCompare(serial) == .orderedSame else {
+                continue
+            }
+            try? FileManager.default.removeItem(at: url)
         }
     }
 

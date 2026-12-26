@@ -502,6 +502,8 @@ final class SideloadManager: ObservableObject {
             activeAccountID = account.id
             UserDefaults.standard.set(account.id.uuidString, forKey: Self.activeAccountIDKey)
             try SideloadStore.saveAccounts(accounts)
+            pruneDuplicateCertificates(keepingFileName: p12Name,
+                                       serial: account.certificateSerial ?? result.keyStore.certificate.serialNumberHex)
             reloadLocalCertificates()
             statusMessage = "已登录 \(account.displayName)（\(account.teamName)）"
             if notificationsEnabled { requestNotificationPermissionIfNeeded() }
@@ -523,8 +525,9 @@ final class SideloadManager: ObservableObject {
     }
 
     /// 子应用运行签名：复用当前账号证书；若尚未签发则到开发者门户创建/复用证书。
-    /// 不创建 App ID，不占用签名名额。返回带临时密码的 P12 数据。
-    func ensureGuestSigningCertificate() async throws -> (data: Data, password: String) {
+    /// 不创建 App ID，不占用签名名额。优先返回证书 DER + 私钥 DER 直接创建 SecIdentity，
+    /// 避免自建 PKCS#12 被 Security 框架拒绝；password 仅作为 guest JITLess 模式标记。
+    func ensureGuestSigningCertificate() async throws -> (certificateData: Data, privateKeyData: Data?, password: String) {
         guard let account = activeAccount else {
             throw SideloadUserError("请先在侧载设置中登录 Apple ID。")
         }
@@ -563,11 +566,26 @@ final class SideloadManager: ObservableObject {
                 if let idx = accounts.firstIndex(where: { $0.id == stored.id }) { accounts[idx] = stored }
                 try SideloadStore.saveAccounts(accounts)
             }
+            pruneDuplicateCertificates(keepingFileName: p12Name,
+                                       serial: ensured.keyStore.certificate.serialNumberHex)
             keyStore = ensured.keyStore
         }
-        let password = UUID().uuidString
-        let p12 = try keyStore.exportP12(password: password)
-        return (p12, password)
+        guard let certificateData = keyStore.certificate.data, !certificateData.isEmpty else {
+            throw SideloadUserError("签名证书数据无效，请重新登录或重新导入证书。")
+        }
+        guard !keyStore.privateKey.isEmpty else {
+            throw SideloadUserError("签名私钥缺失，请重新登录或重新导入证书。")
+        }
+        return (certificateData, keyStore.privateKey, "gtgo-guest-identity")
+    }
+
+    /// 登录/续签保存新证书后，清理同序列号的多余证书文件，避免列表重复显示。
+    private func pruneDuplicateCertificates(keepingFileName: String, serial: String) {
+        let protected = Set(accounts.compactMap { $0.certificateFileName })
+        SideloadStore.removeDuplicateCertificates(keepingSerial: serial,
+                                                  keepFileName: keepingFileName,
+                                                  protectedFileNames: protected)
+        reloadLocalCertificates()
     }
 
     /// 导出当前账号的 P12 证书到临时文件供分享/备份。
@@ -2594,6 +2612,8 @@ final class SideloadManager: ObservableObject {
                 if let idx = accounts.firstIndex(where: { $0.id == stored.id }) { accounts[idx] = stored }
                 try SideloadStore.saveAccounts(accounts)
             }
+            pruneDuplicateCertificates(keepingFileName: p12Name,
+                                       serial: ensured.keyStore.certificate.serialNumberHex)
 
             busyText = "正在获取 GT Go 安装包…"
             guard let info = await AppUpdateService.shared.infoForSelfRenew(),
