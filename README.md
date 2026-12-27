@@ -123,7 +123,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.17.6-beta.210（Build 210，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.17.7-beta.211（Build 211，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.17.7 修复与增强：借鉴 SideStore 重做已安装应用详情与长按操作——详情展示应用头部、状态、版本、签名账号/团队名称/团队 ID、有效期/刷新时间/安装时间、可执行文件、Application ID、商店区域，新增可展开的 Provisioning Profile 详情（名称/UUID/团队/Application ID/创建与到期时间/平台/登记设备数/调试权限/完整字段）、Info.plist 全键值查看器、App Extensions 列表与扩展 Info.plist、应用包内容浏览器、数据文件夹入口；操作区新增打开应用、刷新/续签、重新签名、本地副本重新安装、备份已签应用包（ZIP 至 Documents/GTGoAppBackups）、卸载。本机应用列表长按/省略号菜单与独立应用列表长按菜单同步加入应用信息、描述文件、浏览应用包内容、备份应用包等入口。受限于 iOS 沙箱未移植 JIT 调试附加、桌面图标替换与停用操作。
 
 6.17.6 修复与增强：商店应用账户与区域识别增强——`WQCompat`/`gt_ls_proxy_info` 增加 `bundleURL`、`storeFront`/`storefrontId`、Apple ID/DSID 代理 selector 与 KVC 回退，`GTMetadataSerialize` 补充账户字段并保留 description 供邮箱提取；`SideloadManager` 读取 iTunesMetadata 时增加 Data 容器、Bundle 父目录、标准 `/private/var/.../Bundle/Application/<UUID>` 多路径回退并先用 LaunchServices 解析缺失的 bundlePath，账户解析支持 `_` 前缀键与邮箱正则，新增 `storeFront` 商店区域字段并在 Apple ID 未知时至少显示区域（如中国区 143465）。独立应用图标修复——`AppIconStore` 按当前区域→国区→港区→台湾→美区→泰区→日/韩/新/英/加/澳/德等商店依次匹配缺失图标；本机应用长按菜单与操作菜单新增「打开应用」。
 

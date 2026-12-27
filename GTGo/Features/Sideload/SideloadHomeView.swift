@@ -15,6 +15,9 @@ struct SideloadHomeView: View {
     @State private var showSources = false
     @State private var selectedItemID: UUID?
     @State private var selectedInstalledBundleID: String?
+    @State private var profileSheetApp: InstalledDeviceApp?
+    @State private var bundleSheetApp: InstalledDeviceApp?
+    @State private var backupNotice: String?
     @State private var pendingUninstallApp: InstalledDeviceApp?
     @State private var subAppCompatibilityTarget: SubAppRecord?
 
@@ -192,6 +195,20 @@ struct SideloadHomeView: View {
             set: { selectedInstalledBundleID = $0?.bundleIdentifier }
         )) { app in
             InstalledSideloadAppDetailView(manager: manager, bundleID: app.bundleIdentifier)
+        }
+        .sheet(item: $profileSheetApp) { app in
+            InstalledAppProfileSheet(manager: manager, app: app)
+        }
+        .sheet(item: $bundleSheetApp) { app in
+            InstalledAppBundleSheet(manager: manager, app: app)
+        }
+        .alert("应用备份", isPresented: Binding(
+            get: { backupNotice != nil },
+            set: { if !$0 { backupNotice = nil } }
+        )) {
+            Button("好", role: .cancel) { backupNotice = nil }
+        } message: {
+            Text(backupNotice ?? "")
         }
         .confirmationDialog(
             pendingUninstallApp.map { "卸载「\($0.name)」？" } ?? "卸载应用？",
@@ -440,6 +457,26 @@ struct SideloadHomeView: View {
                 Label("打开应用", systemImage: "arrow.up.forward.app")
             }
             Button {
+                selectedInstalledBundleID = app.bundleIdentifier
+            } label: {
+                Label("应用信息", systemImage: "info.circle")
+            }
+            Button {
+                profileSheetApp = app
+            } label: {
+                Label("描述文件", systemImage: "doc.text.below.ecg")
+            }
+            Button {
+                bundleSheetApp = app
+            } label: {
+                Label("浏览应用包内容", systemImage: "shippingbox")
+            }
+            Button {
+                backupInstalledApp(app)
+            } label: {
+                Label("备份应用包", systemImage: "archivebox")
+            }
+            Button {
                 Task { _ = await manager.renewInstalledApp(app) }
             } label: {
                 Label("续签", systemImage: "arrow.triangle.2.circlepath")
@@ -489,6 +526,17 @@ struct SideloadHomeView: View {
 
     private func sendToHomeScreen(_ app: SubAppRecord) {
         SubAppShortcutPresenter.presentModeChooser(for: app)
+    }
+
+    private func backupInstalledApp(_ app: InstalledDeviceApp) {
+        Task {
+            let result = await manager.backupInstalledApp(app)
+            if let path = result.path {
+                backupNotice = "已备份应用包到：\n\(path)"
+            } else {
+                backupNotice = result.error ?? "备份失败"
+            }
+        }
     }
 
     private func saveSubAppIcon(_ app: SubAppRecord) {
@@ -2080,11 +2128,28 @@ struct InstalledSideloadAppDetailView: View {
     let bundleID: String
     @Environment(\.dismiss) private var dismiss
     @State private var showUninstallConfirm = false
+    @State private var showDataBrowser = false
+    @State private var bundleURL: URL?
+    @State private var infoPlist: [String: Any]?
+    @State private var profile: InstalledAppProfileDetails?
+    @State private var extensions: [InstalledAppExtensionInfo] = []
+    @State private var backupNotice: String?
 
     private var app: InstalledDeviceApp? {
         manager.installedApps.first {
             $0.bundleIdentifier.caseInsensitiveCompare(bundleID) == .orderedSame
         }
+    }
+
+    private var inspectionKey: String {
+        guard let app else { return bundleID }
+        return [
+            bundleID,
+            app.path,
+            app.version,
+            app.shortVersion,
+            String(app.profileExpiration?.timeIntervalSince1970 ?? 0)
+        ].joined(separator: "|")
     }
 
     var body: some View {
@@ -2093,19 +2158,142 @@ struct InstalledSideloadAppDetailView: View {
                 if let app {
                     let isSelf = app.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame
                     Section {
-                        CompatLabeledContent("名称", value: app.name)
-                        CompatLabeledContent("Bundle ID", value: app.bundleIdentifier)
-                        CompatLabeledContent("版本", value: app.shortVersion.isEmpty ? (app.version.isEmpty ? "—" : app.version) : app.shortVersion)
+                        HStack(spacing: 14) {
+                            AppIconView(image: manager.installedAppIcon(for: app),
+                                        name: app.name, size: 60, fontSize: 24, cornerRadius: 14)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(app.name)
+                                    .font(.title3.weight(.semibold))
+                                Text(app.bundleIdentifier)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                                if isSelf {
+                                    Text("当前运行的 GT Go")
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+
+                    Section {
+                        CompatLabeledContent("状态", value: statusText(app))
+                        CompatLabeledContent("版本", value: versionText(app))
                         CompatLabeledContent("签名账号", value: manager.ownerAppleID(for: app) ?? app.ownerAppleID ?? "未知")
                         if app.channel == .appStore, let region = AppStoreRegion.displayName(for: app.storeFront) {
                             CompatLabeledContent("商店区域", value: region)
                         }
-                        if let team = app.teamIdentifier, !team.isEmpty {
-                            CompatLabeledContent("签名团队", value: team)
+                        if let teamName = profile?.teamName, !teamName.isEmpty {
+                            CompatLabeledContent("团队名称", value: teamName)
+                        }
+                        if let team = profile?.teamID ?? app.teamIdentifier, !team.isEmpty {
+                            CompatLabeledContent("团队 ID", value: team)
                         }
                         CompatLabeledContent("有效期", value: installedExpiryText(app))
+                        if let created = profile?.creationDate {
+                            CompatLabeledContent("刷新时间", value: InstalledAppInspector.formattedDate(created))
+                        }
+                        if let installed = app.installDate {
+                            CompatLabeledContent("安装时间", value: InstalledAppInspector.formattedDate(installed))
+                        }
+                        if let executable = infoPlist?["CFBundleExecutable"] as? String, !executable.isEmpty {
+                            CompatLabeledContent("可执行文件", value: executable)
+                        }
+                        if let appID = profile?.applicationIdentifier, !appID.isEmpty {
+                            CompatLabeledContent("Application ID", value: appID)
+                        }
                     } header: {
-                        Text("已安装应用")
+                        Text("General Metadata")
+                    }
+
+                    Section {
+                        if let profile {
+                            NavigationLink {
+                                InstalledAppProfileDetailView(appName: app.name, details: profile)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(profile.name)
+                                        .foregroundStyle(.primary)
+                                    if let uuid = profile.uuid {
+                                        Text("UUID: \(uuid)")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                            }
+                        } else {
+                            Text("未读取到描述文件")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    } header: {
+                        Text("Provisioning Profile（已重签）")
+                    }
+
+                    Section {
+                        if let infoPlist {
+                            NavigationLink {
+                                InstalledAppPlistView(title: "Info.plist", plist: infoPlist)
+                            } label: {
+                                Text("查看 Info.plist（\(infoPlist.count) 个键）")
+                            }
+                        } else {
+                            Text("未读取到 Info.plist")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    } header: {
+                        Text("Info.plist（已重签）")
+                    }
+
+                    Section {
+                        if extensions.isEmpty {
+                            Text("无 App Extension")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(extensions) { ext in
+                                NavigationLink {
+                                    InstalledAppExtensionDetailView(ext: ext)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(ext.name)
+                                            .foregroundStyle(.primary)
+                                        Text(ext.bundleIdentifier)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                        if !ext.version.isEmpty {
+                                            Text("版本 \(ext.version)\(ext.build.isEmpty ? "" : " (\(ext.build))")")
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } header: {
+                        Text("App Extensions")
+                    }
+
+                    Section {
+                        if let bundleURL {
+                            NavigationLink {
+                                InstalledAppBundleBrowserView(bundleURL: bundleURL, title: app.name)
+                            } label: {
+                                Label("浏览应用包内容", systemImage: "folder")
+                            }
+                        }
+                        Button {
+                            showDataBrowser = true
+                        } label: {
+                            Label("查看数据文件夹", systemImage: "internaldrive")
+                        }
+                    } header: {
+                        Text("Resources")
                     }
 
                     Section {
@@ -2114,16 +2302,43 @@ struct InstalledSideloadAppDetailView: View {
                         } label: {
                             Label("打开应用", systemImage: "arrow.up.forward.app")
                         }
-                        Button {
-                            Task { _ = await manager.renewInstalledApp(app) }
-                        } label: {
-                            HStack(spacing: 8) {
-                                if manager.isBusy {
-                                    ProgressView().controlSize(.small)
+                        if app.channel != .appStore {
+                            Button {
+                                Task { _ = await manager.renewInstalledApp(app) }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    if manager.isBusy {
+                                        ProgressView().controlSize(.small)
+                                    }
+                                    Label(isSelf ? "续签本机 GT Go" : "刷新 / 续签",
+                                          systemImage: "arrow.triangle.2.circlepath")
                                 }
-                                Label(isSelf ? "续签本机 GT Go" : "续签并覆盖安装",
-                                      systemImage: "arrow.triangle.2.circlepath")
                             }
+                            .disabled(manager.isBusy)
+                            Button {
+                                Task { _ = await manager.renewInstalledApp(app) }
+                            } label: {
+                                Label("重新签名", systemImage: "signature")
+                            }
+                            .disabled(manager.isBusy)
+                            Button {
+                                Task { _ = await manager.renewInstalledApp(app) }
+                            } label: {
+                                Label("重新安装（本地副本）", systemImage: "arrow.clockwise.circle")
+                            }
+                            .disabled(manager.isBusy)
+                        }
+                        Button {
+                            Task {
+                                let result = await manager.backupInstalledApp(app)
+                                if let path = result.path {
+                                    backupNotice = "已备份应用包到：\n\(path)"
+                                } else {
+                                    backupNotice = result.error ?? "备份失败"
+                                }
+                            }
+                        } label: {
+                            Label("备份应用包（ZIP 到 Documents）", systemImage: "archivebox")
                         }
                         .disabled(manager.isBusy)
                         Button(role: .destructive) {
@@ -2157,8 +2372,16 @@ struct InstalledSideloadAppDetailView: View {
                 }
             }
         }
-        .compatSheetDetentsMediumLarge()
+        .compatSheetDetentsLarge()
         .compatSheetDragIndicator()
+        .task(id: inspectionKey) {
+            loadInspection()
+        }
+        .sheet(isPresented: $showDataBrowser) {
+            if let app {
+                AppDataBrowserView(app: app)
+            }
+        }
         .confirmationDialog("卸载「\(app?.name ?? "")」？",
                             isPresented: $showUninstallConfirm,
                             titleVisibility: .visible) {
@@ -2176,6 +2399,52 @@ struct InstalledSideloadAppDetailView: View {
                  ? "将卸载当前正在运行的 GT Go，卸载完成后应用会退出；数据将一并移除。"
                  : "将卸载该应用并移除其应用数据，且无法恢复。")
         }
+        .alert("应用备份", isPresented: Binding(
+            get: { backupNotice != nil },
+            set: { if !$0 { backupNotice = nil } }
+        )) {
+            Button("好", role: .cancel) { backupNotice = nil }
+        } message: {
+            Text(backupNotice ?? "")
+        }
+    }
+
+    private func loadInspection() {
+        guard let app else {
+            bundleURL = nil
+            infoPlist = nil
+            profile = nil
+            extensions = []
+            return
+        }
+        guard let url = manager.installedAppBundleURL(for: app) else {
+            bundleURL = nil
+            infoPlist = nil
+            profile = nil
+            extensions = []
+            return
+        }
+        bundleURL = url
+        let inspection = InstalledAppInspector.inspect(bundleAt: url)
+        infoPlist = inspection.infoPlist
+        profile = inspection.profile
+        extensions = inspection.extensions
+    }
+
+    private func versionText(_ app: InstalledDeviceApp) -> String {
+        let short = app.shortVersion.trimmingCharacters(in: .whitespacesAndNewlines)
+        let build = app.version.trimmingCharacters(in: .whitespacesAndNewlines)
+        if short.isEmpty && build.isEmpty { return "—" }
+        if short.isEmpty { return build }
+        if build.isEmpty || build == short { return short }
+        return "\(short) (\(build))"
+    }
+
+    private func statusText(_ app: InstalledDeviceApp) -> String {
+        guard let date = app.profileExpiration ?? (app.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame ? SelfAppProfile.current().expirationDate : nil) else {
+            return "已安装（描述文件未知）"
+        }
+        return date > Date() ? "Active" : "已过期"
     }
 
     private func installedExpiryText(_ app: InstalledDeviceApp) -> String {
@@ -2306,7 +2575,7 @@ private func sourceTintColor(_ app: AltStoreApp) -> Color {
     return Theme.accent
 }
 
-private struct AppIconView: View {
+struct AppIconView: View {
     let image: UIImage?
     let name: String
     var size: CGFloat = 36
@@ -2365,6 +2634,10 @@ struct InstalledAppsSheet: View {
     @State private var sortKey: SortKey = .installDate
     @State private var sortDescending = true
     @State private var browsingApp: InstalledDeviceApp?
+    @State private var detailApp: InstalledDeviceApp?
+    @State private var profileApp: InstalledDeviceApp?
+    @State private var bundleApp: InstalledDeviceApp?
+    @State private var backupNotice: String?
     @State private var pendingLeftoverDeletion: InstalledDeviceApp?
 
     @State private var isSelecting = false
@@ -2738,6 +3011,23 @@ struct InstalledAppsSheet: View {
             .sheet(item: $browsingApp) { app in
                 AppDataBrowserView(app: app)
             }
+            .sheet(item: $detailApp) { app in
+                InstalledSideloadAppDetailView(manager: manager, bundleID: app.bundleIdentifier)
+            }
+            .sheet(item: $profileApp) { app in
+                InstalledAppProfileSheet(manager: manager, app: app)
+            }
+            .sheet(item: $bundleApp) { app in
+                InstalledAppBundleSheet(manager: manager, app: app)
+            }
+            .alert("应用备份", isPresented: Binding(
+                get: { backupNotice != nil },
+                set: { if !$0 { backupNotice = nil } }
+            )) {
+                Button("好", role: .cancel) { backupNotice = nil }
+            } message: {
+                Text(backupNotice ?? "")
+            }
             .confirmationDialog("卸载所选应用？",
                                 isPresented: $pendingBatchUninstall,
                                 titleVisibility: .visible) {
@@ -2872,9 +3162,31 @@ struct InstalledAppsSheet: View {
                                     }
                                 }
                                 Button {
+                                    detailApp = app
+                                } label: {
+                                    Label("应用信息", systemImage: "info.circle")
+                                }
+                                Button {
                                     browsingApp = app
                                 } label: {
                                     Label("查看数据文件夹", systemImage: "folder")
+                                }
+                                Button {
+                                    bundleApp = app
+                                } label: {
+                                    Label("浏览应用包内容", systemImage: "shippingbox")
+                                }
+                                if !app.isLeftoverData {
+                                    Button {
+                                        profileApp = app
+                                    } label: {
+                                        Label("描述文件", systemImage: "doc.text.below.ecg")
+                                    }
+                                    Button {
+                                        backupApp(app)
+                                    } label: {
+                                        Label("备份应用包", systemImage: "archivebox")
+                                    }
                                 }
                                 if app.isLeftoverData {
                                     Button(role: .destructive) {
@@ -2916,9 +3228,31 @@ struct InstalledAppsSheet: View {
                             }
                         }
                         Button {
+                            detailApp = app
+                        } label: {
+                            Label("应用信息", systemImage: "info.circle")
+                        }
+                        Button {
                             browsingApp = app
                         } label: {
                             Label("查看数据文件夹", systemImage: "folder")
+                        }
+                        Button {
+                            bundleApp = app
+                        } label: {
+                            Label("浏览应用包内容", systemImage: "shippingbox")
+                        }
+                        if !app.isLeftoverData {
+                            Button {
+                                profileApp = app
+                            } label: {
+                                Label("描述文件", systemImage: "doc.text.below.ecg")
+                            }
+                            Button {
+                                backupApp(app)
+                            } label: {
+                                Label("备份应用包", systemImage: "archivebox")
+                            }
                         }
                         if app.isLeftoverData {
                             Button(role: .destructive) {
@@ -3061,6 +3395,17 @@ struct InstalledAppsSheet: View {
             cacheSelection.remove(item.id)
         } else {
             cacheSelection.insert(item.id)
+        }
+    }
+
+    private func backupApp(_ app: InstalledDeviceApp) {
+        Task {
+            let result = await manager.backupInstalledApp(app)
+            if let path = result.path {
+                backupNotice = "已备份应用包到：\n\(path)"
+            } else {
+                backupNotice = result.error ?? "备份失败"
+            }
         }
     }
 

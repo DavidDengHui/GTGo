@@ -341,15 +341,9 @@ final class SideloadManager: ObservableObject {
         if let backup = SideloadStore.appBackupURL(for: app.bundleIdentifier) {
             candidates.append(backup.path)
         }
-        let key = app.bundleIdentifier.lowercased()
-        if let cached = externalIconBundleCache[key] {
-            if !candidates.contains(cached.path) { candidates.append(cached.path) }
-        } else if !externalIconLookupAttempted.contains(key) {
-            externalIconLookupAttempted.insert(key)
-            if let external = findExternalCachedAppBundle(for: app.bundleIdentifier) {
-                externalIconBundleCache[key] = external
-                if !candidates.contains(external.path) { candidates.append(external.path) }
-            }
+        if let external = externalCachedBundleURLIfNeeded(for: app.bundleIdentifier),
+           !candidates.contains(external.path) {
+            candidates.append(external.path)
         }
         for path in candidates {
             if let image = Self.iconImageFromBundle(at: path, preferredName: app.iconName) {
@@ -357,6 +351,67 @@ final class SideloadManager: ObservableObject {
             }
         }
         return AppIconStore.shared.icon(for: app.bundleIdentifier)
+    }
+
+    private func externalCachedBundleURLIfNeeded(for bundleID: String) -> URL? {
+        let key = bundleID.lowercased()
+        if let cached = externalIconBundleCache[key] { return cached }
+        guard !externalIconLookupAttempted.contains(key) else { return nil }
+        externalIconLookupAttempted.insert(key)
+        if let external = findExternalCachedAppBundle(for: bundleID) {
+            externalIconBundleCache[key] = external
+            return external
+        }
+        return nil
+    }
+
+    /// 已安装应用的可读包路径：优先安装路径，其次本机已签副本与 SideStore 缓存。
+    func installedAppBundleURL(for app: InstalledDeviceApp) -> URL? {
+        let sandbox = SandboxEscape.shared()
+        if !app.path.isEmpty {
+            _ = sandbox.grantAccess(app.path)
+            let bundleURL = URL(fileURLWithPath: app.path, isDirectory: true)
+            let infoURL = bundleURL.appendingPathComponent("Info.plist")
+            if FileManager.default.fileExists(atPath: infoURL.path)
+                || sandbox.grantAccess(infoURL.path) {
+                return bundleURL
+            }
+        }
+        if let backup = SideloadStore.appBackupURL(for: app.bundleIdentifier) {
+            return backup
+        }
+        return externalCachedBundleURLIfNeeded(for: app.bundleIdentifier)
+    }
+
+    /// 将已安装/已签副本或 SideStore 缓存的应用包压缩备份到 Documents/GTGoAppBackups。
+    func backupInstalledApp(_ app: InstalledDeviceApp) async -> (path: String?, error: String?) {
+        guard let bundleURL = installedAppBundleURL(for: app) else {
+            return (nil, "未找到可备份的应用包。")
+        }
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            return (nil, "无法访问 Documents 目录。")
+        }
+        let directory = documents.appendingPathComponent("GTGoAppBackups", isDirectory: true)
+        let fm = FileManager.default
+        do {
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true,
+                                   attributes: [.protectionKey: FileProtectionType.complete,
+                                                .posixPermissions: 0o700])
+            let cleaned = app.name.replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: ":", with: "_")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let baseName = cleaned.isEmpty ? app.bundleIdentifier : cleaned
+            let version = app.shortVersion.isEmpty ? app.version : app.shortVersion
+            let suffix = version.isEmpty ? "" : "-\(version)"
+            let dest = directory.appendingPathComponent("\(baseName)\(suffix).zip")
+            try await Task.detached(priority: .utility) {
+                if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+                try ZipWriter.zip(directory: bundleURL, to: dest)
+            }.value
+            return (dest.path, nil)
+        } catch {
+            return (nil, "备份失败：\(error.localizedDescription)")
+        }
     }
 
     private nonisolated static func iconImageFromBundle(at path: String, preferredName: String?) -> UIImage? {

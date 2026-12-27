@@ -106,6 +106,13 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.17.7 SideStore 风格应用详情与操作
+
+- 新增 `InstalledAppInspector.swift`：`InstalledAppProfileDetails`/`InstalledAppExtensionInfo`/`InstalledAppInspection` 解析 embedded.mobileprovision（名称、UUID、团队名称/ID、Application ID、创建/到期时间、Platform、登记设备数、get-task-allow 与原始字段）、Bundle Info.plist、`PlugIns/*.appex` 扩展；视图含 `InstalledAppProfileDetailView`/`InstalledAppProfileSheet`、`InstalledAppPlistView`（全部键值、可选中）、`InstalledAppExtensionDetailView`、`InstalledAppBundleBrowserView`/`InstalledAppBundleSheet`（复用 `AppModel(externalContainerURL:)` 与 `BrowserView` 浏览应用包内容）。
+- `SideloadManager.installedAppBundleURL(for:)` 按安装路径→本机已签副本 `AppBackups/<bundleID>/App.app`→SideStore 缓存解析可读应用包；`backupInstalledApp(_:)` 用 `ZipWriter.zip` 异步导出已签应用包到 `Documents/GTGoAppBackups/<名称>-<版本>.zip`。
+- `InstalledSideloadAppDetailView` 重写为 SideStore 风格：应用头部、General Metadata（状态、版本、签名账号、商店区域、团队名称/ID、有效期、刷新/安装时间、可执行文件、Application ID）、Provisioning Profile（已重签）导航、Info.plist（已重签）导航、App Extensions、Resources（浏览应用包内容/查看数据文件夹）、操作（打开应用、刷新/续签、重新签名、本地副本重新安装、备份应用包 ZIP、卸载）。
+- `InstalledAppsSheet` 长按菜单与省略号菜单、`SideloadHomeView.installedRow` 长按菜单新增「应用信息」「描述文件」「浏览应用包内容」「备份应用包」等入口并绑定对应 sheet；未移植依赖电脑调试器的 JIT 附加、需目标 App 支持 alternate icon 的换图标，以及 SideStore 专属的停用操作。
+
 ### 6.17.6 商店归属、区域图标与本机应用长按启动
 
 - 商店账户/区域解析：`WQCompat.gt_ls_proxy_info` 通过 `bundleURL` 记录 `bundlePath`，新增 `storeFront`/`storeFrontIdentifier`/`storefrontId`/`storefront` 与 Apple ID/DSID selector 和 KVC 回退，并先尝试 selector 调 `iTunesMetadata`/`_iTunesMetadata`/`storeMetadata`；`GTMetadataSerialize` 增加 appleAccountName/appleIdEmail/purchaserEmail/storefrontId 等 commonKeys，并在有字段时附加 `description` 供邮箱正则兜底。`SideloadManager.metadataCandidates` 覆盖数据容器、Bundle 父目录与 `.app` 内，以及 `/private/var/(mobile/)?containers/Bundle/Application/<UUID>/iTunesMetadata.plist`；`readStoreMetadata` 一次返回 owner/storeFront；`inferOwnerAppleID` 去除键名前导 `_` 并支持邮箱提取；`inferStoreFront` 解析 `storeFront` 字段。`InstalledDeviceApp.storeFront` + `AppStoreRegion` 在 Apple ID 未知时显示「商店 · 中国区（143465）」等区域信息，详情显示「商店区域」行。
