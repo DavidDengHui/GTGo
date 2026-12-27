@@ -123,7 +123,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.17.10-beta.214（Build 214，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.17.11-beta.215（Build 215，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.17.11 修复与增强：按 SideStore 源码真实流程重做续签/重签/重装——SideStore Refresh 仅拉取新描述文件并通过 misagent 安装，不重签重装应用；Resign 使用本地缓存应用重新签名并发送安装；Reinstall 走完整安装流程（下载/使用原始 IPA 后重签安装）。GT Go 对应：`renewInstalledApp`/已安装书库项/自身/自动续签改为 `refreshInstalledAppProfileUnlocked`，调用 `SideloadSigningService.fetchFreshProvisioningProfilesForRefresh` + `SideloadDeviceEngine.installProvisioningProfiles`（misagent_install），保存 `Sideload/RefreshedProfiles` 并更新 UI/缓存；`resignInstalledApp` 使用当前安装包/本地已签副本重签安装；`reinstallInstalledApp` 优先书库原始 IPA 否则本地副本；详情页提供「刷新/续签（更新描述）」「重新签名（本地副本）」「重新安装（原始 IPA / 本地副本）」。修复快速刷新 canonical Bundle ID、配置页闪退、独立应用秒显缓存等一并包含。
 
 6.17.10 修复与增强：修复点击「查看应用配置」闪退——`InstalledAppPlistView` 改为初始化时预生成纯字符串行，移除 Any 字典跨视图传递与文本选择绑定，并为 `summaryValue` 增加递归深度/数量上限。修复快速刷新导致 LiveContainer 显示小写占位名、版本「—」与到期缺失——`scanManagedSideloadAppsFast` 保留候选/书库/缓存中的 canonical Bundle ID（不再使用小写 ID 查询 LS 代理和拼副本路径），SideStore 缓存映射同时记录真实 Bundle ID。独立应用秒显——新增 `managed-sideload-cache.json` 持久化轻量侧载列表，启动与关闭全量管理时同步加载，随后快速刷新更新并回写，不再出现进入页面短暂「暂无独立应用」。拆分续签与重装逻辑：续签始终优先当前安装包/本地已签副本重签更新描述（`renewSourceURL` 先安装包后备份再 SideStore 缓存），不因书库旧 IPA 降级；重新安装优先使用书库原始 IPA， 缺失才回退本地副本；详情移除重复「重新签名」按钮。
 

@@ -49,7 +49,10 @@ enum InstalledAppInspector {
     }
 
     static func profile(inBundleAt bundleURL: URL) -> InstalledAppProfileDetails? {
-        let url = bundleURL.appendingPathComponent("embedded.mobileprovision")
+        profile(atProfileURL: bundleURL.appendingPathComponent("embedded.mobileprovision"))
+    }
+
+    static func profile(atProfileURL url: URL) -> InstalledAppProfileDetails? {
         guard let data = readData(at: url), let plist = embeddedPlist(from: data) else { return nil }
         let entitlements = plist["Entitlements"] as? [String: Any]
         let teams = plist["TeamIdentifier"] as? [String]
@@ -246,8 +249,7 @@ struct InstalledAppProfileSheet: View {
     var body: some View {
         CompatNavigationStack {
             Group {
-                if let bundleURL = manager.installedAppBundleURL(for: app),
-                   let details = InstalledAppInspector.profile(inBundleAt: bundleURL) {
+                if let details = manager.installedAppProfileDetails(for: app) {
                     InstalledAppProfileDetailView(appName: app.name, details: details)
                 } else {
                     VStack(spacing: 12) {

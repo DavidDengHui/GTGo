@@ -107,6 +107,30 @@ enum SideloadDeviceEngine {
         #endif
     }
 
+    /// 通过 misagent 仅安装/更新描述文件（对应 SideStore Refresh，不重签也不重装应用）。
+    static func installProvisioningProfiles(_ profiles: [Data],
+                                            pairingPath: String,
+                                            progress: (@Sendable (String) -> Void)? = nil) async throws {
+        #if targetEnvironment(simulator)
+        throw SideloadDeviceError.simulatorUnsupported
+        #else
+        guard !profiles.isEmpty else { return }
+        try await run(pairingPath: pairingPath) { adapter, handshake in
+            var client: OpaquePointer?
+            try check(misagent_connect_rsd(adapter, handshake, &client), "连接描述文件服务")
+            guard let client else { throw SideloadDeviceError.serviceFailed("连接描述文件服务", "未返回客户端") }
+            defer { misagent_client_free(client) }
+            for (index, data) in profiles.enumerated() {
+                progress?("正在更新描述文件 \(index + 1)/\(profiles.count)…")
+                try data.withUnsafeBytes { raw in
+                    let base = raw.bindMemory(to: UInt8.self).baseAddress
+                    try check(misagent_install(client, base, data.count), "安装描述文件")
+                }
+            }
+        }
+        #endif
+    }
+
     static func uninstall(bundleID: String, pairingPath: String) async throws {
         try await uninstall(bundleIDs: [bundleID], pairingPath: pairingPath)
     }

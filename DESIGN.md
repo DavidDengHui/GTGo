@@ -106,6 +106,13 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.17.11 对齐 SideStore 真实 Refresh / Resign / Reinstall
+
+- SideStore 源码核对：`RefreshAppOperation` 仅 `installProvisioningProfiles`（minimuxer misagent）并更新数据库/缓存描述，不重签也不上传应用包；`Resign` 流水线为 stageApp（本地缓存）→更新证书→fetchProvisioningProfiles→resignApp→sendApp/installApp；`Reinstall` 使用 install 流水线（downloadApp/原始 IPA→完整签装）。
+- GTGo Refresh：`SideloadDeviceEngine.installProvisioningProfiles` 通过 `misagent_connect_rsd` + `misagent_install` 安装描述文件；`SideloadSigningService.fetchFreshProvisioningProfilesForRefresh` 为已注册主/扩展 App ID 下载新描述（不创建 App ID、不重签）；`refreshInstalledAppProfileUnlocked` 保存 `Sideload/RefreshedProfiles/<bundleID>.mobileprovision`，更新 installedApps/library 到期时间与缓存，不重装应用；`renewInstalledApp`、`refreshSelfProfile`、已安装书库项续签与自动/定时/快捷指令续签均走该路径。
+- GTGo Resign：`resignInstalledApp`/`renewInstalledAppUnlocked` 使用当前安装包、本地已签副本或 SideStore 缓存应用重新签名并覆盖安装；`reinstallInstalledApp` 优先使用 IPA 书库原始 IPA（`renewItem`），缺失时回退本地副本；详情页三按钮对应 Refresh/Resign/Reinstall；明确版本检查自更新仍由 `renewSelf` 独立处理。
+- 描述文件显示：`installedAppProfileDetails`、快速刷新、`applyingLocalBackupMetadata` 同时考虑 `RefreshedProfiles` 与安装包内描述并取到期时间更新者；避免 Refresh 后仍显示旧 embedded 描述。
+
 ### 6.17.10 配置页闪退、秒显缓存与续签/重装区分
 
 - 配置查看器防崩溃：`InstalledAppPlistView` 改为 `init(title:plist:)` 阶段生成 `InstalledAppPlistRow`（纯 String id/title/rawKey/value），不再把 `[String: Any]` 或递归对象传入 SwiftUI 视图，移除列表中的 textSelection；`InstalledAppInspector.summaryValue` 增加 depth ≤ 5、数组最多 20、字典最多 6 键与长度上限。

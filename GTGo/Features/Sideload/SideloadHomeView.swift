@@ -2327,6 +2327,12 @@ struct InstalledSideloadAppDetailView: View {
                             }
                             .disabled(manager.isBusy)
                             Button {
+                                Task { _ = await manager.resignInstalledApp(app) }
+                            } label: {
+                                Label("重新签名（本地副本）", systemImage: "signature")
+                            }
+                            .disabled(manager.isBusy)
+                            Button {
                                 Task { _ = await manager.reinstallInstalledApp(app) }
                             } label: {
                                 Label("重新安装（原始 IPA / 本地副本）", systemImage: "arrow.clockwise.circle")
@@ -2355,7 +2361,7 @@ struct InstalledSideloadAppDetailView: View {
                     } header: {
                         Text("操作")
                     } footer: {
-                        Text(isSelf ? "续签后重新打开 GT Go 生效。" : "使用本地副本重签覆盖，保留原包名与数据。")
+                        Text(isSelf ? "仅更新描述文件，不重启应用。" : "续签仅更新描述，重签/重装才会覆盖应用包。")
                     }
                 } else {
                     Section {
@@ -2429,7 +2435,7 @@ struct InstalledSideloadAppDetailView: View {
         bundleURL = url
         let inspection = InstalledAppInspector.inspect(bundleAt: url)
         infoPlist = inspection.infoPlist
-        profile = inspection.profile
+        profile = manager.installedAppProfileDetails(for: app) ?? inspection.profile
         extensions = inspection.extensions
     }
 

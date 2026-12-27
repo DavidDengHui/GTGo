@@ -91,6 +91,32 @@ enum SideloadStore {
 
     private static let installedAppsCacheVersion = 4
 
+    private static func refreshedProfilesDirectory() throws -> URL {
+        let url = try rootDirectory().appendingPathComponent("RefreshedProfiles", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete,
+                                                             .posixPermissions: 0o700])
+        return url
+    }
+
+    private static func profileComponent(for bundleID: String) -> String {
+        let cleaned = bundleID.replacingOccurrences(of: "/", with: "_")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "unknown" : cleaned
+    }
+
+    static func saveRefreshedProfile(_ data: Data, for bundleID: String) {
+        guard let dir = try? refreshedProfilesDirectory() else { return }
+        let url = dir.appendingPathComponent("\(profileComponent(for: bundleID)).mobileprovision")
+        try? data.write(to: url, options: .atomic)
+    }
+
+    static func refreshedProfileURL(for bundleID: String) -> URL? {
+        guard let dir = try? refreshedProfilesDirectory() else { return nil }
+        let url = dir.appendingPathComponent("\(profileComponent(for: bundleID)).mobileprovision")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     static func loadManagedSideloadAppsCache() -> [InstalledDeviceApp]? {
         guard let url = try? rootDirectory().appendingPathComponent("managed-sideload-cache.json"),
               let data = try? Data(contentsOf: url),

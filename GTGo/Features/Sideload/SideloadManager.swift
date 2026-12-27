@@ -418,6 +418,22 @@ final class SideloadManager: ObservableObject {
         return externalCachedBundleURLIfNeeded(for: app.bundleIdentifier)
     }
 
+    /// 应用描述的当前有效描述文件：优先取刷新后的描述缓存与安装包内描述中到期时间更新者。
+    func installedAppProfileDetails(for app: InstalledDeviceApp) -> InstalledAppProfileDetails? {
+        var candidates: [InstalledAppProfileDetails] = []
+        if let refreshed = SideloadStore.refreshedProfileURL(for: app.bundleIdentifier),
+           let details = InstalledAppInspector.profile(atProfileURL: refreshed) {
+            candidates.append(details)
+        }
+        if let bundleURL = installedAppBundleURL(for: app),
+           let details = InstalledAppInspector.profile(inBundleAt: bundleURL) {
+            candidates.append(details)
+        }
+        return candidates.max { lhs, rhs in
+            (lhs.expirationDate ?? .distantPast) < (rhs.expirationDate ?? .distantPast)
+        }
+    }
+
     /// 将已安装/已签副本或 SideStore 缓存的应用包压缩备份到 Documents/GTGoAppBackups。
     func backupInstalledApp(_ app: InstalledDeviceApp) async -> (path: String?, error: String?) {
         guard let bundleURL = installedAppBundleURL(for: app) else {
@@ -688,7 +704,7 @@ final class SideloadManager: ObservableObject {
            let expiry = SelfAppProfile.current().expirationDate,
            expiry <= Date().addingTimeInterval(Double(renewLeadDays) * 24 * 3600) {
             didAttemptAutoSelfRenew = true
-            _ = await renewSelf(silent: true)
+            _ = await refreshSelfProfile(silent: true)
         }
     }
 
@@ -1504,15 +1520,15 @@ final class SideloadManager: ObservableObject {
     func renew(appID: String, silent: Bool = false) async -> Bool {
         let trimmed = appID.trimmingCharacters(in: .whitespacesAndNewlines)
         if isSelfBundleID(trimmed) {
-            return await renewSelf(silent: silent)
+            return await refreshSelfProfile(silent: silent)
+        }
+        if let installed = installedApps.first(where: {
+            $0.bundleIdentifier.caseInsensitiveCompare(trimmed) == .orderedSame && !$0.isLeftoverData
+        }) {
+            return await renewInstalledApp(installed, silent: silent)
         }
         if let item = libraryItem(matching: trimmed) {
             return await renewItem(id: item.id, silent: silent)
-        }
-        if let installed = installedApps.first(where: {
-            $0.bundleIdentifier.caseInsensitiveCompare(trimmed) == .orderedSame
-        }) {
-            return await renewInstalledApp(installed, silent: silent)
         }
         if !silent { errorMessage = "未找到应用：\(appID)" }
         return false
@@ -1525,7 +1541,67 @@ final class SideloadManager: ObservableObject {
             || SelfAppProfile.current().bundleIdentifier?.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
     }
 
+    /// SideStore Refresh 等价：只下载并安装新的描述文件（misagent），不重签也不重装应用。
     func renewInstalledApp(_ app: InstalledDeviceApp, silent: Bool = false) async -> Bool {
+        guard !isBusy else {
+            if !silent { errorMessage = "正在处理中，请稍后再试。" }
+            return false
+        }
+        isBusy = true
+        busyText = silent ? "正在自动续签…" : "正在更新描述文件…"
+        if !silent { errorMessage = nil }
+        defer {
+            isBusy = false
+            busyText = nil
+        }
+        return await refreshInstalledAppProfileUnlocked(app, silent: silent)
+    }
+
+    private func selfInstalledAppModel() -> InstalledDeviceApp {
+        if let existing = installedApps.first(where: { isSelfInstalledApp($0) }) {
+            return existing
+        }
+        let info = Bundle.main.infoDictionary
+        let short = (info?["CFBundleShortVersionString"] as? String) ?? ""
+        let build = (info?["CFBundleVersion"] as? String) ?? short
+        let ownID = Bundle.main.bundleIdentifier ?? "com.ddh.GTGo"
+        let profile = SelfAppProfile.current()
+        return InstalledDeviceApp(bundleIdentifier: ownID,
+                                  name: (info?["CFBundleDisplayName"] as? String) ?? "通广铁",
+                                  version: build,
+                                  shortVersion: short,
+                                  path: Bundle.main.bundlePath,
+                                  container: "",
+                                  applicationType: "User",
+                                  channel: .sideload,
+                                  signerIdentity: nil,
+                                  teamIdentifier: profile.teamIdentifier,
+                                  installDate: nil,
+                                  lastUsedDate: nil,
+                                  usageBytes: nil,
+                                  ownerAppleID: activeAccount?.appleID,
+                                  storeFront: nil,
+                                  isLeftoverData: false,
+                                  profileExpiration: profile.expirationDate)
+    }
+
+    func refreshSelfProfile(silent: Bool = false) async -> Bool {
+        guard !isBusy else {
+            if !silent { errorMessage = "正在处理中，请稍后再试。" }
+            return false
+        }
+        isBusy = true
+        busyText = silent ? "正在自动续签…" : "正在更新描述文件…"
+        if !silent { errorMessage = nil }
+        defer {
+            isBusy = false
+            busyText = nil
+        }
+        return await refreshInstalledAppProfileUnlocked(selfInstalledAppModel(), silent: silent)
+    }
+
+    /// SideStore Resign 等价：使用当前安装包/本地已签副本重新签名并覆盖安装（不下载原始 IPA）。
+    func resignInstalledApp(_ app: InstalledDeviceApp, silent: Bool = false) async -> Bool {
         if isSelfInstalledApp(app) {
             return await renewSelf(silent: silent)
         }
@@ -1559,7 +1635,114 @@ final class SideloadManager: ObservableObject {
            FileManager.default.fileExists(atPath: ipaURL.path) {
             return await renewItem(id: item.id, silent: false)
         }
-        return await renewInstalledApp(app)
+        return await resignInstalledApp(app)
+    }
+
+    private func refreshInstalledAppProfileUnlocked(_ app: InstalledDeviceApp, silent: Bool) async -> Bool {
+        activeRenewBundleID = app.bundleIdentifier
+        defer { if activeRenewBundleID == app.bundleIdentifier { activeRenewBundleID = nil } }
+        do {
+            guard let account = accountForInstalledApp(app) else {
+                throw SideloadUserError("请先登录签名该应用的 Apple ID。")
+            }
+            guard PairingStore.hasClassicPairing else {
+                throw SideloadUserError("免 VPN 直连需要经典配对文件，请在设置→设备配对导入。")
+            }
+            guard let auth = await freshAuthSession(for: account) else {
+                throw SideloadUserError("Apple ID 会话无效，请重新登录。")
+            }
+            let portal = DeveloperPortal()
+            var team = Team(identifier: account.teamIdentifier,
+                            name: account.teamName,
+                            type: TeamType(rawValue: account.teamTypeRaw) ?? .free,
+                            account: auth.account)
+            team.account = auth.account
+            let existingKeyStore: KeyStore? = {
+                guard let file = account.certificateFileName,
+                      let data = SideloadStore.loadCertificate(file) else { return nil }
+                return try? KeyStore(p12Data: data)
+            }()
+            let ensured = try await SideloadSigningService.ensureKeyStore(
+                existing: existingKeyStore,
+                localCandidates: SideloadStore.localCertificateCandidates(),
+                team: team,
+                session: auth.session,
+                portal: portal
+            )
+            let p12Name = try SideloadStore.saveCertificate(ensured.p12Data, accountID: account.id)
+            if var stored = accounts.first(where: { $0.id == account.id }) {
+                stored.certificateFileName = p12Name
+                stored.certificateSerial = ensured.keyStore.certificate.serialNumberHex
+                stored.certificateName = ensured.keyStore.certificate.commonName
+                stored.certificateExpiry = ensured.keyStore.certificate.notAfter
+                stored.lastError = nil
+                if let idx = accounts.firstIndex(where: { $0.id == stored.id }) { accounts[idx] = stored }
+                try SideloadStore.saveAccounts(accounts)
+            }
+            let pairingPath = try PairingStore.fileURL().path
+            let bundleURL = installedAppBundleURL(for: app)
+            let extensionIDs = bundleURL.map {
+                BundleIDRewriter.extensionEntries(inAppAt: $0).map(\.bundleIdentifier)
+            } ?? []
+            let refreshed = try await SideloadSigningService.fetchFreshProvisioningProfilesForRefresh(
+                mainBundleID: app.bundleIdentifier,
+                extensionBundleIDs: extensionIDs,
+                team: team,
+                session: auth.session,
+                portal: portal,
+                progress: { [weak self] text in
+                    Task { @MainActor in self?.busyText = "正在更新 \(app.name)：\(text)" }
+                }
+            )
+            busyText = "正在安装新的描述文件…"
+            try await SideloadDeviceEngine.installProvisioningProfiles(
+                refreshed.profiles.map(\.data),
+                pairingPath: pairingPath
+            )
+            for profile in refreshed.profiles {
+                SideloadStore.saveRefreshedProfile(profile.data, for: profile.bundleIdentifier)
+            }
+            SideloadStore.saveRefreshedProfile(refreshed.main.data, for: app.bundleIdentifier)
+            if let appIndex = installedApps.firstIndex(where: {
+                $0.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
+            }) {
+                installedApps[appIndex].profileExpiration = refreshed.main.expirationDate
+                installedApps[appIndex].teamIdentifier = refreshed.main.teamIdentifier
+                try? SideloadStore.saveInstalledAppsCache(installedApps)
+                let managed = installedApps.filter { !$0.isLeftoverData && $0.channel == .sideload }
+                SideloadStore.saveManagedSideloadAppsCache(managed)
+            }
+            if let libIndex = library.firstIndex(where: { item in
+                item.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
+                    || item.signedBundleIdentifier?.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
+            }) {
+                library[libIndex].expirationDate = refreshed.main.expirationDate
+                library[libIndex].lastRenewedAt = Date()
+                library[libIndex].lastError = nil
+                library[libIndex].accountID = account.id
+                library[libIndex].certificateSerial = ensured.keyStore.certificate.serialNumberHex
+                library[libIndex].profileName = refreshed.main.name
+                try? SideloadStore.saveLibrary(library)
+            }
+            if let accountIndex = accounts.firstIndex(where: { $0.id == account.id }) {
+                accounts[accountIndex].lastRenewedAt = Date()
+                accounts[accountIndex].lastError = nil
+                try? SideloadStore.saveAccounts(accounts)
+            }
+            statusMessage = "已续签 \(app.name)（仅更新描述文件）"
+            rescheduleNotifications()
+            return true
+        } catch {
+            let message = friendly(error)
+            if !silent { errorMessage = message }
+            else if notificationsEnabled {
+                postLocalNotification(title: "自动续签失败",
+                                      body: "\(app.name)：\(message)",
+                                      identifier: "sideload.auto.fail.\(app.bundleIdentifier)",
+                                      userInfo: ["bundleID": app.bundleIdentifier])
+            }
+            return false
+        }
     }
 
     private func renewInstalledAppUnlocked(_ app: InstalledDeviceApp, silent: Bool) async -> Bool {
@@ -1823,7 +2006,7 @@ final class SideloadManager: ObservableObject {
         }
         for app in extras {
             if Task.isCancelled { break }
-            let ok = await renewInstalledAppUnlocked(app, silent: silent)
+            let ok = await refreshInstalledAppProfileUnlocked(app, silent: silent)
             if !ok { failed += 1 }
         }
         // 自续签安装会结束当前进程，必须放在最后且先释放忙碌状态。
@@ -1831,7 +2014,7 @@ final class SideloadManager: ObservableObject {
         if includeSelf {
             isBusy = false
             busyText = nil
-            selfOK = await renewSelf(silent: silent)
+            selfOK = await refreshSelfProfile(silent: silent)
         }
         if silent && failed > 0, notificationsEnabled {
             postLocalNotification(title: "自动续签未完成",
@@ -1867,7 +2050,7 @@ final class SideloadManager: ObservableObject {
             }
             for app in extras {
                 if Task.isCancelled { break }
-                let ok = await renewInstalledAppUnlocked(app, silent: true)
+                let ok = await refreshInstalledAppProfileUnlocked(app, silent: true)
                 if !ok { failed += 1 }
             }
         }
@@ -1875,7 +2058,7 @@ final class SideloadManager: ObservableObject {
         if includeSelf {
             isBusy = false
             busyText = nil
-            selfOK = await renewSelf(silent: true)
+            selfOK = await refreshSelfProfile(silent: true)
         }
         if failed > 0, notificationsEnabled {
             postLocalNotification(title: "定时续签未完成",
@@ -1921,6 +2104,14 @@ final class SideloadManager: ObservableObject {
         }
         #endif
 
+        if let installed = installedApps.first(where: { app in
+            !app.isLeftoverData && (app.bundleIdentifier.caseInsensitiveCompare(item.bundleIdentifier) == .orderedSame
+                || app.bundleIdentifier.caseInsensitiveCompare(item.signedBundleIdentifier ?? "") == .orderedSame)
+        }) {
+            // 已安装应用按 SideStore Refresh 只更新描述文件，不重签重装。
+            if await refreshInstalledAppProfileUnlocked(installed, silent: silent) { return true }
+            return false
+        }
         do {
             guard let account = account(for: item) else {
                 throw SideloadUserError("请先登录 Apple ID。")
@@ -2235,6 +2426,9 @@ final class SideloadManager: ObservableObject {
                 consider(latestProfile)
                 consider(embeddedProfileInfo(bundlePath: store.appURL.path))
             }
+            if let refreshed = SideloadStore.refreshedProfileURL(for: canonicalID) {
+                consider(profileFileInfo(at: refreshed))
+            }
             if let backup = SideloadStore.appBackupURL(for: canonicalID) {
                 consider(embeddedProfileInfo(bundlePath: backup.path))
             }
@@ -2288,6 +2482,17 @@ final class SideloadManager: ObservableObject {
     private nonisolated static func infoPlistValue(at appURL: URL, key: String) -> Any? {
         guard let plist = readPlist(at: appURL.appendingPathComponent("Info.plist")) else { return nil }
         return plist[key]
+    }
+
+    private nonisolated static func profileFileInfo(at url: URL) -> (expiration: Date?, team: String?) {
+        let sandbox = SandboxEscape.shared()
+        _ = sandbox.grantAccess(url.path)
+        guard let data = try? Data(contentsOf: url), let plist = mobileProvisionPlist(from: data) else {
+            return (nil, nil)
+        }
+        let teams = plist["TeamIdentifier"] as? [String]
+        let team = teams?.first?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (plist["ExpirationDate"] as? Date, (team?.isEmpty == false) ? team : nil)
     }
 
     private nonisolated static func latestProvisioningProfile(inStoreDirectory directory: URL) -> (expiration: Date?, team: String?) {
@@ -3429,17 +3634,25 @@ final class SideloadManager: ObservableObject {
     /// 合并本地书库/账户归属，并将书库内应用标记为侧载渠道。
     /// 升级后旧缓存缺失有效期/图标时，直接从本地已签副本补齐，避免必须重扫或重新续签。
     private nonisolated static func applyingLocalBackupMetadata(to app: InstalledDeviceApp) -> InstalledDeviceApp {
-        guard !app.isLeftoverData,
-              let backup = SideloadStore.appBackupURL(for: app.bundleIdentifier) else { return app }
+        guard !app.isLeftoverData else { return app }
         var updated = app
-        let backupPath = backup.path
-        if updated.profileExpiration == nil || updated.teamIdentifier == nil {
-            let profile = embeddedProfileInfo(bundlePath: backupPath)
-            if updated.profileExpiration == nil { updated.profileExpiration = profile.expiration }
-            if updated.teamIdentifier == nil { updated.teamIdentifier = profile.team }
+        let backup = SideloadStore.appBackupURL(for: app.bundleIdentifier)
+        var bestProfile: (expiration: Date?, team: String?) = (nil, nil)
+        if let backup {
+            bestProfile = embeddedProfileInfo(bundlePath: backup.path)
         }
-        if updated.iconPath == nil || updated.iconName == nil {
-            let icon = embeddedIconInfo(bundlePath: backupPath)
+        if let refreshed = SideloadStore.refreshedProfileURL(for: app.bundleIdentifier) {
+            let cached = profileFileInfo(at: refreshed)
+            if let expiry = cached.expiration, (bestProfile.expiration == nil || expiry > bestProfile.expiration!) {
+                bestProfile = cached
+            }
+        }
+        if updated.profileExpiration == nil || (bestProfile.expiration != nil && bestProfile.expiration! > updated.profileExpiration!) {
+            if let expiry = bestProfile.expiration { updated.profileExpiration = expiry }
+        }
+        if updated.teamIdentifier == nil { updated.teamIdentifier = bestProfile.team }
+        if let backup, updated.iconPath == nil || updated.iconName == nil {
+            let icon = embeddedIconInfo(bundlePath: backup.path)
             if updated.iconPath == nil { updated.iconPath = icon.path }
             if updated.iconName == nil { updated.iconName = icon.name }
         }

@@ -430,6 +430,56 @@ enum SideloadSigningService {
     /// 完成一次签名并安装：注册设备/App ID、刷新描述文件、重签名 IPA、上传并安装。
     /// 若原始 Bundle ID 已被其他开发者团队占用（Apple 9401），自动生成团队唯一的替换包名，
     /// 同步改写主应用与扩展 Info.plist 后再签名安装。
+    struct RefreshedProvisioningProfiles {
+        let main: ProvisioningProfile
+        let profiles: [ProvisioningProfile]
+    }
+
+    /// SideStore Refresh 等价逻辑：只为已注册的现有 App ID 重新下载描述文件，不重签、不上传应用包。
+    static func fetchFreshProvisioningProfilesForRefresh(
+        mainBundleID: String,
+        extensionBundleIDs: [String],
+        team: Team,
+        session: Session,
+        portal: DeveloperPortal,
+        progress: (@Sendable (String) -> Void)? = nil
+    ) async throws -> RefreshedProvisioningProfiles {
+        progress?("正在获取 App ID 列表…")
+        let existingAppIDs = try await portal.fetchAppIDs(for: team, session: session)
+        guard let existingMain = existingAppIDs.first(where: {
+            $0.bundleIdentifier.caseInsensitiveCompare(mainBundleID) == .orderedSame
+        }) else {
+            throw SideloadUserError("当前 Apple ID 下未找到已注册的主 App ID \(mainBundleID)，请确认登录的是签名该应用的账号。")
+        }
+        let prepared = await prepareOwnAppGroup(appID: existingMain,
+                                                bundleID: existingMain.bundleIdentifier,
+                                                team: team,
+                                                session: session,
+                                                portal: portal)
+        progress?("正在下载新的描述文件…")
+        let mainProfile = try await portal.downloadProvisioningProfile(for: prepared,
+                                                                       isTeamProfile: true,
+                                                                       type: .iOS,
+                                                                       team: team,
+                                                                       session: session)
+        var profiles: [ProvisioningProfile] = [mainProfile]
+        for extensionID in extensionBundleIDs {
+            guard let extensionAppID = existingAppIDs.first(where: {
+                $0.bundleIdentifier.caseInsensitiveCompare(extensionID) == .orderedSame
+            }) else { continue }
+            if let profile = try? await portal.downloadProvisioningProfile(for: extensionAppID,
+                                                                           isTeamProfile: true,
+                                                                           type: .iOS,
+                                                                           team: team,
+                                                                           session: session) {
+                profiles.append(profile)
+            }
+        }
+        var seen = Set<String>()
+        let unique = profiles.filter { seen.insert($0.uuid.uuidString).inserted }
+        return RefreshedProvisioningProfiles(main: mainProfile, profiles: unique)
+    }
+
     static func resignAndInstall(
         item: SideloadedIPA,
         ipaURL: URL? = nil,
