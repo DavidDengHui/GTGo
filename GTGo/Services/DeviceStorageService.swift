@@ -57,7 +57,28 @@ struct DeviceCacheCleanResult: Sendable {
     let failedDirectories: Int
 }
 
+struct DeviceScanProgress: Sendable, Equatable {
+    let title: String
+    let detail: String
+    let completed: Int
+    let total: Int
+
+    var fraction: Double? {
+        guard total > 0 else { return nil }
+        return min(1, max(0, Double(completed) / Double(total)))
+    }
+}
+
 enum DeviceStorageService {
+    private static func report(_ progress: (@Sendable (DeviceScanProgress) -> Void)?,
+                               title: String, detail: String, completed: Int, total: Int) {
+        progress?(DeviceScanProgress(title: title, detail: detail, completed: completed, total: total))
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["GT_DEVICE_DEMO_PROGRESS_DELAY"] == "1" {
+            Thread.sleep(forTimeInterval: 0.8)
+        }
+        #endif
+    }
     private static let appContainerParent = "/private/var/mobile/Containers/Data/Application"
     private static let extensionContainerParent = "/private/var/mobile/Containers/Data/PluginKitPlugin"
     private static let groupContainerParent = "/private/var/mobile/Containers/Shared/AppGroup"
@@ -76,10 +97,11 @@ enum DeviceStorageService {
 
     // MARK: - Root browser
 
-    static func availableRoots() -> [DeviceRootEntry] {
+    static func availableRoots(progress: (@Sendable (DeviceScanProgress) -> Void)? = nil) -> [DeviceRootEntry] {
+        let progressTitle = "正在扫描整机根目录"
         #if DEBUG
         if let demo = debugFixtureBase() {
-            return [
+            let entries = [
                 DeviceRootEntry(id: demo.appendingPathComponent("mobile").path,
                                 title: "演示用户数据（mobile）", symbol: "house",
                                 path: demo.appendingPathComponent("mobile").path),
@@ -87,6 +109,15 @@ enum DeviceStorageService {
                                 title: "演示应用容器（Containers）", symbol: "square.stack.3d.up",
                                 path: demo.appendingPathComponent("containers").path)
             ]
+            for (index, entry) in entries.enumerated() {
+                report(progress, title: progressTitle,
+                       detail: "正在探测 \(entry.title)（\(index + 1)/\(entries.count)）…",
+                       completed: index, total: entries.count)
+                report(progress, title: progressTitle,
+                       detail: "已发现 \(entry.title)（\(index + 1)/\(entries.count)）",
+                       completed: index + 1, total: entries.count)
+            }
+            return entries
         }
         #endif
         let sandbox = SandboxEscape.shared()
@@ -97,21 +128,32 @@ enum DeviceStorageService {
             ("系统与用户数据（Library）", "folder.badge.gearshape", "/private/var/mobile/Library"),
             ("应用包与系统容器", "shippingbox", "/private/var/containers")
         ]
-        return candidates.compactMap { title, symbol, path in
+        var result: [DeviceRootEntry] = []
+        for (index, item) in candidates.enumerated() {
+            let (title, symbol, path) = item
+            report(progress, title: progressTitle,
+                   detail: "正在探测 \(title)（\(index + 1)/\(candidates.count)）…",
+                   completed: index, total: candidates.count)
             _ = sandbox.grantAccess(path)
             let fmList = (try? FileManager.default.contentsOfDirectory(atPath: path)) != nil
             let hotdogList = fmList || wq_hotdog_list_dir(path) != nil
-            guard hotdogList else { return nil }
-            return DeviceRootEntry(id: path, title: title, symbol: symbol, path: path)
+            if hotdogList {
+                result.append(DeviceRootEntry(id: path, title: title, symbol: symbol, path: path))
+            }
+            report(progress, title: progressTitle,
+                   detail: "正在探测根目录（\(index + 1)/\(candidates.count)）…",
+                   completed: index + 1, total: candidates.count)
         }
+        return result
     }
 
-    static func containerEntries() -> [DeviceContainerEntry] {
+    static func containerEntries(progress: (@Sendable (DeviceScanProgress) -> Void)? = nil) -> [DeviceContainerEntry] {
+        let progressTitle = "正在识别应用容器"
         #if DEBUG
         if let demo = debugFixtureBase() {
             let apps = demo.appendingPathComponent("containers/Data/Application")
             let exts = demo.appendingPathComponent("containers/Data/PluginKitPlugin")
-            return [
+            let entries = [
                 DeviceContainerEntry(id: apps.appendingPathComponent("DEMO-APP-2").path,
                                      name: "示例待办", bundleID: "com.example.todo",
                                      path: apps.appendingPathComponent("DEMO-APP-2").path, isExtension: false),
@@ -122,25 +164,49 @@ enum DeviceStorageService {
                                      name: "示例笔记", bundleID: "com.example.notes",
                                      path: apps.appendingPathComponent("DEMO-APP-1").path, isExtension: false)
             ]
+            for (index, entry) in entries.enumerated() {
+                report(progress, title: progressTitle,
+                       detail: "正在读取 \(entry.name)（\(index + 1)/\(entries.count)）…",
+                       completed: index + 1, total: entries.count)
+            }
+            return entries
         }
         #endif
         let sandbox = SandboxEscape.shared()
+        report(progress, title: progressTitle, detail: "正在读取应用名称数据库…", completed: 0, total: 0)
         wq_load_display_names()
         var idByPath: [String: String] = [:]
-        for entry in sandbox.dataContainers() {
+        let appContainers = sandbox.dataContainersWithProgress { done, total in
+            report(progress, title: progressTitle,
+                   detail: "正在识别应用容器 \(done)/\(total)…",
+                   completed: Int(done), total: Int(total))
+        }
+        for entry in appContainers {
             if let path = entry["path"], let bundleID = entry["bundleID"] {
                 idByPath[path] = bundleID
             }
         }
-        for entry in sandbox.extensionDataContainers() {
+        let extContainers = sandbox.extensionDataContainersWithProgress { done, total in
+            report(progress, title: progressTitle,
+                   detail: "正在识别扩展容器 \(done)/\(total)…",
+                   completed: Int(done), total: Int(total))
+        }
+        for entry in extContainers {
             if let path = entry["path"], let bundleID = entry["bundleID"] {
                 idByPath[path] = bundleID
             }
         }
+        let appPaths = containerPaths(in: appContainerParent)
+        let extPaths = containerPaths(in: extensionContainerParent)
+        let totalPaths = appPaths.count + extPaths.count
+        report(progress, title: progressTitle,
+               detail: "正在读取容器信息（0/\(totalPaths)）…",
+               completed: 0, total: totalPaths)
         var result: [DeviceContainerEntry] = []
         var seen = Set<String>()
-        func append(from parent: String, isExtension: Bool) {
-            for path in containerPaths(in: parent) where !seen.contains(path) {
+        var index = 0
+        func append(paths: [String], isExtension: Bool) {
+            for path in paths where !seen.contains(path) {
                 seen.insert(path)
                 let bundleID = idByPath[path] ?? wq_bundle_id_for_container(path) ?? ""
                 let display = bundleID.isEmpty
@@ -148,10 +214,15 @@ enum DeviceStorageService {
                     : (wq_display_name(bundleID) ?? bundleID)
                 result.append(DeviceContainerEntry(id: path, name: display, bundleID: bundleID,
                                                   path: path, isExtension: isExtension))
+                index += 1
+                report(progress, title: progressTitle,
+                       detail: "正在读取 \(display)（\(index)/\(totalPaths)）…",
+                       completed: index, total: totalPaths)
             }
         }
-        append(from: appContainerParent, isExtension: false)
-        append(from: extensionContainerParent, isExtension: true)
+        append(paths: appPaths, isExtension: false)
+        append(paths: extPaths, isExtension: true)
+        report(progress, title: progressTitle, detail: "应用容器识别完成", completed: totalPaths, total: totalPaths)
         return result.sorted { lhs, rhs in
             let order = lhs.name.localizedStandardCompare(rhs.name)
             if order == .orderedSame { return lhs.bundleID < rhs.bundleID }
@@ -159,24 +230,34 @@ enum DeviceStorageService {
         }
     }
 
-    static func groupEntries() -> [DeviceContainerEntry] {
+    static func groupEntries(progress: (@Sendable (DeviceScanProgress) -> Void)? = nil) -> [DeviceContainerEntry] {
+        let progressTitle = "正在读取共享应用组"
         #if DEBUG
         if let demo = debugFixtureBase() {
             let path = demo.appendingPathComponent("containers/Shared/AppGroup/DEMO-GROUP-1").path
+            report(progress, title: progressTitle, detail: "正在读取共享应用组（1/1）…", completed: 1, total: 1)
             return [DeviceContainerEntry(id: path, name: "group.com.example.demo",
                                          bundleID: "group.com.example.demo", path: path, isExtension: false)]
         }
         #endif
         let sandbox = SandboxEscape.shared()
+        report(progress, title: progressTitle, detail: "正在读取应用组数据库…", completed: 0, total: 0)
         wq_load_display_names()
         let groupMap = wq_ls_group_folders()
+        let paths = containerPaths(in: groupContainerParent)
         var result: [DeviceContainerEntry] = []
-        for path in containerPaths(in: groupContainerParent) {
+        for (index, path) in paths.enumerated() {
+            report(progress, title: progressTitle,
+                   detail: "正在读取共享应用组（\(index + 1)/\(paths.count)）…",
+                   completed: index, total: paths.count)
             _ = sandbox.grantAccess(path)
             let folder = URL(fileURLWithPath: path).lastPathComponent
             let groupID = groupMap[path] ?? wq_group_id_for_container(path) ?? folder
             result.append(DeviceContainerEntry(id: path, name: groupID, bundleID: groupID,
                                               path: path, isExtension: false))
+            report(progress, title: progressTitle,
+                   detail: "已读取共享应用组（\(index + 1)/\(paths.count)）",
+                   completed: index + 1, total: paths.count)
         }
         return result.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
@@ -200,67 +281,107 @@ enum DeviceStorageService {
 
     // MARK: - Cache scan / clean
 
-    static func scanCaches() -> DeviceCacheScanResult {
+    static func scanCaches(progress: (@Sendable (DeviceScanProgress) -> Void)? = nil) -> DeviceCacheScanResult {
+        let progressTitle = "正在扫描全部应用缓存"
         #if DEBUG
         if let demo = debugFixtureBase() {
-            return debugScanCaches(demo)
+            return debugScanCaches(demo, progress: progress)
         }
         #endif
         let sandbox = SandboxEscape.shared()
-        wq_load_display_names()
-        var idByPath: [String: String] = [:]
-        for entry in sandbox.dataContainers() {
-            if let path = entry["path"], let bundleID = entry["bundleID"] { idByPath[path] = bundleID }
-        }
-        for entry in sandbox.extensionDataContainers() {
-            if let path = entry["path"], let bundleID = entry["bundleID"] { idByPath[path] = bundleID }
+        let fm = FileManager.default
+        report(progress, title: progressTitle, detail: "正在获取应用与扩展容器列表…", completed: 0, total: 0)
+        let appPaths = containerPaths(in: appContainerParent)
+        let extPaths = containerPaths(in: extensionContainerParent)
+        let targets: [(path: String, isExtension: Bool)] =
+            appPaths.map { ($0, false) } + extPaths.map { ($0, true) }
+        let totalTargets = targets.count
+        report(progress, title: progressTitle,
+               detail: "共发现 \(totalTargets) 个容器，准备读取应用名称…",
+               completed: 0, total: totalTargets)
+        if !wq_display_names_loaded() {
+            report(progress, title: progressTitle, detail: "正在读取应用名称数据库…",
+                   completed: 0, total: totalTargets)
+            wq_load_display_names()
         }
         let ownIDs = ownBundleIDs
+        let ownHome = normalizedContainerPath(NSHomeDirectory())
         var items: [DeviceCacheItem] = []
         var scanned = 0
         var failed = 0
-        func scan(parent: String, isExtension: Bool) {
-            for path in containerPaths(in: parent) {
-                let fm = FileManager.default
-                _ = sandbox.grantAccess(path)
-                var isDir: ObjCBool = false
-                guard fm.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else { continue }
-                let bundleID = idByPath[path] ?? wq_bundle_id_for_container(path) ?? ""
-                if !bundleID.isEmpty, ownIDs.contains(bundleID.lowercased()) { continue }
-                scanned += 1
-                let containerURL = URL(fileURLWithPath: path, isDirectory: true)
-                let cachesURL = containerURL.appendingPathComponent("Library/Caches", isDirectory: true)
-                let tmpURL = containerURL.appendingPathComponent("tmp", isDirectory: true)
-                let cachesStats = measure(cachesURL)
-                let tmpStats = measure(tmpURL)
-                if cachesStats.failed || tmpStats.failed { failed += 1 }
-                guard cachesStats.bytes > 0 || tmpStats.bytes > 0 else { continue }
-                let name: String
-                if bundleID.isEmpty {
-                    name = "未知应用 · \(containerURL.lastPathComponent.prefix(8))"
-                } else {
-                    name = wq_display_name(bundleID) ?? bundleID
-                }
-                items.append(DeviceCacheItem(
-                    id: path,
-                    name: name,
-                    bundleID: bundleID,
-                    containerPath: path,
-                    cachesURL: cachesStats.bytes > 0 ? cachesURL : nil,
-                    tmpURL: tmpStats.bytes > 0 ? tmpURL : nil,
-                    cachesBytes: cachesStats.bytes,
-                    tmpBytes: tmpStats.bytes,
-                    isExtension: isExtension
-                ))
+        for (index, target) in targets.enumerated() {
+            let path = target.path
+            if normalizedContainerPath(path) == ownHome {
+                report(progress, title: progressTitle,
+                       detail: "已跳过 GT Go 自身容器（\(index + 1)/\(totalTargets)）",
+                       completed: index + 1, total: totalTargets)
+                continue
             }
+            _ = sandbox.grantAccess(path)
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else {
+                report(progress, title: progressTitle,
+                       detail: "已检查 \(index + 1)/\(totalTargets) 个容器",
+                       completed: index + 1, total: totalTargets)
+                continue
+            }
+            scanned += 1
+            let containerURL = URL(fileURLWithPath: path, isDirectory: true)
+            let cachesURL = containerURL.appendingPathComponent("Library/Caches", isDirectory: true)
+            let tmpURL = containerURL.appendingPathComponent("tmp", isDirectory: true)
+            var cacheComplete: ObjCBool = true
+            var tmpComplete: ObjCBool = true
+            let cacheBytes = Int64(gt_measure_directory(cachesURL.path, &cacheComplete))
+            let tmpBytes = Int64(gt_measure_directory(tmpURL.path, &tmpComplete))
+            if !cacheComplete.boolValue || !tmpComplete.boolValue { failed += 1 }
+            if cacheBytes + tmpBytes < 64 * 1024 {
+                report(progress, title: progressTitle,
+                       detail: "已检查 \(index + 1)/\(totalTargets) 个容器，发现 \(items.count) 个可清理应用",
+                       completed: index + 1, total: totalTargets)
+                continue
+            }
+            let bundleID = wq_bundle_id_for_container(path) ?? ""
+            if !bundleID.isEmpty, ownIDs.contains(bundleID.lowercased()) {
+                report(progress, title: progressTitle,
+                       detail: "已跳过 GT Go 自身缓存（\(index + 1)/\(totalTargets)）",
+                       completed: index + 1, total: totalTargets)
+                continue
+            }
+            let name: String
+            if bundleID.isEmpty {
+                name = "未知应用 · \(containerURL.lastPathComponent.prefix(8))"
+            } else {
+                name = wq_display_name(bundleID) ?? bundleID
+            }
+            items.append(DeviceCacheItem(
+                id: path,
+                name: name,
+                bundleID: bundleID,
+                containerPath: path,
+                cachesURL: cacheBytes > 0 ? cachesURL : nil,
+                tmpURL: tmpBytes > 0 ? tmpURL : nil,
+                cachesBytes: cacheBytes,
+                tmpBytes: tmpBytes,
+                isExtension: target.isExtension
+            ))
+            report(progress, title: progressTitle,
+                   detail: "已检查 \(index + 1)/\(totalTargets) 个容器，发现 \(items.count) 个可清理应用",
+                   completed: index + 1, total: totalTargets)
         }
-        scan(parent: appContainerParent, isExtension: false)
-        scan(parent: extensionContainerParent, isExtension: true)
         items.sort {
             if $0.bytes != $1.bytes { return $0.bytes > $1.bytes }
             return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
+        report(progress, title: progressTitle,
+               detail: "扫描完成，共发现 \(items.count) 个可清理应用",
+               completed: totalTargets, total: totalTargets)
         return DeviceCacheScanResult(items: items, scannedContainers: scanned, failedContainers: failed)
+    }
+
+    private static func normalizedContainerPath(_ path: String) -> String {
+        let standardized = (path as NSString).standardizingPath
+        if standardized.hasPrefix("/var/") { return "/private" + standardized }
+        return standardized
     }
 
     static func cleanCaches(items: [DeviceCacheItem]) -> DeviceCacheCleanResult {
@@ -270,26 +391,17 @@ enum DeviceStorageService {
         var removed = 0
         var failedDirs = 0
         for item in items {
+            _ = sandbox.grantAccess(item.containerPath)
             for url in [item.cachesURL, item.tmpURL].compactMap({ $0 }) {
-                _ = sandbox.grantAccess(item.containerPath)
                 _ = sandbox.grantAccess(url.path)
                 var isDir: ObjCBool = false
                 guard fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else { continue }
-                let before = measure(url)
-                let children = (try? fm.contentsOfDirectory(atPath: url.path)) ?? []
-                var hadError = false
-                for name in children {
-                    do {
-                        try fm.removeItem(atPath: url.path + "/" + name)
-                        removed += 1
-                    } catch {
-                        hadError = true
-                    }
-                }
-                if hadError { failedDirs += 1 }
-                let after = measure(url)
-                freed += max(0, before.bytes - after.bytes)
-                _ = sandbox.grantAccess(item.containerPath)
+                let childCount = (try? fm.contentsOfDirectory(atPath: url.path).count) ?? 0
+                var complete: ObjCBool = true
+                let purged = Int64(gt_purge_directory(url.path, &complete))
+                if !complete.boolValue { failedDirs += 1 }
+                removed += childCount
+                freed += purged
             }
         }
         return DeviceCacheCleanResult(freedBytes: freed, removedItems: removed, failedDirectories: failedDirs)
@@ -341,7 +453,9 @@ enum DeviceStorageService {
         return base
     }
 
-    private static func debugScanCaches(_ base: URL) -> DeviceCacheScanResult {
+    private static func debugScanCaches(_ base: URL,
+                                        progress: (@Sendable (DeviceScanProgress) -> Void)? = nil) -> DeviceCacheScanResult {
+        let progressTitle = "正在扫描全部应用缓存"
         let apps = base.appendingPathComponent("containers/Data/Application")
         let exts = base.appendingPathComponent("containers/Data/PluginKitPlugin")
         let specs: [(String, String, URL, Bool)] = [
@@ -350,21 +464,31 @@ enum DeviceStorageService {
             ("示例分享扩展", "com.example.shareextension", exts.appendingPathComponent("DEMO-EXT-1"), true)
         ]
         var items: [DeviceCacheItem] = []
-        for (name, bundleID, container, isExtension) in specs {
+        for (index, spec) in specs.enumerated() {
+            let (name, bundleID, container, isExtension) = spec
+            report(progress, title: progressTitle,
+                   detail: "正在统计 \(name)（\(index + 1)/\(specs.count)）…",
+                   completed: index, total: specs.count)
             let cachesURL = container.appendingPathComponent("Library/Caches", isDirectory: true)
             let tmpURL = container.appendingPathComponent("tmp", isDirectory: true)
             let caches = measure(cachesURL)
             let tmp = measure(tmpURL)
-            guard caches.bytes > 0 || tmp.bytes > 0 else { continue }
-            items.append(DeviceCacheItem(
-                id: container.path, name: name, bundleID: bundleID,
-                containerPath: container.path,
-                cachesURL: caches.bytes > 0 ? cachesURL : nil,
-                tmpURL: tmp.bytes > 0 ? tmpURL : nil,
-                cachesBytes: caches.bytes, tmpBytes: tmp.bytes, isExtension: isExtension
-            ))
+            if caches.bytes > 0 || tmp.bytes > 0 {
+                items.append(DeviceCacheItem(
+                    id: container.path, name: name, bundleID: bundleID,
+                    containerPath: container.path,
+                    cachesURL: caches.bytes > 0 ? cachesURL : nil,
+                    tmpURL: tmp.bytes > 0 ? tmpURL : nil,
+                    cachesBytes: caches.bytes, tmpBytes: tmp.bytes, isExtension: isExtension
+                ))
+            }
+            report(progress, title: progressTitle,
+                   detail: "已统计 \(index + 1)/\(specs.count) 个容器，发现 \(items.count) 个可清理应用",
+                   completed: index + 1, total: specs.count)
         }
         items.sort { $0.bytes > $1.bytes }
+        report(progress, title: progressTitle, detail: "扫描完成，共发现 \(items.count) 个可清理应用",
+               completed: specs.count, total: specs.count)
         return DeviceCacheScanResult(items: items, scannedContainers: specs.count, failedContainers: 0)
     }
     #endif

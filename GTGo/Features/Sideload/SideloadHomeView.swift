@@ -95,6 +95,11 @@ struct SideloadHomeView: View {
             if env["GT_SHOW_SUBAPPS"] != nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { router.openSubAppsList() }
             }
+            if env["GT_SHOW_BUNDLE_ID_CONFIRM"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    manager.debugShowBundleIDConfirmation()
+                }
+            }
             if env["GT_SHOW_SUBAPP_SHORTCUT"] != nil, let app = subApps.apps.first {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 11.5) { sendToHomeScreen(app) }
             }

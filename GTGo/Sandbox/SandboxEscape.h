@@ -35,6 +35,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// identifiers. Each item has "bundleID" and "path" keys.
 - (NSArray<NSDictionary<NSString *, NSString *> *> *)extensionDataContainers;
 
+/// Same as extensionDataContainers, reporting progress after each container is identified.
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)extensionDataContainersWithProgress:
+    (nullable void (^)(NSUInteger done, NSUInteger total))progress
+    NS_SWIFT_NAME(extensionDataContainersWithProgress(_:));
+
 /// Grant sandbox read-write access to the given path via hotd0g.
 - (BOOL)grantAccess:(nonnull NSString *)path;
 

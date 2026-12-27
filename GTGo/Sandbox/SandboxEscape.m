@@ -358,6 +358,11 @@ static NSString *GTReadMetadataIdentifier(NSString *containerPath) {
     return [self containersInParent:kExtensionContainerParent progress:nil];
 }
 
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)extensionDataContainersWithProgress:
+    (void (^)(NSUInteger done, NSUInteger total))progress {
+    return [self containersInParent:kExtensionContainerParent progress:progress];
+}
+
 - (NSString *)findContainerForBundleID:(NSString *)bundleID {
     GTLog(@"lookup: %@ on %@", bundleID, NSProcessInfo.processInfo.operatingSystemVersionString);
 

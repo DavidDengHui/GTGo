@@ -33,7 +33,7 @@
    - 流程附件：单击分享最新；长按原生菜单 → 查看全部流程/邮件附件。
    - 分组页脚统一一行："长按查看全部"。
    - 图片媒体：单击预览最新；长按菜单 → 浏览相册。
-4. **工具**：应用内搜索、浏览文件（整机根目录与应用容器浏览器，进入后复用文件浏览器）、共享文件（汇总 GT Go 全部接收、存档与备份目录）、存储空间（统一扫描并清理整机所有应用与扩展的 Library/Caches + tmp；账户查看、导出清单收在存储页内）。
+4. **工具**：应用内搜索、浏览文件（二级页标题「浏览文件」，直接显示 WQ Files 风格四容器入口「应用数据 / 应用组 / 扩展数据 / 内部守护进程」与「整机根目录（/）」，不预先扫描）、共享文件（汇总 GT Go 全部接收、存档与备份目录）、存储空间（快速扫描并清理整机所有应用与扩展的 Library/Caches + tmp，扫描时显示阶段/当前项/完成数/百分比/进度条；账户查看、导出清单收在存储页内）。
 5. **收藏**：保留分组卡片底纹，每排最多 2 个按钮、纵向排列不超宽；右上角"管理"进入收藏页；空状态仅显示"暂无收藏"。长按收藏按钮使用系统 iOS 27 液态玻璃 context menu（分享/简介/取消收藏），按住手指可直接滑到菜单项选中；仅在卡片空白处长按进入轻微抖动编辑态（右上角变"完成"），拖拽时被拖按钮跟随手指移动，松手后更新展示顺序并持久化；图标与文字尺寸保持协调。
 
 相册页：标题「广铁通相册」，类型筛选（全部 / 图片 / 视频，默认全部）与账户筛选并列于 toolbar；视频显示首帧缩略图与播放角标，轻点预览。
@@ -105,6 +105,13 @@
 - 禁止 `repeatForever` 动画背景与全屏 `Material` 叠加。
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
+
+### 6.21.0 WQ Files 风格入口、快速缓存扫描与包名尾缀勾选
+
+- 浏览文件入口：`DeviceFilesRootView` 改为固定的容器入口页（`navigationTitle("浏览文件")`），直接展示「应用数据（Data/Application）」「应用组（Shared/AppGroup）」「扩展数据（Data/PluginKitPlugin）」「内部守护进程（Data/InternalDaemon）」四项及「整机根目录（/）」，点按即打开对应路径的 `BrowserView`（标题与入口一致），不再启动时枚举根目录、应用容器与共享应用组，消除等待。
+- 存储空间快速扫描：`DeviceStorageService.scanCaches` 不再调用 `dataContainers`/`extensionDataContainers` 逐个读取容器元数据，改为直接列举 `Data/Application` 与 `PluginKitPlugin` 容器目录，逐容器 grant 后使用 `gt_measure_directory`（getattrlistbulk）测量 `Library/Caches` 与 `tmp`，仅对合计 ≥64KB 的容器解析 Bundle ID/应用名并生成条目，跳过 GT Go 自身；通过 `DeviceScanProgress` 回调阶段标题、当前应用、完成数/总数与百分比，`StorageOverviewView` 全屏进度页展示进度条与 `completed/total`；清理改用 `gt_purge_directory` 快速清空目录内容。
+- 安装时确认包名：`askBundleIDConfirmation` 由 `UIAlertController` 改为 `BundleIDConfirmationView`（overFullScreen 模态卡片）；「快捷加尾缀」变为带方框勾选的选择条目，勾选仅把候选（如 `.GTGoXXXXXX`）填入输入框并反映勾选状态，不自动确认或开始安装，需手动点「确认安装」；取消/确认时关闭弹层并恢复 continuation。DEBUG `GT_SHOW_BUNDLE_ID_CONFIRM` 用于模拟器验证。
+- 验证：iOS 27.2 模拟器 XCUITest `testFileHomeTitlesAndDeviceFilesBrowser`、`testStorageScansAndCleansAllAppCaches`、`testBundleIDSuffixCheckboxUpdatesTextFieldOnly` 全部通过并归档 4 张截图（浏览文件入口页、缓存扫描进度、包名确认弹窗初始/勾选尾缀）；真机四容器路径浏览、真实扫描性能与真实安装包名确认待验收。
 
 ### 6.20.1 无描述文件 App ID 支持注销
 

@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.21.0-beta.223",
+              "buildVersion": "223",
+              "date": "2026-12-27T12:44:00Z",
+              "size": 7176781,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.21.0-beta.223/GTGo-beta-6.21.0-223.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.21.0-beta.223/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 「浏览文件」二级页改为 WQ Files 风格四个容器入口（应用数据/应用组/扩展数据/内部守护进程）并新增「整机根目录（/）」，不再加载时全量扫描。\n- 存储空间缓存扫描优化为直接枚举容器 + getattrlistbulk 快速统计，显示阶段/当前应用/完成数/百分比/进度条，清理使用快速清目录。\n- 安装时确认包名的「快捷加尾缀」改为勾选条目，只更新输入框并需手动点「确认安装」。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.20.1-beta.222",
               "buildVersion": "222",
               "date": "2026-12-27T11:22:00Z",

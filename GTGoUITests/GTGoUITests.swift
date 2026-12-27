@@ -317,8 +317,6 @@ final class GTGoUITests: XCTestCase {
     }
 
     func testFileHomeTitlesAndDeviceFilesBrowser() throws {
-        app.launchEnvironment["GT_DEVICE_DEMO"] = "1"
-        app.launchEnvironment["GT_DEVICE_DEMO_RESET"] = "1"
         app.launch()
         XCTAssertTrue(app.navigationBars["文件"].waitForExistence(timeout: 20), "文件页大标题应为「文件」")
         XCTAssertTrue(app.staticTexts["广铁通2.0"].waitForExistence(timeout: 5), "最新板块标题应改为「广铁通2.0」")
@@ -327,34 +325,39 @@ final class GTGoUITests: XCTestCase {
         let browse = app.staticTexts["浏览文件"]
         XCTAssertTrue(browse.waitForExistence(timeout: 5))
         browse.tap()
-        XCTAssertTrue(app.navigationBars["整机文件"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["整机根目录"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["演示用户数据（mobile）"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["示例笔记"].waitForExistence(timeout: 10))
-        attach("deviceFilesRoot")
+        XCTAssertTrue(app.navigationBars["浏览文件"].waitForExistence(timeout: 10), "二级页面标题应为「浏览文件」")
+        for title in ["应用数据", "应用组", "扩展数据", "内部守护进程", "整机根目录"] {
+            XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5), "应显示入口：\(title)")
+        }
+        XCTAssertTrue(app.staticTexts["Data/Application"].exists)
+        XCTAssertTrue(app.staticTexts["Shared/AppGroup"].exists)
+        XCTAssertTrue(app.staticTexts["Data/PluginKitPlugin"].exists)
+        XCTAssertTrue(app.staticTexts["Data/InternalDaemon"].exists)
+        attach("deviceFilesEntries")
 
-        app.staticTexts["演示用户数据（mobile）"].tap()
-        XCTAssertTrue(app.navigationBars["演示用户数据（mobile）"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Documents"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Media"].exists)
-        attach("deviceFilesMobileRoot")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-
-        XCTAssertTrue(app.staticTexts["示例笔记"].waitForExistence(timeout: 5))
-        app.staticTexts["示例笔记"].tap()
-        XCTAssertTrue(app.navigationBars["示例笔记"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Documents"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Library"].exists)
-        attach("deviceFilesAppContainer")
+        app.staticTexts["应用数据"].tap()
+        XCTAssertTrue(app.navigationBars["应用数据"].waitForExistence(timeout: 8), "进入入口后标题应与入口一致")
+        if app.alerts.firstMatch.waitForExistence(timeout: 2) {
+            app.alerts.firstMatch.buttons.firstMatch.tap()
+        }
     }
 
     func testStorageScansAndCleansAllAppCaches() throws {
         app.launchEnvironment["GT_DEVICE_DEMO"] = "1"
         app.launchEnvironment["GT_DEVICE_DEMO_RESET"] = "1"
+        app.launchEnvironment["GT_DEVICE_DEMO_PROGRESS_DELAY"] = "1"
         app.launchEnvironment["GT_DEMO_SCREEN"] = "storage"
         app.launch()
         XCTAssertTrue(app.navigationBars["存储空间"].waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["整机应用缓存"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["整机应用缓存"].waitForExistence(timeout: 20))
+        let rescan = app.buttons["重新扫描"]
+        XCTAssertTrue(rescan.waitForExistence(timeout: 5))
+        rescan.tap()
+        let scanningText = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '正在扫描全部应用缓存'")).firstMatch
+        XCTAssertTrue(scanningText.waitForExistence(timeout: 5), "缓存扫描期间应显示扫描进度")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '正在统计'")).firstMatch.waitForExistence(timeout: 5))
+        attach("storageScanProgress")
+        XCTAssertTrue(app.staticTexts["整机应用缓存"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["示例笔记"].waitForExistence(timeout: 15), "应扫描到应用缓存")
         XCTAssertTrue(app.staticTexts["示例待办"].exists)
         XCTAssertTrue(app.staticTexts["示例分享扩展"].exists, "应包含扩展容器缓存")
@@ -521,6 +524,29 @@ final class GTGoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["已注销 App ID：com.example.demoapp.extension"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.staticTexts["示例扩展（无描述文件）"].exists)
         attach("accountAppDeleteNoProfileDone")
+    }
+
+    func testBundleIDSuffixCheckboxUpdatesTextFieldOnly() throws {
+        app.launchEnvironment["GT_SIDELOAD_DEMO"] = "1"
+        app.launchEnvironment["GT_DEMO_SCREEN"] = "sideload"
+        app.launchEnvironment["GT_SHOW_BUNDLE_ID_CONFIRM"] = "1"
+        app.launch()
+        XCTAssertTrue(app.staticTexts["确认安装包名"].waitForExistence(timeout: 20))
+        let field = app.textFields["bundle-id-text-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "com.example.demo")
+        let toggle = app.buttons["bundle-id-suffix-toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        attach("bundleIDConfirmInitial")
+        toggle.tap()
+        sleep(1)
+        XCTAssertTrue(app.staticTexts["确认安装包名"].exists, "勾选快捷加尾缀后不应自动关闭或开始安装")
+        XCTAssertEqual(field.value as? String, "com.example.demo.GTGoDEMO12")
+        XCTAssertEqual(toggle.value as? String, "已勾选")
+        attach("bundleIDConfirmSuffixChecked")
+        app.buttons["bundle-id-confirm"].tap()
+        sleep(1)
+        XCTAssertFalse(app.staticTexts["确认安装包名"].exists, "手动确认后应关闭弹窗")
     }
 
     func testPreviewDragDismissAndInfo() throws {

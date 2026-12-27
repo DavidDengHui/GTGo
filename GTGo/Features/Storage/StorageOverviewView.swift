@@ -8,6 +8,7 @@ struct StorageOverviewView: View {
     @State private var items: [DeviceCacheItem] = []
     @State private var selected: Set<String> = []
     @State private var isLoading = true
+    @State private var scanProgress: DeviceScanProgress?
     @State private var isCleaning = false
     @State private var scannedContainers = 0
     @State private var failedContainers = 0
@@ -29,16 +30,49 @@ struct StorageOverviewView: View {
     var body: some View {
         Group {
             if isLoading {
-                VStack(spacing: 12) {
+                VStack(spacing: 14) {
                     ProgressView()
-                    Text("正在扫描全部应用缓存…")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Text("扫描所有应用与扩展的 Library/Caches 和 tmp")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .controlSize(.large)
+                    Text(scanProgress?.title ?? "正在扫描全部应用缓存…")
+                        .font(.subheadline.weight(.medium))
+                    if let detail = scanProgress?.detail, !detail.isEmpty {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                    } else {
+                        Text("扫描所有应用与扩展的 Library/Caches 和 tmp")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                    if let progress = scanProgress {
+                        if let fraction = progress.fraction {
+                            VStack(spacing: 6) {
+                                ProgressView(value: fraction)
+                                    .progressViewStyle(.linear)
+                                    .frame(maxWidth: 280)
+                                HStack {
+                                    Text("\(progress.completed) / \(progress.total)")
+                                    Spacer()
+                                    Text("\(Int((fraction * 100).rounded()))%")
+                                }
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: 280)
+                            }
+                            .padding(.top, 4)
+                        } else {
+                            ProgressView()
+                                .progressViewStyle(.linear)
+                                .frame(maxWidth: 280)
+                                .padding(.top, 4)
+                        }
+                    }
                 }
+                .padding(.horizontal, 24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityIdentifier("storage-scan-progress")
             } else {
                 list
             }
@@ -234,14 +268,22 @@ struct StorageOverviewView: View {
 
     @MainActor
     private func load() async {
-        if items.isEmpty { isLoading = true }
+        isLoading = true
+        scanProgress = DeviceScanProgress(title: "正在扫描全部应用缓存…", detail: "准备读取应用与扩展容器…",
+                                          completed: 0, total: 0)
+        let progressHandler: @Sendable (DeviceScanProgress) -> Void = { update in
+            Task { @MainActor in
+                scanProgress = update
+            }
+        }
         let result = await Task.detached(priority: .userInitiated) {
-            DeviceStorageService.scanCaches()
+            DeviceStorageService.scanCaches(progress: progressHandler)
         }.value
         items = result.items
         scannedContainers = result.scannedContainers
         failedContainers = result.failedContainers
         selected = selected.intersection(Set(items.map(\.id)))
+        scanProgress = nil
         isLoading = false
     }
 

@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import SwiftUI
 import BackgroundTasks
 import UserNotifications
 import SideSign
@@ -1140,7 +1141,7 @@ final class SideloadManager: ObservableObject {
         continuation?.resume(returning: bundleID)
     }
 
-    /// 「安装时确认包名」开启时弹窗：可编辑 Bundle ID，并提供快捷加尾缀或保持原包名的操作。
+    /// 「安装时确认包名」开启时弹窗：可编辑 Bundle ID；快捷加尾缀作为勾选条目，只更新输入框，需手动确认安装。
     private func askBundleIDConfirmation(appName: String,
                                         defaultID: String,
                                         originalID: String,
@@ -1156,29 +1157,19 @@ final class SideloadManager: ObservableObject {
             }
             bundleIDContinuation = continuation
             let suffixCandidate = BundleIDRewriter.mainCandidates(original: originalID, teamIdentifier: teamIdentifier).first ?? defaultID
-            let alert = UIAlertController(title: "确认安装包名",
-                                          message: "「\(appName)」\n可编辑 Bundle ID；点「快捷加尾缀」使用 \(suffixCandidate)，或点「确认安装」直接使用输入框中的包名。",
-                                          preferredStyle: .alert)
-            alert.addTextField { textField in
-                textField.text = defaultID
-                textField.placeholder = originalID
-                textField.autocapitalizationType = .none
-                textField.autocorrectionType = .no
-                textField.spellCheckingType = .no
-                textField.clearButtonMode = .whileEditing
-            }
-            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in
-                self?.resumeBundleID(nil)
-            })
-            alert.addAction(UIAlertAction(title: "快捷加尾缀", style: .default) { [weak self] _ in
-                let candidate = BundleIDRewriter.mainCandidates(original: originalID, teamIdentifier: teamIdentifier).first ?? suffixCandidate
-                self?.resumeBundleID(candidate)
-            })
-            alert.addAction(UIAlertAction(title: "确认安装", style: .default) { [weak self, weak alert] _ in
-                let current = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                self?.resumeBundleID(current.isEmpty ? defaultID : current)
-            })
-            top.present(alert, animated: true)
+            let view = BundleIDConfirmationView(
+                appName: appName,
+                originalID: originalID,
+                defaultID: defaultID,
+                suffixCandidate: suffixCandidate,
+                onCancel: { [weak self] in self?.resumeBundleID(nil) },
+                onConfirm: { [weak self] value in self?.resumeBundleID(value) }
+            )
+            let host = UIHostingController(rootView: view)
+            host.modalPresentationStyle = .overFullScreen
+            host.modalTransitionStyle = .crossDissolve
+            host.view.backgroundColor = .clear
+            top.present(host, animated: true)
         }
     }
 
@@ -1227,6 +1218,16 @@ final class SideloadManager: ObservableObject {
                                       channel: .sideload)
         Task {
             _ = await askInstallChoice(appName: "番茄小说", installed: fake, matchCount: 1)
+        }
+    }
+
+    func debugShowBundleIDConfirmation() {
+        Task {
+            let result = await askBundleIDConfirmation(appName: "示例应用",
+                                                       defaultID: "com.example.demo",
+                                                       originalID: "com.example.demo",
+                                                       teamIdentifier: "DEMO123456")
+            statusMessage = "调试包名：\(result ?? "已取消")"
         }
     }
     #endif
