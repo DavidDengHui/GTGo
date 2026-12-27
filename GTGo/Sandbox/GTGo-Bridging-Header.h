@@ -3,6 +3,7 @@
 
 #import "WQLaunchServices.h"
 #import "WQCompat.h"
+#import "WQContainerLabels.h"
 #import "GTSandboxFileTools.h"
 
 #import "../../GuestRuntime/Core/GTGuestRuntime.h"

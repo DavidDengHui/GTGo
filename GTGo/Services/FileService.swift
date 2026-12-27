@@ -39,7 +39,7 @@ struct FileService: Sendable {
         guard AppContainerIndex.isContainerParent(directory.path) else { return entries }
         let index = AppContainerIndex.shared
         return entries.map { entry in
-            guard let meta = index.metadata(forContainerPath: entry.url.path) else { return entry }
+            guard let meta = index.resolveMetadata(forContainerPath: entry.url.path) else { return entry }
             var updated = entry
             updated.displayName = meta.displayName
             updated.containerIdentifier = meta.identifier

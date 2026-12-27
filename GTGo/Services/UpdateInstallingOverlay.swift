@@ -49,7 +49,7 @@ final class UpdateInstallingOverlay {
         let host = UIHostingController(rootView: UpdateInstallingOverlayView(model: model))
         host.view.backgroundColor = .clear
         let overlay = UIWindow(windowScene: scene)
-        overlay.windowLevel = .alert + 1
+        overlay.windowLevel = .alert + 2
         overlay.backgroundColor = .clear
         overlay.overrideUserInterfaceStyle = AppearanceStore.shared.mode.interfaceStyle
         overlay.tintColor = Theme.accentUIColor

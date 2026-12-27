@@ -124,7 +124,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.23.0-beta.226（Build 226，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.24.0-beta.227（Build 227，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.24.0 WQ Files 核心移植与窗口体验：直接移植最新 WQ Files（GPL-3.0-or-later）的容器标签与应用名称/图标解析核心到 `WQContainerLabels` —— 通过 container manager `container_query` 一次枚举全部容器标识、容器 xattr `containermanager.identifier` / `containermanager.identity`、`LSApplicationWorkspace` 容器映射、LaunchServices 数据库与元数据兜底解析每个容器的 Bundle ID，再用 `wq_display_name` 与 `LSApplicationProxy.localizedName` 获取标准名称；修复缓存 Bundle ID 覆盖真实名称导致的部分应用名缺失；应用容器目录逐行异步加载 WQ Files 风格应用图标（UIKit 图标 API、`iconDataForVariant:`、应用包 PNG 回退）。容器映射与名称在打开目录时一次解析并共享给文件浏览与本机应用扫描。子应用窗口：Dock 长按菜单按「切换到该应用、还原中心小窗、隐藏/显示标题栏、进入/退出画中画模式、进入/退出全屏模式、进入独占模式、最大化窗口、最小化窗口、关闭应用」排序并给操作项配上对应图标；从窗口模式切独占模式新增确认弹窗说明会结束其他子应用进程；标题改为带右侧三角形的胶囊玻璃按钮，点按展开菜单时旋转 90°。所有忙碌加载遮罩改为独立高层级 UIWindow，保证在抽屉/弹窗之上显示。验证：iOS 27.2 模拟器 XCUITest 浏览文件与本机应用列表回归通过；真机完整名称、滚动性能、窗口菜单/独占确认待验收。
 
 6.23.0 应用容器命名与性能：浏览文件的应用数据、应用组、扩展数据、内部守护进程与应用包容器列表通过共享 `AppContainerIndex` 解析为标准应用名、Bundle ID 与分组 ID（对齐 WQ Files），并复用已扫描应用名称/体积缓存，不再显示 UUID 代码；容器目录统计跳过逐项递归扫描，打开入口后才加载并显示进度条。本机应用列表移除启动自动扫描（改为打开抽屉或下拉刷新时加载），图标改为后台异步加载与缓存，扫描不再逐应用读取元数据/备份/递归统计，残留数据与文件容器索引共用一次扫描。修复浏览文件部分入口 SF Symbols 缺失导致的白板图标。验证：iOS 27.2 模拟器 XCUITest 浏览文件与本机应用列表回归通过；真机容器命名与长列表滚动性能待验收。
 

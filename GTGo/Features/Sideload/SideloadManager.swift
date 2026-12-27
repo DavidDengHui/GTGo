@@ -3095,7 +3095,7 @@ final class SideloadManager: ObservableObject {
                 }
             }
         }
-        if let display = wq_display_name(bundleID)?.trimmingCharacters(in: .whitespacesAndNewlines), !display.isEmpty {
+        if let display = wq_container_display_name(bundleID)?.trimmingCharacters(in: .whitespacesAndNewlines), !display.isEmpty {
             name = display
         }
         if name.isEmpty { name = bundleID }
@@ -3260,7 +3260,7 @@ final class SideloadManager: ObservableObject {
                   let bundleID = meta.bundleIdentifier, !bundleID.isEmpty else { continue }
             let key = bundleID.lowercased()
             guard !allBundleIDs.contains(key), seen.insert(key).inserted else { continue }
-            let name = meta.displayName ?? wq_display_name(bundleID) ?? bundleID
+            let name = meta.displayName ?? wq_container_display_name(bundleID) ?? bundleID
             leftovers.append(InstalledDeviceApp(
                 bundleIdentifier: bundleID,
                 name: name,

@@ -106,6 +106,14 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.24.0 WQ Files 容器标签/名称/图标核心移植
+
+- `WQContainerLabels`（Objective-C，移植 WQ Files `WQAccess.m` / `WQUI.m`）：`container_query` 枚举容器路径到标识映射（60 秒缓存）、xattr `containermanager.identifier` 与 `containermanager.identity` 解析、`LSApplicationWorkspace` data/bundle container 映射、LaunchServices 数据库与 metadata plist 兜底；`wq_container_display_name` 组合 `wq_display_name` 与 `LSApplicationProxy.localizedName`；`wq_container_app_icon` 通过 UIKit 图标 API、`iconDataForVariant:` 与应用包 PNG 加载圆角图标。
+- `AppContainerIndex` 改为容器管理器快速映射一次建立、具体目录条目按需解析名称与图标；`FileEntry` 使用标准显示名 + Bundle ID/分组 ID，`BrowserView` 跳过重复目录统计并为容器行异步加载图标。
+- 子应用窗口（`GTGuestWindowManager.m`）：Dock 长按菜单按「切换到该应用 / 还原中心小窗 / 隐藏或显示标题栏 / 进入或退出画中画 / 进入或退出全屏（伪独占） / 进入独占模式 / 最大化或还原窗口 / 最小化窗口 / 关闭应用」排序，使用 `GTGuestAction` 为各操作设置标题栏对应 SF Symbol 图标；`switchToFullscreen` 先弹确认框说明会结束其他所有子应用进程，确认后 `performSwitchToFullscreen` 才重启；标题改为胶囊背景 + 右侧 `arrowtriangle.right.fill`，打开布局菜单时旋转 90°，菜单关闭恢复。
+- 全局忙碌遮罩：`BusyOverlay` 改为通过 `GlobalBusyOverlay` 在 `UIWindow.Level.alert + 2` 窗口显示，`UpdateInstallingOverlay` 同步升至 `alert + 2`，解决应用详情等抽屉内操作加载弹窗被覆盖的问题。
+- 验证：iOS 27.2 模拟器 XCUITest `testFileHomeTitlesAndDeviceFilesBrowser`、`testInstalledAppsSelectionControls` 通过；真机容器名称、图标、窗口菜单/独占确认与遮罩层级待验收。
+
 ### 6.23.0 共享容器索引、应用名称解析与列表性能
 
 - 共享容器索引：新增 `AppContainerIndex`，懒加载 LaunchServices 容器/应用组/包路径与显示名称，合并 `InstalledDeviceApp` 缓存；`FileService.list` 在打开容器父目录时解析为显示名称、Bundle ID/分组 ID 与缓存体积，写入 `FileEntry` 扩展字段；`BrowserView` 使用标准名称展示、搜索与排序，容器条目跳过逐目录递归统计，加载态使用线性进度条。

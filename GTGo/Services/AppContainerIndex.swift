@@ -10,8 +10,8 @@ struct AppContainerMetadata: Hashable, Sendable {
     var usageBytes: Int64? = nil
 }
 
-/// 共享的应用容器索引：LaunchServices 数据库与已扫描的安装应用共用，
-/// 只在真正打开容器目录或需要安装应用信息时加载一次。
+/// 共享的应用容器索引：移植 WQ Files 的容器标签/名称逻辑。
+/// 容器管理器映射一次建立，名称在解析具体目录条目时按需读取，并供文件浏览与安装应用扫描共用。
 final class AppContainerIndex: @unchecked Sendable {
     static let shared = AppContainerIndex()
 
@@ -20,8 +20,10 @@ final class AppContainerIndex: @unchecked Sendable {
     private var prepared = false
     private var containers: [String: AppContainerMetadata] = [:]
     private var groupFolders: [String: String] = [:]
-    private var displayNames: [String: String] = [:]
-    private var bundlePaths: [String: String] = [:]
+    private var goodNames: [String: String] = [:]
+    private var resolvedNames: [String: String?] = [:]
+    private var resolvedBundles: Set<String> = []
+    private var usageByBundle: [String: Int64] = [:]
 
     private static let containerParents: Set<String> = [
         "/private/var/mobile/Containers/Data/Application",
@@ -46,56 +48,37 @@ final class AppContainerIndex: @unchecked Sendable {
         return path
     }
 
-    /// 合并已扫描的安装应用，供「浏览文件」直接复用名称与图标路径。
+    /// 合并已扫描的安装应用名称与体积（不读取磁盘）。
     func register(apps: [InstalledDeviceApp]) {
         guard !apps.isEmpty else { return }
         condition.lock()
         for app in apps {
-            let key = app.bundleIdentifier
-            guard !key.isEmpty else { continue }
-            if let name = nonEmpty(app.name) { displayNames[key] = name }
-            if let iconPath = nonEmpty(app.iconPath) {
-                if var existing = containers[Self.normalized(app.container)] {
-                    existing = AppContainerMetadata(displayName: existing.displayName ?? displayNames[key],
-                                                    identifier: existing.identifier ?? key,
-                                                    bundleIdentifier: existing.bundleIdentifier ?? key,
-                                                    groupIdentifier: existing.groupIdentifier,
-                                                    iconPath: iconPath,
-                                                    bundlePath: existing.bundlePath ?? nonEmpty(app.path))
-                    containers[Self.normalized(app.container)] = existing
-                } else if !app.container.isEmpty {
-                    containers[Self.normalized(app.container)] = AppContainerMetadata(
-                        displayName: displayNames[key],
-                        identifier: key,
-                        bundleIdentifier: key,
-                        groupIdentifier: nil,
-                        iconPath: iconPath,
-                        bundlePath: nonEmpty(app.path),
-                        usageBytes: app.usageBytes
-                    )
-                }
+            let bid = app.bundleIdentifier
+            guard !bid.isEmpty else { continue }
+            if let name = goodName(app.name, for: bid) {
+                goodNames[bid] = name
+                resolvedNames[bid.lowercased()] = name
             }
-            if !app.container.isEmpty {
-                let path = Self.normalized(app.container)
-                let existing = containers[path]
-                containers[path] = AppContainerMetadata(
-                    displayName: existing?.displayName ?? displayNames[key],
-                    identifier: existing?.identifier ?? key,
-                    bundleIdentifier: existing?.bundleIdentifier ?? key,
-                    groupIdentifier: existing?.groupIdentifier,
-                    iconPath: existing?.iconPath ?? nonEmpty(app.iconPath),
-                    bundlePath: existing?.bundlePath ?? nonEmpty(app.path),
-                    usageBytes: app.usageBytes ?? existing?.usageBytes
-                )
-            }
-            if !app.path.isEmpty {
-                bundlePaths[key] = app.path
-            }
+            if let bytes = app.usageBytes { usageByBundle[bid.lowercased()] = bytes }
+            guard !app.container.isEmpty else { continue }
+            let path = Self.normalized(app.container)
+            let existing = containers[path]
+            let name = goodName(existing?.displayName, for: bid) ?? goodNames[bid]
+            containers[path] = AppContainerMetadata(
+                displayName: name,
+                identifier: existing?.identifier ?? bid,
+                bundleIdentifier: existing?.bundleIdentifier ?? bid,
+                groupIdentifier: existing?.groupIdentifier,
+                iconPath: nonEmpty(app.iconPath) ?? existing?.iconPath,
+                bundlePath: nonEmpty(app.path) ?? existing?.bundlePath,
+                usageBytes: app.usageBytes ?? existing?.usageBytes
+            )
         }
         condition.broadcast()
         condition.unlock()
     }
 
+    /// 只建立快速的容器管理器映射；名称在解析具体目录条目时按需读取。
     func ensurePrepared() {
         condition.lock()
         while preparing { condition.wait() }
@@ -106,10 +89,33 @@ final class AppContainerIndex: @unchecked Sendable {
         preparing = true
         condition.unlock()
 
-        let built = Self.buildFromLaunchServices()
+        var manager: [String: String] = [:]
+        if let raw = wq_container_manager_labels() as? [String: String] {
+            for (path, bundleID) in raw where !bundleID.isEmpty {
+                manager[Self.normalized(path)] = bundleID
+            }
+        }
+        var groups: [String: String] = [:]
+        for (rawPath, groupID) in wq_ls_group_folders() {
+            let path = Self.normalized(rawPath)
+            if !path.isEmpty, !groupID.isEmpty { groups[path] = groupID }
+        }
 
         condition.lock()
-        for (path, groupID) in built.groups {
+        for (path, bid) in manager {
+            let existing = containers[path]
+            let name = goodName(existing?.displayName, for: bid) ?? goodNames[bid]
+            containers[path] = AppContainerMetadata(
+                displayName: name,
+                identifier: existing?.identifier ?? bid,
+                bundleIdentifier: existing?.bundleIdentifier ?? bid,
+                groupIdentifier: existing?.groupIdentifier,
+                iconPath: existing?.iconPath,
+                bundlePath: existing?.bundlePath,
+                usageBytes: existing?.usageBytes ?? usageByBundle[bid.lowercased()]
+            )
+        }
+        for (path, groupID) in groups {
             groupFolders[path] = groupID
             let existing = containers[path]
             containers[path] = AppContainerMetadata(
@@ -119,42 +125,6 @@ final class AppContainerIndex: @unchecked Sendable {
                 groupIdentifier: groupID,
                 iconPath: existing?.iconPath,
                 bundlePath: existing?.bundlePath,
-                usageBytes: existing?.usageBytes
-            )
-        }
-        for (bundleID, path) in built.bundlePaths {
-            bundlePaths[bundleID] = path
-        }
-        for (bundleID, name) in built.names {
-            displayNames[bundleID] = name
-        }
-        for path in built.paths {
-            let normalized = Self.normalized(path)
-            if let groupID = groupFolders[normalized] {
-                let existing = containers[normalized]
-                containers[normalized] = AppContainerMetadata(
-                    displayName: existing?.displayName ?? groupID,
-                    identifier: existing?.identifier ?? groupID,
-                    bundleIdentifier: existing?.bundleIdentifier,
-                    groupIdentifier: groupID,
-                    iconPath: existing?.iconPath,
-                    bundlePath: existing?.bundlePath,
-                    usageBytes: existing?.usageBytes
-                )
-                continue
-            }
-            guard let bundleID = built.bundleByPath[normalized] ?? wq_bundle_id_for_container(normalized),
-                  !bundleID.isEmpty else { continue }
-            let existing = containers[normalized]
-            let name = existing?.displayName ?? displayNames[bundleID] ?? nonEmpty(wq_display_name(bundleID)) ?? bundleID
-            let bundlePath = existing?.bundlePath ?? bundlePaths[bundleID] ?? nonEmpty(wq_bundle_path_for_id(bundleID))
-            containers[normalized] = AppContainerMetadata(
-                displayName: name,
-                identifier: existing?.identifier ?? bundleID,
-                bundleIdentifier: existing?.bundleIdentifier ?? bundleID,
-                groupIdentifier: existing?.groupIdentifier,
-                iconPath: existing?.iconPath,
-                bundlePath: bundlePath,
                 usageBytes: existing?.usageBytes
             )
         }
@@ -171,74 +141,104 @@ final class AppContainerIndex: @unchecked Sendable {
         return containers[key]
     }
 
-    /// 供安装应用扫描复用：已解析的数据/应用包容器与名称，不再重复扫容器元数据。
+    /// 为主目录中的具体条目解析标准应用名/Bundle ID（在后台线程调用）。
+    func resolveMetadata(forContainerPath rawPath: String) -> AppContainerMetadata? {
+        let key = Self.normalized(rawPath)
+        condition.lock()
+        let existing = containers[key]
+        let cachedGroup = groupFolders[key]
+        let knownName = existing?.bundleIdentifier.flatMap { goodNames[$0] }
+        condition.unlock()
+
+        if let existing, existing.displayName != nil,
+           let bid = existing.bundleIdentifier,
+           resolvedBundles.contains(bid.lowercased()) || goodName(existing.displayName, for: bid) != nil {
+            return existing
+        }
+        if let existing, existing.displayName != nil, existing.bundleIdentifier == nil, cachedGroup != nil {
+            return existing
+        }
+
+        let isGroup = cachedGroup != nil
+            || key.hasPrefix("/private/var/mobile/Containers/Shared/AppGroup/")
+            || key.hasPrefix("/private/var/containers/Shared/SystemGroup/")
+        let needsLabel = existing?.bundleIdentifier == nil || (isGroup && cachedGroup == nil)
+        let label = needsLabel ? wq_container_label(key) : nil
+        let groupID: String? = isGroup
+            ? (cachedGroup ?? nonEmpty(label) ?? nonEmpty(wq_group_id_for_container(key)) ?? existing?.groupIdentifier)
+            : nil
+        let bundleID: String? = groupID != nil
+            ? nil
+            : (nonEmpty(existing?.bundleIdentifier) ?? nonEmpty(label) ?? nonEmpty(wq_bundle_id_for_container(key)))
+        let identifier = groupID ?? bundleID ?? existing?.identifier ?? nonEmpty(label)
+        let name: String? = {
+            if let groupID { return groupID }
+            guard let bundleID else { return existing?.displayName }
+            return Self.displayName(for: bundleID, fallback: knownName ?? goodName(existing?.displayName, for: bundleID))
+        }()
+
+        let updated = AppContainerMetadata(
+            displayName: name,
+            identifier: identifier,
+            bundleIdentifier: bundleID,
+            groupIdentifier: groupID ?? existing?.groupIdentifier,
+            iconPath: existing?.iconPath,
+            bundlePath: existing?.bundlePath,
+            usageBytes: existing?.usageBytes ?? bundleID.flatMap { usageByBundle[$0.lowercased()] }
+        )
+        condition.lock()
+        containers[key] = updated
+        if let bundleID {
+            resolvedBundles.insert(bundleID.lowercased())
+            if let good = goodName(name, for: bundleID) {
+                goodNames[bundleID] = good
+                resolvedNames[bundleID.lowercased()] = good
+            }
+        }
+        condition.unlock()
+        return updated
+    }
+
+    private static func displayName(for bundleID: String, fallback: String? = nil) -> String {
+        let key = bundleID.lowercased()
+        if let resolved = AppContainerIndex.shared.cachedResolvedName(for: key) {
+            if let name = resolved, goodName(name, for: bundleID) != nil { return name }
+        }
+        if let fromSystem = wq_container_display_name(bundleID), goodName(fromSystem, for: bundleID) != nil {
+            AppContainerIndex.shared.storeResolvedName(fromSystem, for: key)
+            return fromSystem
+        }
+        if let fallback, goodName(fallback, for: bundleID) != nil {
+            AppContainerIndex.shared.storeResolvedName(fallback, for: key)
+            return fallback
+        }
+        AppContainerIndex.shared.storeResolvedName(nil, for: key)
+        return bundleID
+    }
+
+    private func cachedResolvedName(for key: String) -> String?? {
+        condition.lock()
+        defer { condition.unlock() }
+        return resolvedNames[key]
+    }
+
+    private func storeResolvedName(_ name: String?, for key: String) {
+        condition.lock()
+        if resolvedNames[key] == nil { resolvedNames[key] = name }
+        condition.unlock()
+    }
+
+    /// 供安装应用扫描复用：容器路径与名称，不再重复扫描元数据。
     func snapshot() -> (containers: [String: AppContainerMetadata], bundlePaths: [String: String]) {
         condition.lock()
         defer { condition.unlock() }
-        return (containers, bundlePaths)
-    }
-
-    private static func buildFromLaunchServices() -> (paths: Set<String>,
-                                                        groups: [String: String],
-                                                        bundleByPath: [String: String],
-                                                        bundlePaths: [String: String],
-                                                        names: [String: String]) {
-        if !wq_display_names_loaded() { wq_load_display_names() }
-        var paths = Set<String>()
-        var groups: [String: String] = [:]
-        var bundleByPath: [String: String] = [:]
-        var bundlePaths: [String: String] = [:]
-        var names: [String: String] = [:]
-
-        for (rawPath, groupID) in wq_ls_group_folders() {
-            let path = normalized(rawPath)
-            guard !path.isEmpty else { continue }
-            groups[path] = groupID
-            paths.insert(path)
-        }
-        if let containerPaths = wq_ls_container_paths(nil) as? [String] {
-            for rawPath in containerPaths {
-                let path = normalized(rawPath)
-                paths.insert(path)
-                if let bundleID = wq_bundle_id_for_container(path), !bundleID.isEmpty {
-                    bundleByPath[path] = bundleID
-                    if names[bundleID] == nil, let name = nonEmpty(wq_display_name(bundleID)) {
-                        names[bundleID] = name
-                    }
-                    if bundlePaths[bundleID] == nil, let bundlePath = nonEmpty(wq_bundle_path_for_id(bundleID)) {
-                        bundlePaths[bundleID] = bundlePath
-                    }
-                }
+        var paths: [String: String] = [:]
+        for (_, meta) in containers {
+            if let bid = meta.bundleIdentifier, let path = meta.bundlePath, !path.isEmpty {
+                paths[bid] = path
             }
         }
-        for rawPath in wq_ls_bundle_containers() as? [String] ?? [] {
-            let path = normalized(rawPath)
-            paths.insert(path)
-            if let bundleID = wq_bundle_id_for_container(path), !bundleID.isEmpty {
-                bundleByPath[path] = bundleID
-                if names[bundleID] == nil, let name = nonEmpty(wq_display_name(bundleID)) {
-                    names[bundleID] = name
-                }
-                if bundlePaths[bundleID] == nil, let bundlePath = nonEmpty(wq_bundle_path_for_id(bundleID)) {
-                    bundlePaths[bundleID] = bundlePath
-                }
-            }
-        }
-
-        // 旧系统拿不到 LaunchServices 数据时，只扫描一次容器元数据。
-        if paths.isEmpty {
-            for entry in SandboxEscape.shared().dataContainers() {
-                guard let rawPath = entry["path"], !rawPath.isEmpty,
-                      let bundleID = entry["bundleID"], !bundleID.isEmpty else { continue }
-                let path = normalized(rawPath)
-                paths.insert(path)
-                bundleByPath[path] = bundleID
-                if names[bundleID] == nil, let name = nonEmpty(wq_display_name(bundleID)) {
-                    names[bundleID] = name
-                }
-            }
-        }
-        return (paths, groups, bundleByPath, bundlePaths, names)
+        return (containers, paths)
     }
 }
 
@@ -246,4 +246,11 @@ private func nonEmpty(_ value: String?) -> String? {
     guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
           !trimmed.isEmpty else { return nil }
     return trimmed
+}
+
+private func goodName(_ value: String?, for bundleID: String) -> String? {
+    guard let name = nonEmpty(value) else { return nil }
+    if name.caseInsensitiveCompare(bundleID) == .orderedSame { return nil }
+    if name == "未知" { return nil }
+    return name
 }

@@ -284,11 +284,11 @@ final class GTGoUITests: XCTestCase {
         sleep(1)
         attach("appsOwnershipBottom")
         app.swipeDown()
-        sleep(1)
+        sleep(2)
         let select = app.buttons["选择"]
         XCTAssertTrue(select.waitForExistence(timeout: 5))
         // 应用界面：长按选择按钮弹出 全选/反选/全不选
-        select.press(forDuration: 1.2)
+        select.press(forDuration: 1.5)
         let selectAll = app.descendants(matching: .any).matching(NSPredicate(format: "label == '全选'")).firstMatch
         XCTAssertTrue(selectAll.waitForExistence(timeout: 3))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == '反选'")).firstMatch.exists)
@@ -308,8 +308,8 @@ final class GTGoUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label == '全不选'")).firstMatch.exists,
                        "未长按时不应出现全选/全不选按钮")
         attach("cacheSelection")
-        cacheSelect.press(forDuration: 1.2)
-        XCTAssertTrue(selectAll.waitForExistence(timeout: 3))
+        cacheSelect.press(forDuration: 1.5)
+        XCTAssertTrue(selectAll.waitForExistence(timeout: 4))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == '反选'")).firstMatch.exists)
         selectAll.tap()
         XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 3))

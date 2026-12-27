@@ -19,6 +19,21 @@ static const CGFloat GTGuestHeaderCompactWidth = 320.0;
 static const CGFloat GTGuestHeaderHeight = 36.0;
 static const CGFloat GTGuestHeaderButtonSize = 28.0;
 
+static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertActionStyle style,
+                                    void (^handler)(UIAlertAction * _Nonnull)) {
+    UIAlertAction *action = [UIAlertAction actionWithTitle:title style:style handler:handler];
+    if (symbol.length) {
+        UIImageConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:17.0
+                                                                                     weight:UIImageSymbolWeightMedium];
+        UIImage *image = [UIImage systemImageNamed:symbol withConfiguration:config];
+        if (image) {
+            image = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+            @try { [action setValue:image forKey:@"image"]; } @catch (NSException *exception) { (void)exception; }
+        }
+    }
+    return action;
+}
+
 @class GTGuestWindowController;
 
 @interface GTGuestWindowController : UIViewController <AppSceneViewControllerDelegate, UIGestureRecognizerDelegate>
@@ -32,6 +47,9 @@ static const CGFloat GTGuestHeaderButtonSize = 28.0;
 @property (nonatomic, strong) UIView *headerView;
 @property (nonatomic, strong) UIView *contentContainer;
 @property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UIView *titlePillView;
+@property (nonatomic, strong) UIImageView *titleChevronView;
+@property (nonatomic, assign) BOOL titleChevronRotated;
 @property (nonatomic, strong) UIButton *fullscreenButton;
 @property (nonatomic, strong) UIButton *menuButton;
 @property (nonatomic, strong) UIButton *pseudoButton;
@@ -71,6 +89,8 @@ static const CGFloat GTGuestHeaderButtonSize = 28.0;
 - (void)setPseudoExclusiveMode:(BOOL)exclusive;
 - (void)refreshWindowCornerStyle;
 - (void)switchToFullscreen;
+- (void)performSwitchToFullscreen;
+- (void)setTitleMenuExpanded:(BOOL)expanded animated:(BOOL)animated;
 - (void)toggleMaximize;
 - (void)minimizeWindow;
 - (void)closeWindow;
@@ -404,6 +424,11 @@ static const CGFloat GTGuestHeaderButtonSize = 28.0;
         }
     }];
     return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    [self.target setTitleMenuExpanded:NO animated:YES];
 }
 
 - (void)presetTapped:(UIButton *)sender {
@@ -1228,50 +1253,45 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
                                                                    message:@"窗口操作与快捷布局"
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:@"切换到该窗口" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+    [alert addAction:GTGuestAction(@"切换到该应用", @"arrow.up.forward.app", UIAlertActionStyleDefault, ^(UIAlertAction * _Nonnull action) {
         [weakSelf bringWindowToFrontForContainer:container];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"还原到中心小窗" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+    })];
+    [alert addAction:GTGuestAction(@"还原中心小窗", @"arrow.down.right.and.arrow.up.left", UIAlertActionStyleDefault, ^(UIAlertAction * _Nonnull action) {
         [controller resetToCenterSmallWindow];
         [weakSelf bringWindowToFrontForContainer:container];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"独占模式" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-        [controller switchToFullscreen];
-    }]];
-    BOOL pseudo = [controller isPseudoExclusiveMode];
-    [alert addAction:[UIAlertAction actionWithTitle:(pseudo ? @"退出伪独占模式" : @"进入伪独占模式")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction * _Nonnull action) {
-        [controller togglePseudoExclusive];
-    }]];
+    })];
+    BOOL titleHidden = controller.titleBarHidden;
+    [alert addAction:GTGuestAction(titleHidden ? @"显示标题栏" : @"隐藏标题栏", titleHidden ? @"eye" : @"eye.slash", UIAlertActionStyleDefault, ^(UIAlertAction * _Nonnull action) {
+        [weakSelf bringWindowToFrontForContainer:container];
+        [controller setTitleBarHidden:!titleHidden];
+    })];
     BOOL pip = [controller isPiPModeActive];
-    [alert addAction:[UIAlertAction actionWithTitle:(pip ? @"退出画中画" : @"启用画中画")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction * _Nonnull action) {
+    [alert addAction:GTGuestAction(pip ? @"退出画中画模式" : @"进入画中画模式", pip ? @"pip.exit" : @"pip.enter", UIAlertActionStyleDefault, ^(UIAlertAction * _Nonnull action) {
         [controller togglePiPMode];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"最小化" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-        [controller minimizeWindow];
-    }]];
+    })];
+    BOOL pseudo = [controller isPseudoExclusiveMode];
+    [alert addAction:GTGuestAction(pseudo ? @"退出全屏模式" : @"进入全屏模式", pseudo ? @"arrow.down.right.and.arrow.up.left" : @"rectangle.inset.filled", UIAlertActionStyleDefault, ^(UIAlertAction * _Nonnull action) {
+        [controller togglePseudoExclusive];
+    })];
+    [alert addAction:GTGuestAction(@"进入独占模式", @"viewfinder", UIAlertActionStyleDefault, ^(UIAlertAction * _Nonnull action) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [controller switchToFullscreen];
+        });
+    })];
     BOOL maximized = controller.maximized;
-    [alert addAction:[UIAlertAction actionWithTitle:(maximized ? @"还原窗口" : @"最大化")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction * _Nonnull action) {
+    [alert addAction:GTGuestAction(maximized ? @"还原窗口" : @"最大化窗口", maximized ? @"arrow.down.right.and.arrow.up.left" : @"arrow.up.left.and.arrow.down.right", UIAlertActionStyleDefault, ^(UIAlertAction * _Nonnull action) {
         if ([controller isPseudoExclusiveMode]) {
             [controller setPseudoExclusiveMode:NO];
         }
         [weakSelf bringWindowToFrontForContainer:container];
         [controller toggleMaximize];
-    }]];
-    if (controller.titleBarHidden) {
-        [alert addAction:[UIAlertAction actionWithTitle:@"显示窗口标题栏" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-            [weakSelf bringWindowToFrontForContainer:container];
-            [controller setTitleBarHidden:NO];
-        }]];
-    }
-    [alert addAction:[UIAlertAction actionWithTitle:@"关闭窗口" style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
-        [self closeWindowForContainer:container];
-    }]];
+    })];
+    [alert addAction:GTGuestAction(@"最小化窗口", @"minus.circle", UIAlertActionStyleDefault, ^(UIAlertAction * _Nonnull action) {
+        [controller minimizeWindow];
+    })];
+    [alert addAction:GTGuestAction(@"关闭应用", @"xmark.circle.fill", UIAlertActionStyleDestructive, ^(UIAlertAction * _Nonnull action) {
+        [weakSelf closeWindowForContainer:container];
+    })];
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     UIViewController *presenter = [self hostViewController];
     if (presenter) [presenter presentViewController:alert animated:YES completion:nil];
@@ -1539,21 +1559,38 @@ API_AVAILABLE(ios(16.0))
     _headerView.clipsToBounds = YES;
     [_windowView addSubview:_headerView];
 
-    _titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(70, 0, initial.size.width - 180, GTGuestHeaderHeight)];
-    _titleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    _titlePillView = [[UIView alloc] initWithFrame:CGRectMake(70, 4, initial.size.width - 180, GTGuestHeaderHeight - 8)];
+    _titlePillView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    _titlePillView.backgroundColor = [UIColor.labelColor colorWithAlphaComponent:0.08];
+    _titlePillView.layer.cornerRadius = 12.0;
+    _titlePillView.layer.cornerCurve = kCACornerCurveContinuous;
+    _titlePillView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
+    _titlePillView.layer.borderColor = [UIColor.separatorColor colorWithAlphaComponent:0.6].CGColor;
+    _titlePillView.userInteractionEnabled = YES;
+    _titlePillView.isAccessibilityElement = YES;
+    _titlePillView.accessibilityTraits = UIAccessibilityTraitButton;
+    _titlePillView.accessibilityLabel = [NSString stringWithFormat:@"%@，窗口布局菜单", _displayTitle];
+    _titlePillView.accessibilityHint = @"点按打开布局与显示比例菜单";
+    UITapGestureRecognizer *titleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(titleTapped)];
+    titleTap.numberOfTapsRequired = 1;
+    [_titlePillView addGestureRecognizer:titleTap];
+    [_headerView addSubview:_titlePillView];
+
+    _titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(8, 0, 80, GTGuestHeaderHeight - 8)];
     _titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
     _titleLabel.textColor = UIColor.labelColor;
     _titleLabel.text = _displayTitle;
     _titleLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
     _titleLabel.textAlignment = NSTextAlignmentCenter;
-    _titleLabel.userInteractionEnabled = YES;
-    _titleLabel.accessibilityTraits = UIAccessibilityTraitButton;
-    _titleLabel.accessibilityLabel = [NSString stringWithFormat:@"%@，窗口布局菜单", _displayTitle];
-    _titleLabel.accessibilityHint = @"点按打开布局与显示比例菜单";
-    UITapGestureRecognizer *titleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(titleTapped)];
-    titleTap.numberOfTapsRequired = 1;
-    [_titleLabel addGestureRecognizer:titleTap];
-    [_headerView addSubview:_titleLabel];
+    _titleLabel.userInteractionEnabled = NO;
+    _titleLabel.accessibilityElementsHidden = YES;
+    [_titlePillView addSubview:_titleLabel];
+
+    _titleChevronView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"arrowtriangle.right.fill"]];
+    _titleChevronView.tintColor = UIColor.secondaryLabelColor;
+    _titleChevronView.contentMode = UIViewContentModeScaleAspectFit;
+    _titleChevronView.userInteractionEnabled = NO;
+    [_titlePillView addSubview:_titleChevronView];
 
     _fullscreenButton = [[GTGuestCircleActionButton alloc] initWithDiscColor:UIColor.systemBlueColor
                                                               normalSymbol:@"viewfinder"
@@ -1795,9 +1832,23 @@ API_AVAILABLE(ios(16.0))
     });
 }
 
+- (void)setTitleMenuExpanded:(BOOL)expanded animated:(BOOL)animated {
+    if (_titleChevronRotated == expanded) return;
+    _titleChevronRotated = expanded;
+    void (^apply)(void) = ^{
+        self.titleChevronView.transform = expanded ? CGAffineTransformMakeRotation(M_PI_2) : CGAffineTransformIdentity;
+    };
+    if (animated) {
+        [UIView animateWithDuration:0.18 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:apply completion:nil];
+    } else {
+        apply();
+    }
+}
+
 - (void)titleTapped {
     [self focusSelf];
     if (_pipMode) return;
+    [self setTitleMenuExpanded:YES animated:YES];
     GTGuestLayoutMenuController *menu = [[GTGuestLayoutMenuController alloc] initWithNibName:nil bundle:nil];
     menu.target = self;
     menu.selectedLayout = _maximized ? GTGuestTileLayoutNone : _tiledLayout;
@@ -1805,12 +1856,13 @@ API_AVAILABLE(ios(16.0))
     menu.showsWindowActions = [self isHeaderCompact];
     menu.modalPresentationStyle = UIModalPresentationPopover;
     UIPopoverPresentationController *popover = menu.popoverPresentationController;
-    popover.sourceView = _titleLabel;
-    popover.sourceRect = _titleLabel.bounds;
+    popover.sourceView = _titlePillView;
+    popover.sourceRect = _titlePillView.bounds;
     popover.permittedArrowDirections = UIPopoverArrowDirectionUp | UIPopoverArrowDirectionDown;
     popover.delegate = menu;
     [self presentViewController:menu animated:YES completion:nil];
 }
+
 
 - (CGFloat)guestScaleRatio {
     if (self.appSceneVC) return MAX(0.5, MIN(2.0, self.appSceneVC.scaleRatio));
@@ -1917,9 +1969,14 @@ API_AVAILABLE(ios(16.0))
     }
     CGFloat headerWidth = _headerView.bounds.size.width;
     BOOL compact = headerWidth < GTGuestHeaderCompactWidth;
-    CGFloat titleWidth = compact ? MAX(48.0, headerWidth - 24.0) : MAX(48.0, headerWidth - 220.0);
+    CGFloat titleWidth = compact ? MAX(48.0, headerWidth - 24.0) : MAX(48.0, headerWidth - 204.0);
+    CGFloat pillHeight = MAX(24.0, GTGuestHeaderHeight - 8.0);
+    CGRect pillFrame = CGRectMake((headerWidth - titleWidth) / 2.0, topInset + (GTGuestHeaderHeight - pillHeight) / 2.0, titleWidth, pillHeight);
+    _titlePillView.frame = pillFrame;
+    _titlePillView.layer.cornerRadius = pillHeight / 2.0;
     _titleLabel.font = [UIFont systemFontOfSize:(compact ? 14.0 : 15.0) weight:UIFontWeightSemibold];
-    _titleLabel.frame = CGRectMake((headerWidth - titleWidth) / 2.0, topInset, titleWidth, GTGuestHeaderHeight);
+    _titleLabel.frame = CGRectMake(10.0, 0, MAX(20.0, titleWidth - 36.0), pillHeight);
+    _titleChevronView.frame = CGRectMake(titleWidth - 23.0, (pillHeight - 10.0) / 2.0, 10.0, 10.0);
     _resizeHandle.frame = CGRectMake(width - 34.0, height - 34.0, 34.0, 34.0);
     [_resizeHandle setNeedsDisplay];
 }
@@ -2198,6 +2255,19 @@ API_AVAILABLE(ios(16.0))
 
 - (void)switchToFullscreen {
     [self focusSelf];
+    if (self.presentedViewController) return;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"进入独占模式？"
+                                                                   message:@"会结束其他所有子应用进程，并重新以独占模式打开当前应用。"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:GTGuestAction(@"取消", @"xmark", UIAlertActionStyleCancel, nil)];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:GTGuestAction(@"进入独占模式", @"viewfinder", UIAlertActionStyleDestructive, ^(UIAlertAction * _Nonnull action) {
+        [weakSelf performSwitchToFullscreen];
+    })];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)performSwitchToFullscreen {
     NSString *bundle = [_bundleFolderName copy];
     NSString *container = [_containerFolderName copy];
     NSString *home = [_homePath copy];

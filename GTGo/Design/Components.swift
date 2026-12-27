@@ -118,31 +118,23 @@ struct FileIcon: View {
 struct BusyOverlay: View {
     let isVisible: Bool
     let text: String
+    @State private var ownerID = UUID()
 
     var body: some View {
-        ZStack {
-            if isVisible {
-                Color.black.opacity(0.06)
-                    .ignoresSafeArea()
-                    .transition(.opacity)
-                VStack(spacing: 10) {
-                    ProgressView()
-                        .controlSize(.large)
-                    if !text.isEmpty {
-                        Text(text)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
-                .modifier(NativeGlassPanelBackground(cornerRadius: 16))
-                .transition(.opacity)
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onAppear {
+                GlobalBusyOverlay.shared.set(owner: ownerID, visible: isVisible, text: text)
             }
-        }
-        .animation(.easeOut(duration: 0.16), value: isVisible)
-        .allowsHitTesting(isVisible)
+            .onDisappear {
+                GlobalBusyOverlay.shared.set(owner: ownerID, visible: false, text: "")
+            }
+            .compatOnChange(of: isVisible) { _, newValue in
+                GlobalBusyOverlay.shared.set(owner: ownerID, visible: newValue, text: text)
+            }
+            .compatOnChange(of: text) { _, newValue in
+                GlobalBusyOverlay.shared.set(owner: ownerID, visible: isVisible, text: newValue)
+            }
     }
 }
 

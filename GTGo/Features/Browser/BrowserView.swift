@@ -1022,9 +1022,16 @@ private struct BrowserThumbnailView: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: entry.appBundleIdentifier != nil ? 9 : 6, style: .continuous))
         .task(id: "\(entry.id)|\(entry.modifiedAt?.timeIntervalSince1970 ?? 0)") {
-            guard image == nil, !entry.isDirectory,
+            guard image == nil else { return }
+            if let bundleID = entry.appBundleIdentifier, !bundleID.isEmpty {
+                image = await Task.detached(priority: .utility) {
+                    wq_container_app_icon(bundleID)
+                }.value
+                return
+            }
+            guard !entry.isDirectory,
                   (entry.size ?? 0) <= 40 * 1024 * 1024,
                   AppModel.isImage(entry) || AppModel.isVideo(entry) else { return }
             image = await model.imageThumbnail(for: entry, maxPixel: size * UIScreen.main.scale)

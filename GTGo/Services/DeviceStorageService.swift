@@ -211,7 +211,7 @@ enum DeviceStorageService {
                 let bundleID = idByPath[path] ?? wq_bundle_id_for_container(path) ?? ""
                 let display = bundleID.isEmpty
                     ? "未知容器 · \(URL(fileURLWithPath: path).lastPathComponent.prefix(8))"
-                    : (wq_display_name(bundleID) ?? bundleID)
+                    : (wq_container_display_name(bundleID) ?? bundleID)
                 result.append(DeviceContainerEntry(id: path, name: display, bundleID: bundleID,
                                                   path: path, isExtension: isExtension))
                 index += 1
@@ -351,7 +351,7 @@ enum DeviceStorageService {
             if bundleID.isEmpty {
                 name = "未知应用 · \(containerURL.lastPathComponent.prefix(8))"
             } else {
-                name = wq_display_name(bundleID) ?? bundleID
+                name = wq_container_display_name(bundleID) ?? bundleID
             }
             items.append(DeviceCacheItem(
                 id: path,
