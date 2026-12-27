@@ -2321,21 +2321,15 @@ struct InstalledSideloadAppDetailView: View {
                                     if manager.isBusy {
                                         ProgressView().controlSize(.small)
                                     }
-                                    Label(isSelf ? "续签本机 GT Go" : "刷新 / 续签",
+                                    Label(isSelf ? "续签本机 GT Go" : "刷新 / 续签（更新描述）",
                                           systemImage: "arrow.triangle.2.circlepath")
                                 }
                             }
                             .disabled(manager.isBusy)
                             Button {
-                                Task { _ = await manager.renewInstalledApp(app) }
+                                Task { _ = await manager.reinstallInstalledApp(app) }
                             } label: {
-                                Label("重新签名", systemImage: "signature")
-                            }
-                            .disabled(manager.isBusy)
-                            Button {
-                                Task { _ = await manager.renewInstalledApp(app) }
-                            } label: {
-                                Label("重新安装（本地副本）", systemImage: "arrow.clockwise.circle")
+                                Label("重新安装（原始 IPA / 本地副本）", systemImage: "arrow.clockwise.circle")
                             }
                             .disabled(manager.isBusy)
                         }

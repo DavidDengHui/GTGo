@@ -91,6 +91,19 @@ enum SideloadStore {
 
     private static let installedAppsCacheVersion = 4
 
+    static func loadManagedSideloadAppsCache() -> [InstalledDeviceApp]? {
+        guard let url = try? rootDirectory().appendingPathComponent("managed-sideload-cache.json"),
+              let data = try? Data(contentsOf: url),
+              let apps = try? decoder.decode([InstalledDeviceApp].self, from: data) else { return nil }
+        return apps
+    }
+
+    static func saveManagedSideloadAppsCache(_ apps: [InstalledDeviceApp]) {
+        guard let url = try? rootDirectory().appendingPathComponent("managed-sideload-cache.json"),
+              let data = try? encoder.encode(apps) else { return }
+        try? LocalStore.write(data, to: url)
+    }
+
     static func loadInstalledAppsCache() -> (apps: [InstalledDeviceApp], generatedAt: Date)? {
         guard let url = try? installedAppsCacheURL(),
               let data = try? Data(contentsOf: url),

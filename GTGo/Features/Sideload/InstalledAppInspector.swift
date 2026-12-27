@@ -138,7 +138,7 @@ enum InstalledAppInspector {
         return map[key] ?? key
     }
 
-    static func summaryValue(_ value: Any?, maxLength: Int = 240) -> String {
+    static func summaryValue(_ value: Any?, maxLength: Int = 240, depth: Int = 0) -> String {
         guard let value else { return "—" }
         let text: String
         if let string = value as? String {
@@ -149,12 +149,14 @@ enum InstalledAppInspector {
             text = number.stringValue
         } else if let date = value as? Date {
             text = formattedDate(date)
+        } else if depth >= 5 {
+            text = "…"
         } else if let array = value as? [Any] {
-            let items = array.map { summaryValue($0, maxLength: 80) }
-            text = "[\(items.joined(separator: ", "))]"
+            let items = array.prefix(20).map { summaryValue($0, maxLength: 80, depth: depth + 1) }
+            text = "[\(items.joined(separator: ", "))\(array.count > 20 ? ", …" : "")]"
         } else if let dict = value as? [String: Any] {
             let keys = dict.keys.sorted()
-            let pairs = keys.prefix(6).map { "\($0): \(summaryValue(dict[$0], maxLength: 60))" }
+            let pairs = keys.prefix(6).map { "\($0): \(summaryValue(dict[$0], maxLength: 60, depth: depth + 1))" }
             text = "{\(pairs.joined(separator: ", "))\(keys.count > 6 ? ", …" : "")}"
         } else {
             text = String(describing: value)
@@ -270,33 +272,48 @@ struct InstalledAppProfileSheet: View {
     }
 }
 
+struct InstalledAppPlistRow: Identifiable {
+    let id: String
+    let rawKey: String
+    let title: String
+    let value: String
+}
+
 struct InstalledAppPlistView: View {
     let title: String
-    let plist: [String: Any]
+    let rows: [InstalledAppPlistRow]
+
+    init(title: String, plist: [String: Any]) {
+        self.title = title
+        self.rows = plist.keys.sorted().map { key in
+            InstalledAppPlistRow(id: key,
+                                 rawKey: key,
+                                 title: InstalledAppInspector.localizedFieldName(key),
+                                 value: InstalledAppInspector.summaryValue(plist[key], maxLength: 4000))
+        }
+    }
 
     var body: some View {
         List {
             Section {
-                Text("\(plist.count) 个键")
+                Text("\(rows.count) 项")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
             Section {
-                ForEach(plist.keys.sorted(), id: \.self) { key in
+                ForEach(rows) { row in
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(InstalledAppInspector.localizedFieldName(key))
+                        Text(row.title)
                             .font(.footnote.weight(.medium))
                             .foregroundStyle(.primary)
-                        if InstalledAppInspector.localizedFieldName(key) != key {
-                            Text(key)
+                        if row.title != row.rawKey {
+                            Text(row.rawKey)
                                 .font(.caption2.monospaced())
                                 .foregroundStyle(.tertiary)
-                                .textSelection(.enabled)
                         }
-                        Text(InstalledAppInspector.summaryValue(plist[key], maxLength: 800))
+                        Text(row.value)
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
                     }
                     .padding(.vertical, 1)
                 }

@@ -141,7 +141,7 @@ final class SideloadManager: ObservableObject {
                 installedAppsScanning = false
                 installedAppsStatus = ""
                 installedAppsProgress = 0
-                installedApps = []
+                installedApps = SideloadStore.loadManagedSideloadAppsCache() ?? []
                 deviceMessage = ""
                 externalIconBundleCache.removeAll()
                 externalIconLookupAttempted.removeAll()
@@ -626,8 +626,11 @@ final class SideloadManager: ObservableObject {
             if updated != cache.apps {
                 try? SideloadStore.saveInstalledAppsCache(updated, generatedAt: cache.generatedAt)
             }
-        } else if !installedAppManagementEnabled {
-            installedApps = []
+        } else if let managed = SideloadStore.loadManagedSideloadAppsCache() {
+            // 关闭本机应用管理或全量缓存不可用时，先用轻量持久化缓存秒显独立应用。
+            installedApps = managed.map {
+                Self.applyingCurrentAppVersion(to: Self.applyingLocalBackupMetadata(to: $0))
+            }
         }
         if let id = activeAccountID, accounts.contains(where: { $0.id == id }) {
             // keep current selection
@@ -1540,13 +1543,26 @@ final class SideloadManager: ObservableObject {
         return await renewInstalledAppUnlocked(app, silent: silent)
     }
 
-    private func renewInstalledAppUnlocked(_ app: InstalledDeviceApp, silent: Bool) async -> Bool {
+    /// 重新安装：优先从 IPA 书库的原始安装包重签覆盖；没有原始 IPA 时回退本地已签副本/已安装包。
+    func reinstallInstalledApp(_ app: InstalledDeviceApp) async -> Bool {
+        if isSelfInstalledApp(app) {
+            return await renewSelf(silent: false)
+        }
+        guard !isBusy else {
+            errorMessage = "正在处理中，请稍后再试。"
+            return false
+        }
         if let item = library.first(where: { item in
             item.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
                 || item.signedBundleIdentifier?.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
-        }) {
-            return await renewItemUnlocked(id: item.id, silent: silent)
+        }), let ipaURL = try? SideloadStore.ipaURL(for: item),
+           FileManager.default.fileExists(atPath: ipaURL.path) {
+            return await renewItem(id: item.id, silent: false)
         }
+        return await renewInstalledApp(app)
+    }
+
+    private func renewInstalledAppUnlocked(_ app: InstalledDeviceApp, silent: Bool) async -> Bool {
         activeRenewBundleID = app.bundleIdentifier
         defer { if activeRenewBundleID == app.bundleIdentifier { activeRenewBundleID = nil } }
         do {
@@ -1663,9 +1679,6 @@ final class SideloadManager: ObservableObject {
     /// 最后尝试 SideStore 的应用缓存，整个过程不再要求用户重新提供 IPA。
     private func renewSourceURL(for app: InstalledDeviceApp) -> URL? {
         let fm = FileManager.default
-        if let backup = SideloadStore.appBackupURL(for: app.bundleIdentifier) {
-            return backup
-        }
         if !app.path.isEmpty {
             let sandbox = SandboxEscape.shared()
             _ = sandbox.grantAccess(app.path)
@@ -1673,6 +1686,9 @@ final class SideloadManager: ObservableObject {
             if fm.fileExists(atPath: app.path + "/Info.plist") {
                 return URL(fileURLWithPath: app.path, isDirectory: true)
             }
+        }
+        if let backup = SideloadStore.appBackupURL(for: app.bundleIdentifier) {
+            return backup
         }
         return findExternalCachedAppBundle(for: app.bundleIdentifier)
     }
@@ -2144,6 +2160,7 @@ final class SideloadManager: ObservableObject {
         } else {
             installedApps = fast.map { Self.applyingCurrentAppVersion(to: $0) }
         }
+        try? SideloadStore.saveManagedSideloadAppsCache(fast)
     }
 
     private nonisolated static func scanManagedSideloadAppsFast(candidateIDs: [String],
@@ -2153,11 +2170,23 @@ final class SideloadManager: ObservableObject {
                                                                  ownBuild: String,
                                                                  accountTeams: [(String, String)]) -> [InstalledDeviceApp] {
         let storeEntries = scanExternalCachedStoreEntries()
-        var allIDs = Set(candidateIDs.map { $0.lowercased() })
+        var canonicalByLower: [String: String] = [:]
+        for raw in candidateIDs {
+            let lower = raw.lowercased()
+            if canonicalByLower[lower] == nil { canonicalByLower[lower] = raw }
+        }
+        for (lower, entry) in storeEntries where canonicalByLower[lower] == nil {
+            canonicalByLower[lower] = entry.bundleID
+        }
+        var allIDs = Set(canonicalByLower.keys)
         for key in storeEntries.keys { allIDs.insert(key) }
         var results: [InstalledDeviceApp] = []
         for lowerID in allIDs {
-            let proxy = gt_ls_proxy_info(lowerID) as? [String: Any]
+            let canonicalID = canonicalByLower[lowerID]
+                ?? storeEntries[lowerID]?.bundleID
+                ?? previous[lowerID]?.bundleIdentifier
+                ?? lowerID
+            let proxy = gt_ls_proxy_info(canonicalID) as? [String: Any]
             let previousApp = previous[lowerID]
             let isSelf = lowerID == ownID.lowercased()
             var installedPath = cleanProxyString(proxy?["bundlePath"]) ?? previousApp?.path ?? ""
@@ -2168,7 +2197,7 @@ final class SideloadManager: ObservableObject {
                 ?? previousApp?.name
                 ?? storeEntry.flatMap { infoPlistValue(at: $0.appURL, key: "CFBundleDisplayName") as? String }
                 ?? storeEntry.flatMap { infoPlistValue(at: $0.appURL, key: "CFBundleName") as? String }
-                ?? lowerID
+                ?? canonicalID
             if isSelf, let display = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, !display.isEmpty {
                 name = display
             }
@@ -2206,7 +2235,7 @@ final class SideloadManager: ObservableObject {
                 consider(latestProfile)
                 consider(embeddedProfileInfo(bundlePath: store.appURL.path))
             }
-            if let backup = SideloadStore.appBackupURL(for: lowerID) {
+            if let backup = SideloadStore.appBackupURL(for: canonicalID) {
                 consider(embeddedProfileInfo(bundlePath: backup.path))
             }
             if let old = previousApp {
@@ -2216,7 +2245,7 @@ final class SideloadManager: ObservableObject {
             var iconName = previousApp?.iconName
             if iconPath == nil || iconName == nil {
                 let candidates = [installedPath, storeEntry?.appURL.path ?? "",
-                                  SideloadStore.appBackupURL(for: lowerID)?.path ?? ""].filter { !$0.isEmpty }
+                                  SideloadStore.appBackupURL(for: canonicalID)?.path ?? ""].filter { !$0.isEmpty }
                 for path in candidates {
                     let info = embeddedIconInfo(bundlePath: path)
                     if iconPath == nil { iconPath = info.path }
@@ -2231,7 +2260,7 @@ final class SideloadManager: ObservableObject {
                 ?? cleanProxyString(proxy?["purchaserAppleID"])
                 ?? cleanProxyString(proxy?["ownerAppleID"])
             let app = InstalledDeviceApp(
-                bundleIdentifier: lowerID,
+                bundleIdentifier: canonicalID,
                 name: name,
                 version: buildVersion.isEmpty ? shortVersion : buildVersion,
                 shortVersion: shortVersion,
@@ -2286,11 +2315,11 @@ final class SideloadManager: ObservableObject {
     }
 
     /// 扫描 SideStore App Group 的 Apps 缓存，按 Bundle ID 建立 App.app 与缓存目录映射（轻量，仅列目录）。
-    private nonisolated static func scanExternalCachedStoreEntries() -> [String: (appURL: URL, directory: URL)] {
+    private nonisolated static func scanExternalCachedStoreEntries() -> [String: (bundleID: String, appURL: URL, directory: URL)] {
         guard SandboxEscape.shared().available else { return [:] }
         let sandbox = SandboxEscape.shared()
         let fm = FileManager.default
-        var map: [String: (appURL: URL, directory: URL)] = [:]
+        var map: [String: (bundleID: String, appURL: URL, directory: URL)] = [:]
         let groupRoot = "/private/var/mobile/Containers/Shared/AppGroup"
         guard let groups = wq_hotdog_list_dir(groupRoot) as? [String] else { return [:] }
         for group in groups {
@@ -2305,11 +2334,11 @@ final class SideloadManager: ObservableObject {
                 _ = sandbox.grantAccess(appURL.path)
                 if let plist = readPlist(at: appURL.appendingPathComponent("Info.plist")),
                    let bundleID = plist["CFBundleIdentifier"] as? String, !bundleID.isEmpty {
-                    map[bundleID.lowercased()] = (appURL, dir)
+                    map[bundleID.lowercased()] = (bundleID, appURL, dir)
                 }
                 let dirName = dir.lastPathComponent.lowercased()
                 if map[dirName] == nil, fm.fileExists(atPath: appURL.path) {
-                    map[dirName] = (appURL, dir)
+                    map[dirName] = (dir.lastPathComponent, appURL, dir)
                 }
             }
         }

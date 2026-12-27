@@ -106,6 +106,13 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.17.10 配置页闪退、秒显缓存与续签/重装区分
+
+- 配置查看器防崩溃：`InstalledAppPlistView` 改为 `init(title:plist:)` 阶段生成 `InstalledAppPlistRow`（纯 String id/title/rawKey/value），不再把 `[String: Any]` 或递归对象传入 SwiftUI 视图，移除列表中的 textSelection；`InstalledAppInspector.summaryValue` 增加 depth ≤ 5、数组最多 20、字典最多 6 键与长度上限。
+- 快速刷新 canonical ID：`scanExternalCachedStoreEntries` 映射记录真实 `bundleID`；`scanManagedSideloadAppsFast` 建立 lowercase→canonical 映射，用原始大小写 Bundle ID 调 `gt_ls_proxy_info`、解析安装路径、查询 `AppBackups` 与 SideStore 缓存，修复 LiveContainer 显示小写包名/版本横线/到期缺失。
+- 独立应用秒显：新增 `managed-sideload-cache.json` 持久化轻量侧载列表；`reloadFromDisk` 在全量缓存不可用或关闭本机应用管理时同步读取；关闭开关时先载入内存缓存再异步快速刷新；`refreshManagedSideloadAppsFast` 完成后回写该缓存。
+- 续签与重新安装语义：`renewInstalledAppUnlocked` 不再优先跳转书库 IPA，`renewSourceURL` 顺序为已安装包→本地已签副本→SideStore 缓存（保持当前版本，仅更新描述并重签覆盖）；新增 `reinstallInstalledApp` 优先使用书库原始 IPA，否则回退本地副本；详情操作改为「刷新 / 续签（更新描述）」「重新安装（原始 IPA / 本地副本）」，移除重复「重新签名」。
+
 ### 6.17.9 独立应用描述文件快速定向刷新
 
 - 缓存风险与修复：全量扫描缓存仅保留上次结果；新增 `SideloadManager.refreshManagedSideloadAppsFast()` 在启动/前台/SideloadHomeView 任务/toggle 切换时刷新侧载独立应用，不依赖全量设备扫描。
