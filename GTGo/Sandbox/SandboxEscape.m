@@ -197,7 +197,13 @@ static BOOL GTHotdogGrant(NSString *path) {
 #pragma mark - SandboxEscape
 
 static NSString *const kContainerParent = @"/private/var/mobile/Containers/Data/Application";
+static NSString *const kExtensionContainerParent = @"/private/var/mobile/Containers/Data/PluginKitPlugin";
 static NSString *const kContainerCacheKey = @"GTContainerPath";
+
+@interface SandboxEscape ()
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)containersInParent:(NSString *)parent
+                                                               progress:(nullable void (^)(NSUInteger, NSUInteger))progress;
+@end
 
 @implementation SandboxEscape
 
@@ -300,15 +306,15 @@ static NSString *GTReadMetadataIdentifier(NSString *containerPath) {
     return [self dataContainersWithProgress:nil];
 }
 
-- (NSArray<NSDictionary<NSString *, NSString *> *> *)dataContainersWithProgress:
-    (void (^)(NSUInteger done, NSUInteger total))progress {
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)containersInParent:(NSString *)parent
+                                                               progress:(void (^)(NSUInteger, NSUInteger))progress {
     NSMutableArray<NSString *> *paths = [NSMutableArray array];
-    NSArray<NSString *> *directNames = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:kContainerParent error:nil];
+    NSArray<NSString *> *directNames = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:parent error:nil];
     for (NSString *name in directNames) {
-        if (name.length) [paths addObject:[kContainerParent stringByAppendingPathComponent:name]];
+        if (name.length) [paths addObject:[parent stringByAppendingPathComponent:name]];
     }
     if (wq_hotdog_has_carrier()) {
-        NSArray<NSString *> *listed = wq_hotdog_list_dir(kContainerParent);
+        NSArray<NSString *> *listed = wq_hotdog_list_dir(parent);
         if (listed) [paths addObjectsFromArray:listed];
     }
     NSMutableArray<NSString *> *unique = [NSMutableArray array];
@@ -341,6 +347,15 @@ static NSString *GTReadMetadataIdentifier(NSString *containerPath) {
         if (progress) progress(index, total);
     }
     return result;
+}
+
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)dataContainersWithProgress:
+    (void (^)(NSUInteger done, NSUInteger total))progress {
+    return [self containersInParent:kContainerParent progress:progress];
+}
+
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)extensionDataContainers {
+    return [self containersInParent:kExtensionContainerParent progress:nil];
 }
 
 - (NSString *)findContainerForBundleID:(NSString *)bundleID {

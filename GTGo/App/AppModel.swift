@@ -810,6 +810,21 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func createFile(in directory: URL, name: String) async -> Bool {
+        guard let access else { return false }
+        let service = FileService(access: access)
+        do {
+            _ = try await perform("正在新建文件…") {
+                try service.createFile(in: directory, name: name)
+            }
+            dataVersion += 1
+            return true
+        } catch {
+            presentError(error)
+            return false
+        }
+    }
+
     func rename(_ entry: FileEntry, to newName: String) async -> Bool {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != ".", trimmed != "..", !trimmed.contains("/"), !trimmed.contains(":") else {

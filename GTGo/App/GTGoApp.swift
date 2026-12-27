@@ -331,6 +331,8 @@ struct RootView: View {
     private func routeDestination(_ route: Route) -> some View {
         switch route {
         case .browser(let url): BrowserView(url: url)
+        case .deviceFiles: DeviceFilesRootView()
+        case .titledBrowser(let url, let title): BrowserView(url: url, titleOverride: title)
         case .browserHighlight(let url, let targetID): BrowserView(url: url, highlightID: targetID)
         case .search: SearchView()
         case .favorites: FavoritesView()
@@ -635,14 +637,8 @@ struct RootView: View {
     }
 
     private func openBrowse() {
-        if let root = model.rootURL {
-            switchToTab(.files)
-            router.path = [.browser(root)]
-        } else if !model.isResolved {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { openBrowse() }
-        } else {
-            router.showAccessSetup = true
-        }
+        switchToTab(.files)
+        router.path = [.deviceFiles]
     }
 
     #if DEBUG
@@ -652,6 +648,8 @@ struct RootView: View {
             switch screen {
             case "browser":
                 if let root = model.rootURL { router.path = [.browser(root)] }
+            case "deviceFiles":
+                router.path = [.deviceFiles]
             case "browserSearch":
                 if let root = model.rootURL { router.path = [.browser(root), .search] }
             case "search": router.path = [.search]

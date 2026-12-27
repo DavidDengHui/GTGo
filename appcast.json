@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.19.0-beta.220",
+              "buildVersion": "220",
+              "date": "2026-12-27T10:00:00Z",
+              "size": 7158440,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.19.0-beta.220/GTGo-beta-6.19.0-220.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.19.0-beta.220/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 文件页大标题改为「文件」，「最新」分组标题改为「广铁通2.0」。\n- 「浏览文件」升级为整机根目录与应用容器浏览器：hotd0g 可达根目录、应用/扩展容器与共享应用组，支持搜索与长按复制；根目录不可访问时仍可浏览全部应用容器。\n- 「存储空间」统一扫描并清理整机所有应用与扩展的 Library/Caches 与 tmp：多选/全选、重新扫描、查看缓存目录、二次确认与结果统计，GT Go 自身缓存自动保护。\n- 「共享文件」改为多分组汇总：共享文件、分享收件箱、IPA 书库、已签应用副本、GTGoAppBackups、软件源缓存、续签描述文件、子应用与数据、文稿目录。\n- 参考 WQ Files 最新版新增「新建文件」功能（不覆盖已有文件）。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.18.1-beta.219",
               "buildVersion": "219",
               "date": "2026-12-27T07:45:00Z",

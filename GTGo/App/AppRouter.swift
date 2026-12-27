@@ -8,6 +8,8 @@ enum AttachmentKind: Hashable {
 
 enum Route: Hashable {
     case browser(URL)
+    case deviceFiles
+    case titledBrowser(URL, String)
     case browserHighlight(URL, String)
     case search
     case favorites

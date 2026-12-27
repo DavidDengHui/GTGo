@@ -15,6 +15,7 @@ struct FileService: Sendable {
     func list(_ directory: URL) throws -> [FileEntry] {
         access.open()
         defer { access.close() }
+        access.grantAccess(to: directory)
         let urls = try fileManager.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: Array(FileEntry.resourceKeys),
@@ -666,6 +667,7 @@ struct FileService: Sendable {
         guard !trimmed.isEmpty else { return SearchResult(hits: [], truncated: false) }
         access.open()
         defer { access.close() }
+        for root in roots { access.grantAccess(to: root) }
         let documents = access.documentsURL
         let maxHits: Int? = {
             guard let limit, limit > 0 else { return nil }
@@ -736,6 +738,8 @@ struct FileService: Sendable {
         let stagingDir = try makeStagingDirectory(prefix: "Share")
         var staged: [URL] = []
         for url in urls {
+            access.grantAccess(to: url)
+            access.grantAccess(to: url.deletingLastPathComponent())
             var isDirectory: ObjCBool = false
             guard fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
                 throw GTError.fileMissing(url.lastPathComponent)
@@ -758,6 +762,8 @@ struct FileService: Sendable {
     func stageForPreview(_ url: URL) throws -> URL {
         access.open()
         defer { access.close() }
+        access.grantAccess(to: url)
+        access.grantAccess(to: url.deletingLastPathComponent())
         let stagingDir = try makeStagingDirectory(prefix: "Preview")
         let destination = stagingDir.appendingPathComponent(uniqueName(url.lastPathComponent, in: stagingDir))
         try fileManager.copyItem(at: url, to: destination)
@@ -767,6 +773,7 @@ struct FileService: Sendable {
     func directoryStats(_ directory: URL, maxItems: Int = 20000) -> DirectoryStats {
         access.open()
         defer { access.close() }
+        access.grantAccess(to: directory)
         var stats = DirectoryStats()
         stats.itemCount = (try? fileManager.contentsOfDirectory(atPath: directory.path).count) ?? 0
         guard let enumerator = fileManager.enumerator(
@@ -794,6 +801,8 @@ struct FileService: Sendable {
     func info(for url: URL) -> FileInfo {
         access.open()
         defer { access.close() }
+        access.grantAccess(to: url.deletingLastPathComponent())
+        access.grantAccess(to: url)
         let attributes = try? fileManager.attributesOfItem(atPath: url.path)
         let values = try? url.resourceValues(forKeys: FileEntry.resourceKeys)
         let isDirectory = values?.isDirectory ?? false
@@ -967,6 +976,7 @@ struct FileService: Sendable {
     func createFolder(in directory: URL, preferredName: String = "新建文件夹") throws -> URL {
         access.open()
         defer { access.close() }
+        access.grantAccess(to: directory)
         var name = preferredName
         var index = 2
         while fileManager.fileExists(atPath: directory.appendingPathComponent(name).path) {
@@ -978,10 +988,31 @@ struct FileService: Sendable {
         return url
     }
 
+    func createFile(in directory: URL, name: String) throws -> URL {
+        access.open()
+        defer { access.close() }
+        access.grantAccess(to: directory)
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != ".", trimmed != "..",
+              !trimmed.contains("/"), !trimmed.contains(":") else {
+            throw GTError.invalidName
+        }
+        let url = directory.appendingPathComponent(trimmed)
+        guard !fileManager.fileExists(atPath: url.path) else {
+            throw GTError.renameConflict(trimmed)
+        }
+        guard fileManager.createFile(atPath: url.path, contents: Data(), attributes: nil) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return url
+    }
+
     func duplicate(_ url: URL) throws -> URL {
         access.open()
         defer { access.close() }
         let directory = url.deletingLastPathComponent()
+        access.grantAccess(to: url)
+        access.grantAccess(to: directory)
         let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
         let base = (url.lastPathComponent as NSString).deletingPathExtension
         let ext = (url.lastPathComponent as NSString).pathExtension
@@ -1127,6 +1158,8 @@ struct FileService: Sendable {
     func extractZip(_ url: URL) throws -> URL {
         access.open()
         defer { access.close() }
+        access.grantAccess(to: url)
+        access.grantAccess(to: url.deletingLastPathComponent())
         let data = try Data(contentsOf: url, options: [.mappedIfSafe])
         let entries = try ZipReader.entries(in: data)
         let base = (url.lastPathComponent as NSString).deletingPathExtension
@@ -1213,6 +1246,7 @@ struct FileService: Sendable {
     func sha256(of url: URL) -> String? {
         access.open()
         defer { access.close() }
+        access.grantAccess(to: url)
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         var hasher = SHA256()

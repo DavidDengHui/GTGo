@@ -14,6 +14,9 @@ kk_cards:
     architecture_design:
         id: 2126e814-d498-443e-acf5-9b7e021b8885
         title: Xcode 工程配置与无签名 IPA 打包发布
+    coding_conventions:
+        id: fcda0c82-ac27-4e8f-9bab-b41ebf8d3614
+        title: Xcode 工程配置与无签名 IPA 打包发布
     overview:
         id: 35fbd73b-e520-4876-882b-825992a04637
         title: Xcode 工程配置与无签名 IPA 打包发布

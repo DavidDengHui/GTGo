@@ -316,6 +316,119 @@ final class GTGoUITests: XCTestCase {
         attach("cacheSelectionAll")
     }
 
+    func testFileHomeTitlesAndDeviceFilesBrowser() throws {
+        app.launchEnvironment["GT_DEVICE_DEMO"] = "1"
+        app.launchEnvironment["GT_DEVICE_DEMO_RESET"] = "1"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["文件"].waitForExistence(timeout: 20), "文件页大标题应为「文件」")
+        XCTAssertTrue(app.staticTexts["广铁通2.0"].waitForExistence(timeout: 5), "最新板块标题应改为「广铁通2.0」")
+        attach("homeFileTitle")
+
+        let browse = app.staticTexts["浏览文件"]
+        XCTAssertTrue(browse.waitForExistence(timeout: 5))
+        browse.tap()
+        XCTAssertTrue(app.navigationBars["整机文件"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["整机根目录"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["演示用户数据（mobile）"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["示例笔记"].waitForExistence(timeout: 10))
+        attach("deviceFilesRoot")
+
+        app.staticTexts["演示用户数据（mobile）"].tap()
+        XCTAssertTrue(app.navigationBars["演示用户数据（mobile）"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Documents"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Media"].exists)
+        attach("deviceFilesMobileRoot")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        XCTAssertTrue(app.staticTexts["示例笔记"].waitForExistence(timeout: 5))
+        app.staticTexts["示例笔记"].tap()
+        XCTAssertTrue(app.navigationBars["示例笔记"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Documents"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Library"].exists)
+        attach("deviceFilesAppContainer")
+    }
+
+    func testStorageScansAndCleansAllAppCaches() throws {
+        app.launchEnvironment["GT_DEVICE_DEMO"] = "1"
+        app.launchEnvironment["GT_DEVICE_DEMO_RESET"] = "1"
+        app.launchEnvironment["GT_DEMO_SCREEN"] = "storage"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["存储空间"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["整机应用缓存"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["示例笔记"].waitForExistence(timeout: 15), "应扫描到应用缓存")
+        XCTAssertTrue(app.staticTexts["示例待办"].exists)
+        XCTAssertTrue(app.staticTexts["示例分享扩展"].exists, "应包含扩展容器缓存")
+        attach("storageAllAppCaches")
+
+        app.staticTexts["示例笔记"].tap()
+        let cleanButton = app.buttons.matching(NSPredicate(format: "label CONTAINS '清理选中缓存'")).firstMatch
+        XCTAssertTrue(cleanButton.waitForExistence(timeout: 5))
+        cleanButton.tap()
+        let confirm = app.alerts["清理选中缓存？"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.buttons["清理"].tap()
+        let done = app.alerts["清理完成"]
+        XCTAssertTrue(done.waitForExistence(timeout: 15), "清理后应显示结果")
+        XCTAssertTrue(done.staticTexts.matching(NSPredicate(format: "label CONTAINS '已清理'")).firstMatch.exists)
+        attach("storageCleanResult")
+        done.buttons["好"].tap()
+        sleep(1)
+        XCTAssertFalse(app.staticTexts["示例笔记"].exists, "已清理的应用缓存应从列表移除")
+        XCTAssertTrue(app.staticTexts["示例待办"].exists, "未选中的应用缓存应保留")
+        attach("storageAfterClean")
+    }
+
+    func testSharedFilesShowsAllGTGoSources() throws {
+        app.launchEnvironment["GT_SHOW_SHARED_FILES"] = "1"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["共享文件"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["接收与分享"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["shared-location-共享文件"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["shared-location-分享收件箱"].exists)
+        XCTAssertTrue(app.buttons["shared-location-IPA 书库存档"].exists)
+        attach("sharedFilesHubTop")
+
+        let sharedRow = app.buttons["shared-location-共享文件"]
+        XCTAssertTrue(sharedRow.waitForExistence(timeout: 5))
+        sharedRow.tap()
+        let more = app.buttons["更多"]
+        XCTAssertTrue(more.waitForExistence(timeout: 10), "应进入共享文件目录浏览器")
+        more.tap()
+        let newFile = app.buttons["新建文件"]
+        XCTAssertTrue(newFile.waitForExistence(timeout: 5), "BrowserView 菜单应提供新建文件")
+        newFile.tap()
+        let alert = app.alerts["新建文件"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        let fileName = "UI共享测试-\(Int(Date().timeIntervalSince1970)).txt"
+        let field = alert.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        // 替换默认文件名
+        let current = field.value as? String ?? ""
+        if !current.isEmpty {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count + 2))
+        }
+        field.typeText(fileName)
+        alert.buttons["创建"].tap()
+        XCTAssertTrue(app.staticTexts[fileName].waitForExistence(timeout: 10), "新建文件应出现在共享文件目录")
+        attach("sharedFileNewFile")
+
+        // 返回共享文件汇总页，检查其余分组
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["共享文件"].waitForExistence(timeout: 5))
+        for _ in 0..<6 where !app.buttons["shared-location-应用 ZIP 备份"].exists {
+            app.swipeUp()
+            sleep(1)
+        }
+        XCTAssertTrue(app.buttons["shared-location-应用 ZIP 备份"].waitForExistence(timeout: 5))
+        for _ in 0..<4 where !app.buttons["shared-location-子应用与数据"].exists {
+            app.swipeUp()
+            sleep(1)
+        }
+        XCTAssertTrue(app.buttons["shared-location-子应用与数据"].exists)
+        attach("sharedFilesHubBottom")
+    }
+
     func testPreviewDragDismissAndInfo() throws {
         launch(screen: "gallery")
         let tiles = elements("tile-")

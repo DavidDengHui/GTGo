@@ -8,6 +8,7 @@ struct BrowserView: View {
     let url: URL
     var highlightID: String? = nil
     var onOpenRoute: ((Route) -> Void)? = nil
+    var titleOverride: String? = nil
 
     @State private var entries: [FileEntry] = []
     @State private var isLoading = true
@@ -32,6 +33,8 @@ struct BrowserView: View {
     @State private var renameTarget: FileEntry?
     @State private var renameText = ""
     @State private var showRename = false
+    @State private var showNewFile = false
+    @State private var newFileName = ""
     @State private var deleteTarget: FileEntry?
     @State private var showDeleteConfirm = false
     @State private var destinationRequest: DestinationRequest?
@@ -91,6 +94,12 @@ struct BrowserView: View {
                         }
                     } label: {
                         Label("新建文件夹", systemImage: "folder.badge.plus")
+                    }
+                    Button {
+                        newFileName = "新建文件.txt"
+                        showNewFile = true
+                    } label: {
+                        Label("新建文件", systemImage: "doc.badge.plus")
                     }
                     Button {
                         gridMode.toggle()
@@ -183,6 +192,20 @@ struct BrowserView: View {
             }
         } message: { entry in
             Text("输入新名称")
+        }
+        .alert("新建文件", isPresented: $showNewFile) {
+            TextField("文件名", text: $newFileName)
+            Button("取消", role: .cancel) {}
+            Button("创建") {
+                let name = newFileName
+                Task {
+                    if await model.createFile(in: url, name: name) {
+                        await load()
+                    }
+                }
+            }
+        } message: {
+            Text("输入包含扩展名的文件名，不会覆盖已有文件。")
         }
         .confirmationDialog(
             "删除“\(deleteTarget?.name ?? "")”？",
@@ -416,6 +439,7 @@ struct BrowserView: View {
     }
 
     private var title: String {
+        if let titleOverride, !titleOverride.isEmpty { return titleOverride }
         let standardized = url.standardizedFileURL
         if let base = model.baseURL?.standardizedFileURL, standardized == base {
             return model.containerTitle

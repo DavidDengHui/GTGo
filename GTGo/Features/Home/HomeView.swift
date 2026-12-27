@@ -81,7 +81,7 @@ struct HomeView: View {
                     }
                 }
             } header: {
-                Text("最新")
+                Text("广铁通2.0")
             } footer: {
                 Text("长按查看全部")
             }
@@ -143,7 +143,7 @@ struct HomeView: View {
             favoritesSection
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("广铁通2.0")
+        .navigationTitle("文件")
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 if accounts.count > 1 {
@@ -449,11 +449,7 @@ struct HomeView: View {
     }
 
     private func openBrowser() {
-        if let root = model.rootURL {
-            router.path.append(.browser(root))
-        } else {
-            router.showAccessSetup = true
-        }
+        router.path.append(.deviceFiles)
     }
 }
 

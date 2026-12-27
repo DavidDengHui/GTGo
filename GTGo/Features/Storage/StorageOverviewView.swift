@@ -5,29 +5,40 @@ struct StorageOverviewView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var router: AppRouter
 
-    @State private var categories: [StorageCategory] = []
+    @State private var items: [DeviceCacheItem] = []
+    @State private var selected: Set<String> = []
     @State private var isLoading = true
+    @State private var isCleaning = false
+    @State private var scannedContainers = 0
+    @State private var failedContainers = 0
     @State private var showCleanConfirm = false
-    @State private var showTempConfirm = false
     @State private var cleanResult: String?
 
+    private var selectedItems: [DeviceCacheItem] {
+        items.filter { selected.contains($0.id) }
+    }
+
+    private var selectedBytes: Int64 {
+        selectedItems.reduce(0) { $0 + $1.bytes }
+    }
+
     private var totalBytes: Int64 {
-        categories.reduce(0) { $0 + $1.bytes }
-    }
-
-    private var downloadCacheBytes: Int64 {
-        categories.first { $0.id == "downloadCache" }?.bytes ?? 0
-    }
-
-    private var appCacheBytes: Int64 {
-        categories.first { $0.id == "caches" }?.bytes ?? 0
+        items.reduce(0) { $0 + $1.bytes }
     }
 
     var body: some View {
         Group {
             if isLoading {
-                ProgressView("正在统计存储…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text("正在扫描全部应用缓存…")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text("扫描所有应用与扩展的 Library/Caches 和 tmp")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 list
             }
@@ -35,33 +46,13 @@ struct StorageOverviewView: View {
         .navigationTitle("存储空间")
         .navigationBarTitleDisplayMode(.large)
         .task { await load() }
-        .alert("清理下载缓存？", isPresented: $showCleanConfirm) {
+        .alert("清理选中缓存？", isPresented: $showCleanConfirm) {
             Button("清理", role: .destructive) {
-                Task {
-                    let result = await model.cleanDownloadCache()
-                    await load()
-                    if let result {
-                        cleanResult = "已清理 \(result.removedFolders) 个下载缓存目录。"
-                    }
-                }
+                Task { await cleanSelected() }
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("删除下载缓存 \(Format.bytes(downloadCacheBytes))，不动原件。")
-        }
-        .alert("清理临时缓存？", isPresented: $showTempConfirm) {
-            Button("清理", role: .destructive) {
-                Task {
-                    let result = await model.cleanTempCaches()
-                    await load()
-                    if let result {
-                        cleanResult = "已清理 \(result.removedItems) 项缓存，释放 \(Format.bytes(result.removedBytes))。"
-                    }
-                }
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("清空运行缓存 \(Format.bytes(appCacheBytes))，不影响原件。")
+            Text("将清理 \(selectedItems.count) 个应用的缓存，预计释放 \(Format.bytes(selectedBytes))。只删除 Library/Caches 与 tmp 中的内容，不影响应用数据与文稿。")
         }
         .alert("清理完成", isPresented: Binding(
             get: { cleanResult != nil },
@@ -76,55 +67,138 @@ struct StorageOverviewView: View {
     private var list: some View {
         List {
             Section {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(Format.bytes(totalBytes))
                             .font(.system(size: 34, weight: .bold, design: .rounded))
-                        Text("已用")
+                        Text("可清理缓存")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
-
-                    ForEach(categories) { category in
-                        categoryBar(category)
+                    Text("已扫描 \(scannedContainers) 个应用/扩展容器" + (failedContainers > 0 ? " · \(failedContainers) 个部分受限" : ""))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        Button {
+                            Task { await load() }
+                        } label: {
+                            Label("重新扫描", systemImage: "arrow.clockwise")
+                        }
+                        .buttonStyle(.bordered)
+                        Button {
+                            toggleAll()
+                        } label: {
+                            Label(selected.count == items.count && !items.isEmpty ? "取消全选" : "全选",
+                                  systemImage: selected.count == items.count && !items.isEmpty ? "circle.dashed" : "checkmark.circle")
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(items.isEmpty)
                     }
                 }
                 .padding(.vertical, 6)
             } header: {
-                Text("分类占用")
+                Text("整机应用缓存")
+            } footer: {
+                Text("统一扫描所有应用与扩展的 Library/Caches 与 tmp；GT Go 自身缓存已自动保护。")
             }
 
-            Section("操作") {
+            Section {
+                if items.isEmpty {
+                    Text("未发现可清理的应用缓存")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(items) { item in
+                        Button {
+                            toggle(item.id)
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: selected.contains(item.id) ? "checkmark.circle.fill" : "circle")
+                                    .font(.system(size: 18, weight: .semibold))
+                                    .foregroundStyle(selected.contains(item.id) ? Theme.accent : .secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(item.name)
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        if item.isExtension {
+                                            Text("扩展")
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(Theme.teal)
+                                                .padding(.horizontal, 5)
+                                                .padding(.vertical, 1)
+                                                .background(Theme.teal.opacity(0.12), in: Capsule())
+                                        }
+                                    }
+                                    Text(item.bundleID.isEmpty ? item.detail : "\(item.bundleID) · \(item.detail)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                                Spacer(minLength: 8)
+                                Text(Format.bytes(item.bytes))
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("cache-item-\(item.bundleID.isEmpty ? item.id : item.bundleID)")
+                        .contextMenu {
+                            Button {
+                                let url = item.cachesURL ?? item.containerURL
+                                SandboxEscape.shared().grantAccess(item.containerPath)
+                                router.path.append(.titledBrowser(url, item.name))
+                            } label: {
+                                Label("查看缓存目录", systemImage: "folder")
+                            }
+                            Button {
+                                SandboxEscape.shared().grantAccess(item.containerPath)
+                                router.path.append(.titledBrowser(item.containerURL, item.name))
+                            } label: {
+                                Label("查看应用容器", systemImage: "externaldrive")
+                            }
+                            Button {
+                                UIPasteboard.general.string = item.containerPath
+                            } label: {
+                                Label("复制容器路径", systemImage: "doc.on.doc")
+                            }
+                        }
+                    }
+                }
+            } header: {
+                HStack {
+                    Text("可清理应用（\(items.count)）")
+                    Spacer()
+                    if !selected.isEmpty {
+                        Text("已选 \(selected.count) 项")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Section {
                 Button {
                     showCleanConfirm = true
                 } label: {
                     HStack {
-                        Label("清理下载缓存", systemImage: "trash")
-                            .foregroundStyle(Theme.red)
+                        Label(isCleaning ? "正在清理…" : "清理选中缓存", systemImage: "trash")
+                            .foregroundStyle(selected.isEmpty ? .secondary : Theme.red)
                         Spacer()
-                        Text(Format.bytes(downloadCacheBytes))
+                        Text(Format.bytes(selectedBytes))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
                 }
-                .disabled(downloadCacheBytes == 0)
+                .disabled(selected.isEmpty || isCleaning)
+            } footer: {
+                Text("清理时只删除缓存目录内的内容，保留目录本身；正在运行的应用可能拒绝部分文件，将在结果中提示。")
+            }
 
-                Button {
-                    showTempConfirm = true
-                } label: {
-                    HStack {
-                        Label("清理临时缓存", systemImage: "xmark.bin")
-                            .foregroundStyle(Theme.red)
-                        Spacer()
-                        Text(Format.bytes(appCacheBytes))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                }
-                .disabled(appCacheBytes == 0)
-
+            Section("广铁通文件") {
                 Button {
                     model.exportFileList()
                 } label: {
@@ -142,59 +216,50 @@ struct StorageOverviewView: View {
         .refreshable { await load() }
     }
 
-    private func categoryBar(_ category: StorageCategory) -> some View {
-        Button {
-            if let url = category.url {
-                router.path.append(.browser(url))
-            }
-        } label: {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 9) {
-                    Image(systemName: category.symbol)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(tint(for: category.id))
-                        .frame(width: 20)
-
-                    Text(category.name)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-
-                    Spacer()
-
-                    Text(Format.bytes(category.bytes))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-
-                ProgressView(value: Double(category.bytes), total: Double(max(totalBytes, 1)))
-                    .progressViewStyle(.linear)
-                    .tint(tint(for: category.id))
-
-                Text("\(category.itemCount) 个项目")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func tint(for id: String) -> Color {
-        switch id {
-        case "chatImages": return Theme.purple
-        case "chatFiles": return Theme.indigo
-        case "resource": return Theme.teal
-        case "downloadCache": return Theme.brown
-        case "caches": return Theme.amber
-        default: return Theme.accent
+    private func toggle(_ id: String) {
+        if selected.contains(id) {
+            selected.remove(id)
+        } else {
+            selected.insert(id)
         }
     }
 
+    private func toggleAll() {
+        if selected.count == items.count && !items.isEmpty {
+            selected.removeAll()
+        } else {
+            selected = Set(items.map(\.id))
+        }
+    }
+
+    @MainActor
     private func load() async {
-        if categories.isEmpty { isLoading = true }
-        categories = await model.storageOverview()
+        if items.isEmpty { isLoading = true }
+        let result = await Task.detached(priority: .userInitiated) {
+            DeviceStorageService.scanCaches()
+        }.value
+        items = result.items
+        scannedContainers = result.scannedContainers
+        failedContainers = result.failedContainers
+        selected = selected.intersection(Set(items.map(\.id)))
         isLoading = false
+    }
+
+    @MainActor
+    private func cleanSelected() async {
+        let targets = selectedItems
+        guard !targets.isEmpty else { return }
+        isCleaning = true
+        let result = await Task.detached(priority: .userInitiated) {
+            DeviceStorageService.cleanCaches(items: targets)
+        }.value
+        isCleaning = false
+        await load()
+        var text = "已清理 \(result.removedItems) 项缓存，释放 \(Format.bytes(result.freedBytes))。"
+        if result.failedDirectories > 0 {
+            text += " 有 \(result.failedDirectories) 个缓存目录的部分文件无法删除。"
+        }
+        cleanResult = text
     }
 }
 

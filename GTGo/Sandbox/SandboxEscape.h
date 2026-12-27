@@ -31,6 +31,10 @@ NS_ASSUME_NONNULL_BEGIN
     (nullable void (^)(NSUInteger done, NSUInteger total))progress
     NS_SWIFT_NAME(dataContainersWithProgress(_:));
 
+/// List all app extension (PluginKitPlugin) data containers with their bundle
+/// identifiers. Each item has "bundleID" and "path" keys.
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)extensionDataContainers;
+
 /// Grant sandbox read-write access to the given path via hotd0g.
 - (BOOL)grantAccess:(nonnull NSString *)path;
 
