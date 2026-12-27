@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.17.5-beta.209",
+              "buildVersion": "209",
+              "date": "2026-12-26T20:10:00Z",
+              "size": 6934509,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.17.5-beta.209/GTGo-beta-6.17.5-209.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.17.5-beta.209/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 快捷指令默认纯后台运行并支持「运行时显示」开关，续签纯后台完成，所有指令返回布尔状态可配合「如果」判断。\n- 独立应用列表长按/详情新增打开应用。\n- 修复升级后扫描很久、续签后重启描述文件丢失；兼容旧缓存并回退本地已签副本描述文件到到期时间。\n- 修复 LiveContainer 等独立应用图标不显示，支持从本地已签副本/SideStore 缓存 Assets.car 提取图标。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.17.4-beta.208",
               "buildVersion": "208",
               "date": "2026-12-26T19:10:00Z",
