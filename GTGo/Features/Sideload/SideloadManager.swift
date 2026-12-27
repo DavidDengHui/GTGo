@@ -237,6 +237,8 @@ final class SideloadManager: ObservableObject {
     private var installChoiceContinuation: CheckedContinuation<SideloadInstallMode?, Never>?
     private var bundleIDContinuation: CheckedContinuation<String?, Never>?
     private var activeInstalledAppsScanID: UUID?
+    private var externalIconBundleCache: [String: URL] = [:]
+    private var externalIconLookupAttempted = Set<String>()
     private var activeAppCacheScanID: UUID?
     private var didAttemptAutoSelfRenew = false
     private var autoInstallQueue: [UUID] = []
@@ -305,6 +307,136 @@ final class SideloadManager: ObservableObject {
             let ownerMatch = !accountAppleID.isEmpty && owner.caseInsensitiveCompare(accountAppleID) == .orderedSame
             return teamMatch || ownerMatch
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// 打开本机已安装应用（独立应用列表长按菜单）。
+    func openInstalledApp(_ app: InstalledDeviceApp) -> Bool {
+        guard !app.bundleIdentifier.isEmpty else { return false }
+        guard let rawClass: AnyClass = NSClassFromString("LSApplicationWorkspace"),
+              let workspaceType = rawClass as? NSObject.Type,
+              let workspace = workspaceType.perform(NSSelectorFromString("defaultWorkspace"))?
+                .takeUnretainedValue() as? NSObject else {
+            errorMessage = "无法打开 \(app.name)。"
+            return false
+        }
+        let selector = NSSelectorFromString("openApplicationWithBundleID:")
+        guard workspace.responds(to: selector) else {
+            errorMessage = "无法打开 \(app.name)。"
+            return false
+        }
+        typealias OpenAppFn = @convention(c) (AnyObject, Selector, NSString) -> Bool
+        let fn = unsafeBitCast(workspace.method(for: selector), to: OpenAppFn.self)
+        let ok = fn(workspace, selector, app.bundleIdentifier as NSString)
+        if !ok { errorMessage = "无法打开 \(app.name)。" }
+        return ok
+    }
+
+    /// 已安装应用图标：优先安装包内 PNG / Assets.car，其次本机已签副本、SideStore 缓存，最后远程图标缓存。
+    func installedAppIcon(for app: InstalledDeviceApp) -> UIImage? {
+        if let path = app.iconPath, let image = UIImage(contentsOfFile: path) {
+            return image
+        }
+        var candidates: [String] = []
+        if !app.path.isEmpty { candidates.append(app.path) }
+        if let backup = SideloadStore.appBackupURL(for: app.bundleIdentifier) {
+            candidates.append(backup.path)
+        }
+        let key = app.bundleIdentifier.lowercased()
+        if let cached = externalIconBundleCache[key] {
+            if !candidates.contains(cached.path) { candidates.append(cached.path) }
+        } else if !externalIconLookupAttempted.contains(key) {
+            externalIconLookupAttempted.insert(key)
+            if let external = findExternalCachedAppBundle(for: app.bundleIdentifier) {
+                externalIconBundleCache[key] = external
+                if !candidates.contains(external.path) { candidates.append(external.path) }
+            }
+        }
+        for path in candidates {
+            if let image = Self.iconImageFromBundle(at: path, preferredName: app.iconName) {
+                return image
+            }
+        }
+        return AppIconStore.shared.icon(for: app.bundleIdentifier)
+    }
+
+    private nonisolated static func iconImageFromBundle(at path: String, preferredName: String?) -> UIImage? {
+        guard !path.isEmpty, FileManager.default.fileExists(atPath: path) else { return nil }
+        let bundle = Bundle(path: path)
+        var names: [String] = []
+        if let preferredName, !preferredName.isEmpty { names.append(preferredName) }
+        if let info = bundle?.infoDictionary {
+            if let iconName = info["CFBundleIconName"] as? String, !iconName.isEmpty {
+                names.append(iconName)
+            }
+            for key in ["CFBundleIcons", "CFBundleIcons~ipad"] {
+                if let icons = info[key] as? [String: Any],
+                   let primary = icons["CFBundlePrimaryIcon"] as? [String: Any] {
+                    if let name = primary["CFBundleIconName"] as? String, !name.isEmpty {
+                        names.append(name)
+                    }
+                    if let files = primary["CFBundleIconFiles"] as? [String] {
+                        names.append(contentsOf: files)
+                    }
+                }
+            }
+            if let files = info["CFBundleIconFiles"] as? [String] {
+                names.append(contentsOf: files)
+            }
+            if let file = info["CFBundleIconFile"] as? String, !file.isEmpty {
+                names.append(file)
+            }
+        }
+        var seen = Set<String>()
+        if let bundle {
+            for name in names where seen.insert(name).inserted {
+                if let image = UIImage(named: name, in: bundle, compatibleWith: nil) {
+                    return image
+                }
+            }
+        }
+        let folder = URL(fileURLWithPath: path, isDirectory: true)
+        guard let files = try? FileManager.default.contentsOfDirectory(at: folder,
+                                                                      includingPropertiesForKeys: [.fileSizeKey],
+                                                                      options: [.skipsHiddenFiles]) else {
+            return nil
+        }
+        let images = files.filter { ["png", "jpg", "jpeg"].contains($0.pathExtension.lowercased()) }
+        let matched = images.filter { url in
+            let base = url.deletingPathExtension().lastPathComponent.lowercased()
+            if seen.isEmpty { return base.contains("appicon") || base.contains("icon") }
+            return seen.contains { base == $0.lowercased() || base.hasPrefix($0.lowercased() + "@") || base.hasPrefix($0.lowercased() + "-") }
+        }
+        let pool = matched.isEmpty ? images.filter { url in
+            let base = url.deletingPathExtension().lastPathComponent.lowercased()
+            return base.contains("appicon") || base.contains("icon")
+        } : matched
+        let best = pool.max { lhs, rhs in
+            let ls = (try? lhs.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            let rs = (try? rhs.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            return ls < rs
+        }
+        if let best, let image = UIImage(contentsOfFile: best.path) { return image }
+        return nil
+    }
+
+    /// 快捷指令后台续签：全程 silent，不触发信任引导弹窗，返回是否成功与状态文案。
+    func renewForShortcut(bundleID: String?) async -> (success: Bool, message: String) {
+        guard !isBusy else { return (false, "续签正在进行中，请稍后再试。") }
+        statusMessage = nil
+        errorMessage = nil
+        let trimmed = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let ok: Bool
+        if trimmed.isEmpty {
+            ok = await renewAll(force: true, silent: true)
+        } else {
+            ok = await renew(appID: trimmed, silent: true)
+        }
+        if ok {
+            let message = statusMessage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return (true, message.isEmpty ? "续签完成" : message)
+        }
+        let message = errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return (false, message.isEmpty ? "续签失败，请打开 GT Go 查看详情。" : message)
     }
 
     func installedApp(matching item: SideloadedIPA) -> InstalledDeviceApp? {
@@ -1881,6 +2013,8 @@ final class SideloadManager: ObservableObject {
         deviceMessage = ""
         let scanID = UUID()
         activeInstalledAppsScanID = scanID
+        let previousApps = Dictionary(uniqueKeysWithValues: installedApps.map { ($0.bundleIdentifier.lowercased(), $0) })
+        externalIconLookupAttempted.removeAll()
         let report: @Sendable (String, Double) -> Void = { [weak self] status, progress in
             Task { @MainActor in
                 guard let self, self.installedAppsScanning, self.activeInstalledAppsScanID == scanID else { return }
@@ -1909,7 +2043,7 @@ final class SideloadManager: ObservableObject {
             finishInstalledAppsScan(scanID: scanID)
             return
         }
-        installedApps = applyInstalledAppMetadata(base.apps)
+        installedApps = applyInstalledAppMetadata(Self.mergingPreviousMetadata(base.apps, previous: previousApps))
         let measured = await Task.detached(priority: .utility) {
             Self.measureInstalledAppSizes(apps: base.apps, report: report)
         }.value
@@ -1921,7 +2055,7 @@ final class SideloadManager: ObservableObject {
             }
             return updated
         }
-        installedApps = applyInstalledAppMetadata(merged)
+        installedApps = applyInstalledAppMetadata(Self.mergingPreviousMetadata(merged, previous: previousApps))
         let now = Date()
         installedAppsLastScannedAt = now
         if !installedApps.isEmpty {
@@ -1966,7 +2100,8 @@ final class SideloadManager: ObservableObject {
             }.value
             guard activeInstalledAppsScanID == scanID else { return }
             report("正在整理应用列表…", 0.95)
-            installedApps = applyInstalledAppMetadata(enriched + leftovers)
+            let merged = Self.mergingPreviousMetadata(enriched + leftovers, previous: previousApps)
+            installedApps = applyInstalledAppMetadata(merged)
             deviceMessage = installedApps.isEmpty ? "未读取到用户应用" : ""
             updateAccountAppFlags()
             let now = Date()
@@ -2382,6 +2517,20 @@ final class SideloadManager: ObservableObject {
     }
 
     /// 补充安装信息缺失的创建/修改时间与容器体积，并解析各渠道的应用归属。
+    /// 重新扫描时保留上次成功解析的到期时间/图标/团队，避免系统安装服务读不到 embedded.mobileprovision 时丢失描述。
+    nonisolated private static func mergingPreviousMetadata(_ apps: [InstalledDeviceApp],
+                                                            previous: [String: InstalledDeviceApp]) -> [InstalledDeviceApp] {
+        apps.map { app in
+            guard let old = previous[app.bundleIdentifier.lowercased()] else { return app }
+            var updated = app
+            if updated.profileExpiration == nil { updated.profileExpiration = old.profileExpiration }
+            if updated.iconPath == nil { updated.iconPath = old.iconPath }
+            if updated.iconName == nil { updated.iconName = old.iconName }
+            if updated.teamIdentifier == nil { updated.teamIdentifier = old.teamIdentifier }
+            return updated
+        }
+    }
+
     nonisolated private static func enrichInstalledAppsMetrics(_ apps: [InstalledDeviceApp],
                                                               accountByTeam: [String: String] = [:],
                                                               profileTeamNames: [String: String] = [:],
@@ -2416,6 +2565,21 @@ final class SideloadManager: ObservableObject {
                 let profile = Self.embeddedProfileInfo(bundlePath: app.path)
                 if updated.profileExpiration == nil { updated.profileExpiration = profile.expiration }
                 if updated.teamIdentifier == nil { updated.teamIdentifier = profile.team }
+            }
+            if updated.profileExpiration == nil || updated.iconPath == nil || updated.iconName == nil {
+                if let backup = SideloadStore.appBackupURL(for: app.bundleIdentifier) {
+                    let backupPath = backup.path
+                    if updated.profileExpiration == nil || updated.teamIdentifier == nil {
+                        let profile = Self.embeddedProfileInfo(bundlePath: backupPath)
+                        if updated.profileExpiration == nil { updated.profileExpiration = profile.expiration }
+                        if updated.teamIdentifier == nil { updated.teamIdentifier = profile.team }
+                    }
+                    if updated.iconPath == nil || updated.iconName == nil {
+                        let iconInfo = Self.embeddedIconInfo(bundlePath: backupPath)
+                        if updated.iconPath == nil { updated.iconPath = iconInfo.path }
+                        if updated.iconName == nil { updated.iconName = iconInfo.name }
+                    }
+                }
             }
             let proxyInfo = gt_ls_proxy_info(app.bundleIdentifier) as? [String: Any]
             if updated.teamIdentifier == nil {

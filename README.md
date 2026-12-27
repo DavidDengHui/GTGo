@@ -123,7 +123,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.17.4-beta.208（Build 208，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.17.5-beta.209（Build 209，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.17.5 修复与增强：全部快捷指令支持 iOS 26+ `supportedModes` 后台/前台模式，默认关闭「运行时显示」纯后台运行；`RenewSideloadedAppsIntent` 直接调用 `SideloadManager.renewForShortcut` 全程 silent 续签，不弹窗不跳界面；`InstallIPAIntent` 后台静默导入并自动安装（未登录 Apple ID/未配对时返回失败提示，开启运行时显示则弹出安装方式选择）；所有快捷指令返回布尔状态与中文对话消息，可用于「如果」判断成功。独立应用列表长按/详情新增「打开应用」（私有 LaunchServices）。续签有效期与图标修复：接受 v3/v4 安装缓存避免升级后长扫描，重扫保留上次到期时间并回退本地已签副本 embedded.mobileprovision，书库/自续签/已安装续签均写回缓存；已安装应用图标支持从已签副本与 SideStore 缓存 App.app 的 Assets.car 读取，修复 LiveContainer 等无 App Store 图标的应用显示字母占位。
 
 6.17.4 修复与增强：修复续签成功后信任跳转误落「设置 → App」列表的问题——iOS 26/27 优先尝试 `prefs:`/`settings-navigation:` 与 `App-prefs:root=General&path=VPN` 直达 VPN 与设备管理，受限时只打开「设置 → 通用」入口并保留完整路径提示（不再误跳 App 列表）。修复独立应用列表中 GT Go 自身版本滞后（安装 207 仍显示 206）——`applyingCurrentAppVersion` 始终用当前进程 `Bundle.main` 版本覆盖自身条目，安装缓存版本升至 4 自动丢弃旧缓存；修复续签后重启出现「未读取到描述文件」——书库续签、自续签与非书库续签均把新描述文件到期时间写回 installedApps 缓存，元数据补全时回退书库 expirationDate，重启后继续显示正确剩余天数与续签状态。
 

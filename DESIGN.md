@@ -106,6 +106,14 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.17.5 快捷指令后台化、状态返回与续签图标修复
+
+- 快捷指令运行时模式：13 个 `AppIntent` 均声明 iOS 26+ `supportedModes = [.background, .foreground(.immediate)]`（默认后台，关闭「运行时显示」），`openAppWhenRun` 保持编译期常量以满足 AppIntents 元数据导出；`AppIntent.gtgoRunsInBackground` 读取 `systemContext.currentMode`；界面类动作在后台直接返回 `false` 与「请开启运行时显示」提示，不产生界面跳转；前台模式继续经 `AppRouter.enqueue`。
+- 续签与安装后台化：`RenewSideloadedAppsIntent.perform` 标记 `@MainActor`，调用 `SideloadManager.renewForShortcut(bundleID:)`（`renewAll(force:true,silent:true)` 或 `renew(appID:silent:true)`），不触发信任引导/弹窗；`InstallIPAIntent` 后台用 `autoInstall: true` 导入并排队安装，前置校验未登录 Apple ID/未配对时返回失败，前台才 `requestInstallChoice`；所有快捷指令 `perform` 返回 `IntentResultContainer<Bool, Never, Never, IntentDialog>`，布尔值可供「如果」判断。
+- 长按打开应用：`SideloadManager.openInstalledApp(_:)` 经私有 `LSApplicationWorkspace.openApplicationWithBundleID:` 打开已安装应用；独立应用列表 `installedRow`/`libraryRow` 长按菜单和 `InstalledSideloadAppDetailView` 操作区新增「打开应用」。
+- 续签有效期保留：`SideloadStore.loadInstalledAppsCache` 兼容 v3/v4 避免升级强制重扫；`refreshInstalledApps` 记录上次 `installedApps`，扫描结果经 `mergingPreviousMetadata` 保留旧 `profileExpiration`/`iconPath`/`iconName`/`teamIdentifier`；`enrichInstalledAppsMetrics` 在系统安装包读取不到描述文件时回退 `SideloadStore.appBackupURL` 的 embedded.mobileprovision 与图标信息；续签成功路径继续写回 installedApps 缓存。
+- 已安装图标：`SideloadManager.installedAppIcon(for:)` 依次解析安装路径、已签副本与 SideStore App Group/Application Support 缓存的 `App.app`（`Bundle(path:)` + `UIImage(named:in:)` 读取 Assets.car 图标，再回退目录内 PNG），最后回退 `AppIconStore`；缓存外部 bundle 查找结果避免列表渲染重复扫描；`iconImage(for:)` 与 `InstalledAppsSheet` 统一改用该方法。
+
 ### 6.17.4 信任跳转、自身版本与续签有效期修复
 
 - 信任设置跳转：`SideloadManager.openTrustSettings()` 先通过私有 `LSApplicationWorkspace` 的 `openSensitiveURL:withOptions:`（回退 `openURL:withOptions:`）尝试 `prefs:root=General&path=ManagedConfigurationList`、`settings-navigation://com.apple.Settings.General/vpnAndDeviceManagement` 及完整标识、`App-prefs:root=General&path=VPN`/`vpnAndDeviceManagement`；iOS 27 对第三方子页面深链受限时回退 `App-prefs:root=General`（只进入设置通用入口，避免旧 `ManagedConfigurationList` 落点误跳「设置 → App」列表），仍保留公开 `UIApplication.open` 兜底。

@@ -261,19 +261,14 @@ struct SideloadHomeView: View {
 
     private func iconImage(for app: InstalledDeviceApp?) -> UIImage? {
         guard let app else { return nil }
-        if let path = app.iconPath, let image = UIImage(contentsOfFile: path) {
-            return image
-        }
-        if let name = app.iconName, !name.isEmpty, !app.path.isEmpty,
-           let bundle = Bundle(path: app.path),
-           let image = UIImage(named: name, in: bundle, compatibleWith: nil) {
-            return image
-        }
         if app.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame {
             if let path = Bundle.main.path(forResource: "AppIcon60x60@2x", ofType: "png"),
                let image = UIImage(contentsOfFile: path) {
                 return image
             }
+        }
+        if let image = manager.installedAppIcon(for: app) {
+            return image
         }
         return iconStore.icon(for: app.bundleIdentifier)
     }
@@ -367,6 +362,13 @@ struct SideloadHomeView: View {
             .accessibilityLabel(busy ? "正在续签 \(item.name)" : (expiry != nil ? "续签 \(item.name)，\(expiryText(expiry))" : "安装 \(item.name)"))
         }
         .contextMenu {
+            if let installed {
+                Button {
+                    _ = manager.openInstalledApp(installed)
+                } label: {
+                    Label("打开应用", systemImage: "arrow.up.forward.app")
+                }
+            }
             Button {
                 if item.expirationDate != nil {
                     Task { _ = await manager.renewItem(id: item.id) }
@@ -432,6 +434,11 @@ struct SideloadHomeView: View {
             .accessibilityLabel(busy ? "正在续签 \(app.name)" : (expiry != nil ? "续签 \(app.name)，\(expiryText(expiry))" : "续签 \(app.name)"))
         }
         .contextMenu {
+            Button {
+                _ = manager.openInstalledApp(app)
+            } label: {
+                Label("打开应用", systemImage: "arrow.up.forward.app")
+            }
             Button {
                 Task { _ = await manager.renewInstalledApp(app) }
             } label: {
@@ -2100,6 +2107,11 @@ struct InstalledSideloadAppDetailView: View {
 
                     Section {
                         Button {
+                            _ = manager.openInstalledApp(app)
+                        } label: {
+                            Label("打开应用", systemImage: "arrow.up.forward.app")
+                        }
+                        Button {
                             Task { _ = await manager.renewInstalledApp(app) }
                         } label: {
                             HStack(spacing: 8) {
@@ -2825,7 +2837,7 @@ struct InstalledAppsSheet: View {
                             }
                         } label: {
                             HStack(spacing: 12) {
-                                AppIconView(image: iconStore.icon(for: app.bundleIdentifier), name: app.name)
+                                AppIconView(image: manager.installedAppIcon(for: app) ?? iconStore.icon(for: app.bundleIdentifier), name: app.name)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(app.name)
                                         .foregroundStyle(.primary)

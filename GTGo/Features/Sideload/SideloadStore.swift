@@ -95,7 +95,7 @@ enum SideloadStore {
         guard let url = try? installedAppsCacheURL(),
               let data = try? Data(contentsOf: url),
               let snapshot = try? decoder.decode(InstalledAppsCacheFile.self, from: data),
-              snapshot.version == installedAppsCacheVersion else { return nil }
+              let version = snapshot.version, version == 3 || version == installedAppsCacheVersion else { return nil }
         return (snapshot.apps, snapshot.generatedAt)
     }
 
