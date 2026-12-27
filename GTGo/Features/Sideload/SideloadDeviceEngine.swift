@@ -54,6 +54,7 @@ enum SideloadDeviceEngine {
                 let signer = plistString(app, "SignerIdentity")
                 let channel = detectChannel(app: app, signer: signer)
                 let owner = appleIDString(plist_dict_get_item(app, "iTunesMetadata")) ?? appleIDString(app)
+                let storeFront = storeFrontString(plist_dict_get_item(app, "iTunesMetadata")) ?? storeFrontString(app)
                 let teamID = teamIdentifier(app: app)
                 let staticUsage = plistUInt64(app, "StaticDiskUsage") ?? 0
                 let dynamicUsage = plistUInt64(app, "DynamicDiskUsage") ?? 0
@@ -72,7 +73,8 @@ enum SideloadDeviceEngine {
                     installDate: plistDate(app, "InstallDate"),
                     lastUsedDate: plistDate(app, "LastUsedDate"),
                     usageBytes: totalUsage > 0 ? Int64(totalUsage) : nil,
-                    ownerAppleID: owner
+                    ownerAppleID: owner,
+                    storeFront: storeFront
                 ))
             }
             return InstalledAppsSnapshot(
@@ -540,6 +542,24 @@ enum SideloadDeviceEngine {
                    !value.isEmpty, value != "0", value.count <= 32 {
                     return value
                 }
+            }
+        }
+        return nil
+    }
+
+    private static func storeFrontString(_ metadata: plist_t?) -> String? {
+        guard let metadata else { return nil }
+        let keys = ["storeFront", "storefront", "StoreFront", "storeFrontIdentifier", "storefrontId", "storefrontIdentifier"]
+        for key in keys {
+            if let value = plistString(metadata, key)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !value.isEmpty, value != "0", value.count <= 64 {
+                return value
+            }
+        }
+        for childKey in ["iTunesMetadata", "downloadInfo", "AccountInfo", "accountInfo"] {
+            if let child = plist_dict_get_item(metadata, childKey),
+               let value = storeFrontString(child) {
+                return value
             }
         }
         return nil

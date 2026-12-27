@@ -99,6 +99,8 @@ struct InstalledDeviceApp: Identifiable, Hashable, Codable, Sendable {
     var lastUsedDate: Date? = nil
     var usageBytes: Int64? = nil
     var ownerAppleID: String? = nil
+    /// App Store 商店区域标识（LSApplicationProxy.storeFront 或 iTunesMetadata.storeFront），用于账户未知时显示安装区域。
+    var storeFront: String? = nil
     var isLeftoverData: Bool = false
     /// 安装包 embedded.mobileprovision 的到期时间，用于独立应用列表倒计时。
     var profileExpiration: Date? = nil
@@ -312,5 +314,37 @@ enum SideloadIPAInspector {
                                bundleIdentifier: main.bundleID,
                                version: main.version,
                                extensionBundleIdentifiers: extensions.sorted())
+    }
+}
+
+/// App Store 商店区域 ID 展示（如 143465 → 中国区）。
+enum AppStoreRegion {
+    private static let names: [String: String] = [
+        "143441": "美国区", "143442": "法国区", "143443": "德国区", "143444": "英国区",
+        "143450": "意大利区", "143452": "荷兰区", "143454": "西班牙区", "143456": "瑞典区",
+        "143458": "马来西亚区", "143459": "瑞士区", "143460": "澳大利亚区", "143462": "日本区",
+        "143463": "香港区", "143464": "新加坡区", "143465": "中国区", "143466": "韩国区",
+        "143467": "印度区", "143468": "墨西哥区", "143469": "俄罗斯区", "143470": "台湾区",
+        "143471": "越南区", "143474": "菲律宾区", "143476": "印度尼西亚区", "143503": "巴西区",
+        "143543": "泰国区"
+    ]
+
+    static func normalizedID(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        let digits = trimmed.split(whereSeparator: { !$0.isNumber }).first.map(String.init) ?? trimmed
+        let filtered = digits.filter(\.isNumber)
+        return filtered.isEmpty ? nil : filtered
+    }
+
+    static func displayName(for raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        if let id = normalizedID(trimmed), let name = names[id] {
+            return "\(name)（\(id)）"
+        }
+        if trimmed.count == 2, trimmed.allSatisfy({ $0.isASCII && $0.isLetter }) {
+            return trimmed.uppercased()
+        }
+        if let id = normalizedID(trimmed) { return "区域 \(id)" }
+        return trimmed
     }
 }

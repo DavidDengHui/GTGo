@@ -2097,6 +2097,9 @@ struct InstalledSideloadAppDetailView: View {
                         CompatLabeledContent("Bundle ID", value: app.bundleIdentifier)
                         CompatLabeledContent("版本", value: app.shortVersion.isEmpty ? (app.version.isEmpty ? "—" : app.version) : app.shortVersion)
                         CompatLabeledContent("签名账号", value: manager.ownerAppleID(for: app) ?? app.ownerAppleID ?? "未知")
+                        if app.channel == .appStore, let region = AppStoreRegion.displayName(for: app.storeFront) {
+                            CompatLabeledContent("商店区域", value: region)
+                        }
                         if let team = app.teamIdentifier, !team.isEmpty {
                             CompatLabeledContent("签名团队", value: team)
                         }
@@ -2861,6 +2864,13 @@ struct InstalledAppsSheet: View {
                         .buttonStyle(.plain)
                         if !isSelecting {
                             Menu {
+                                if !app.isLeftoverData {
+                                    Button {
+                                        _ = manager.openInstalledApp(app)
+                                    } label: {
+                                        Label("打开应用", systemImage: "arrow.up.forward.app")
+                                    }
+                                }
                                 Button {
                                     browsingApp = app
                                 } label: {
@@ -2897,6 +2907,42 @@ struct InstalledAppsSheet: View {
                         }
                     }
                     .contentShape(Rectangle())
+                    .contextMenu {
+                        if !app.isLeftoverData {
+                            Button {
+                                _ = manager.openInstalledApp(app)
+                            } label: {
+                                Label("打开应用", systemImage: "arrow.up.forward.app")
+                            }
+                        }
+                        Button {
+                            browsingApp = app
+                        } label: {
+                            Label("查看数据文件夹", systemImage: "folder")
+                        }
+                        if app.isLeftoverData {
+                            Button(role: .destructive) {
+                                pendingLeftoverDeletion = app
+                            } label: {
+                                Label("删除残留数据", systemImage: "trash")
+                            }
+                        } else {
+                            if let item = manager.library.first(where: {
+                                $0.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
+                            }) {
+                                Button {
+                                    Task { _ = await manager.renewItem(id: item.id) }
+                                } label: {
+                                    Label("续签", systemImage: "arrow.triangle.2.circlepath")
+                                }
+                            }
+                            Button(role: .destructive) {
+                                Task { await uninstallSingle(app) }
+                            } label: {
+                                Label("卸载", systemImage: "trash")
+                            }
+                        }
+                    }
                 }
             }
         } header: {
@@ -3026,7 +3072,13 @@ struct InstalledAppsSheet: View {
         case .enterprise:
             return "企业 · 企业：\(owner)"
         case .appStore:
-            return "商店 · Apple ID：\(owner)"
+            let region = AppStoreRegion.displayName(for: app.storeFront)
+            if owner != "未知" {
+                if let region { return "商店 · Apple ID：\(owner) · \(region)" }
+                return "商店 · Apple ID：\(owner)"
+            }
+            if let region { return "商店 · \(region)" }
+            return "商店 · Apple ID：未知"
         case .leftover:
             return "残留数据 · 原归属：\(owner)"
         }

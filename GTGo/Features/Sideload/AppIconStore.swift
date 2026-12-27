@@ -147,20 +147,43 @@ final class AppIconStore: ObservableObject {
         }
     }
 
+    /// 按当前区域 → 国区 → 港区 → 美区 → 泰区等顺序查询，直到所有 Bundle ID 找到图标。
+    private static func lookupCountries() -> [String] {
+        let current = countryCode()
+        let fallback = ["cn", "hk", "tw", "us", "th", "jp", "kr", "sg", "gb", "ca", "au", "de", "fr", "it", "es", "nl", "ru", "br", "mx", "in", "id", "my", "ph", "vn"]
+        var result: [String] = [current]
+        for code in fallback where !result.contains(code) {
+            result.append(code)
+        }
+        return result
+    }
+
     private func fetch(_ keys: [String]) async {
-        let country = Self.countryCode()
-        guard let url = Self.lookupURL(bundleIDs: keys, country: country) else { return }
+        var remaining = Set(keys.map { $0.lowercased() })
+        for country in Self.lookupCountries() {
+            guard !remaining.isEmpty else { break }
+            let outcome = await fetchCountry(country, keys: Array(remaining))
+            remaining.subtract(outcome.found)
+            if outcome.transportFailed { break }
+        }
+    }
+
+    private func fetchCountry(_ country: String, keys: [String]) async -> (found: Set<String>, transportFailed: Bool) {
+        guard let url = Self.lookupURL(bundleIDs: keys, country: country) else {
+            return ([], true)
+        }
         var request = URLRequest(url: url)
-        request.timeoutInterval = 20
+        request.timeoutInterval = 12
         request.cachePolicy = .reloadIgnoringLocalCacheData
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
               data.count <= 4 * 1024 * 1024,
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let results = root["results"] as? [[String: Any]] else {
-            return
+            return ([], true)
         }
         let wanted = Set(keys.map { $0.lowercased() })
+        var found = Set<String>()
         for result in results {
             guard let bundleID = result["bundleId"] as? String,
                   wanted.contains(bundleID.lowercased()) else { continue }
@@ -168,14 +191,16 @@ final class AppIconStore: ObservableObject {
             guard let artwork = (result["artworkUrl100"] as? String) ?? (result["artworkUrl60"] as? String),
                   let artURL = Self.artworkURL(artwork) else { continue }
             var artRequest = URLRequest(url: artURL)
-            artRequest.timeoutInterval = 15
+            artRequest.timeoutInterval = 12
             guard let (imageData, artResponse) = try? await URLSession.shared.data(for: artRequest),
                   let artHTTP = artResponse as? HTTPURLResponse, (200...299).contains(artHTTP.statusCode),
                   imageData.count <= 512 * 1024,
                   let image = UIImage(data: imageData) else { continue }
             icons[key] = image
             Self.writeCached(imageData, key: key, directory: cacheDirectory)
+            found.insert(key)
         }
+        return (found, false)
     }
 
     private static func isEligible(_ bundleID: String) -> Bool {

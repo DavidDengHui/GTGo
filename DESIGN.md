@@ -106,6 +106,12 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.17.6 商店归属、区域图标与本机应用长按启动
+
+- 商店账户/区域解析：`WQCompat.gt_ls_proxy_info` 通过 `bundleURL` 记录 `bundlePath`，新增 `storeFront`/`storeFrontIdentifier`/`storefrontId`/`storefront` 与 Apple ID/DSID selector 和 KVC 回退，并先尝试 selector 调 `iTunesMetadata`/`_iTunesMetadata`/`storeMetadata`；`GTMetadataSerialize` 增加 appleAccountName/appleIdEmail/purchaserEmail/storefrontId 等 commonKeys，并在有字段时附加 `description` 供邮箱正则兜底。`SideloadManager.metadataCandidates` 覆盖数据容器、Bundle 父目录与 `.app` 内，以及 `/private/var/(mobile/)?containers/Bundle/Application/<UUID>/iTunesMetadata.plist`；`readStoreMetadata` 一次返回 owner/storeFront；`inferOwnerAppleID` 去除键名前导 `_` 并支持邮箱提取；`inferStoreFront` 解析 `storeFront` 字段。`InstalledDeviceApp.storeFront` + `AppStoreRegion` 在 Apple ID 未知时显示「商店 · 中国区（143465）」等区域信息，详情显示「商店区域」行。
+- 商店图标多区域回退：`AppIconStore.lookupCountries()` 按当前区域、`cn`、`hk`、`tw`、`us`、`th`、`jp`、`kr`、`sg`、`gb`、`ca`、`au`、`de` 等顺序逐区查询，已找到的 Bundle ID 从待匹配集合移除；网络请求失败时停止后续地区，避免离线时多倍等待；图标仍按 Bundle ID 缓存。
+- 本机应用长按打开：`InstalledAppsSheet` 全部应用行新增 `contextMenu` 与省略号菜单「打开应用」，调用 `SideloadManager.openInstalledApp` 经私有 LaunchServices 打开；独立应用列表已安装/书库行与详情操作区同步支持。
+
 ### 6.17.5 快捷指令后台化、状态返回与续签图标修复
 
 - 快捷指令运行时模式：13 个 `AppIntent` 均声明 iOS 26+ `supportedModes = [.background, .foreground(.immediate)]`（默认后台，关闭「运行时显示」），`openAppWhenRun` 保持编译期常量以满足 AppIntents 元数据导出；`AppIntent.gtgoRunsInBackground` 读取 `systemContext.currentMode`；界面类动作在后台直接返回 `false` 与「请开启运行时显示」提示，不产生界面跳转；前台模式继续经 `AppRouter.enqueue`。

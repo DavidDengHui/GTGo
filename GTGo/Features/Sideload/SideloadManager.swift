@@ -2261,16 +2261,18 @@ final class SideloadManager: ObservableObject {
         var buildVersion = ""
         var hasITunesMetadata = false
         var metadataOwner: String?
-        var metadataCandidates: [URL] = [folderURL.appendingPathComponent("iTunesMetadata.plist")]
-        if let bundlePath, !bundlePath.isEmpty {
-            let bundleURL = URL(fileURLWithPath: bundlePath, isDirectory: true)
-            metadataCandidates.append(bundleURL.deletingLastPathComponent().appendingPathComponent("iTunesMetadata.plist"))
-            metadataCandidates.append(bundleURL.appendingPathComponent("iTunesMetadata.plist"))
+        var metadataStoreFront: String?
+        let proxy = gt_ls_proxy_info(bundleID) as? [String: Any]
+        var resolvedBundlePath = bundlePath ?? ""
+        if resolvedBundlePath.isEmpty, let proxyPath = cleanProxyString(proxy?["bundlePath"]) {
+            resolvedBundlePath = proxyPath
         }
+        let metadataCandidates = Self.metadataCandidates(container: container, bundlePath: resolvedBundlePath)
         for metadataURL in metadataCandidates {
             guard let plist = readPlist(at: metadataURL) else { continue }
             hasITunesMetadata = true
             if metadataOwner == nil { metadataOwner = inferOwnerAppleID(fromPlist: plist) }
+            if metadataStoreFront == nil { metadataStoreFront = inferStoreFront(fromPlist: plist) }
             if let itemName = plist["itemName"] as? String, !itemName.isEmpty {
                 name = itemName
             } else if let displayName = plist["CFBundleDisplayName"] as? String, !displayName.isEmpty {
@@ -2287,7 +2289,6 @@ final class SideloadManager: ObservableObject {
             }
             break
         }
-        let proxy = gt_ls_proxy_info(bundleID) as? [String: Any]
         if let proxyName = proxy?["localizedName"] as? String, !proxyName.isEmpty, name == bundleID {
             name = proxyName
         }
@@ -2297,9 +2298,13 @@ final class SideloadManager: ObservableObject {
         if buildVersion.isEmpty, let version = proxy?["bundleVersion"] as? String, !version.isEmpty {
             buildVersion = version
         }
-        if let bundlePath, !bundlePath.isEmpty {
+        if metadataStoreFront == nil {
+            metadataStoreFront = cleanProxyString(proxy?["storeFront"])
+                ?? (proxy?["iTunesMetadata"]).flatMap { inferStoreFront(fromPlist: $0) }
+        }
+        if !resolvedBundlePath.isEmpty {
             // LaunchServices 已提供名称；只做无授权的 Info.plist 快速尝试。
-            let infoURL = URL(fileURLWithPath: bundlePath).appendingPathComponent("Info.plist")
+            let infoURL = URL(fileURLWithPath: resolvedBundlePath).appendingPathComponent("Info.plist")
             if let data = try? Data(contentsOf: infoURL),
                let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] {
                 if let displayName = (plist["CFBundleDisplayName"] as? String) ?? (plist["CFBundleName"] as? String), !displayName.isEmpty {
@@ -2360,11 +2365,12 @@ final class SideloadManager: ObservableObject {
             lastUsedDate: attrs?[.modificationDate] as? Date,
             usageBytes: nil,
             ownerAppleID: metadataOwner,
+            storeFront: metadataStoreFront,
             isLeftoverData: forceLeftover,
-            profileExpiration: forceLeftover ? nil : Self.embeddedProfileInfo(bundlePath: bundlePath ?? "").expiration
+            profileExpiration: forceLeftover ? nil : Self.embeddedProfileInfo(bundlePath: resolvedBundlePath).expiration
         )
         if !forceLeftover, app.teamIdentifier == nil {
-            if let team = Self.embeddedProfileInfo(bundlePath: bundlePath ?? "").team { app.teamIdentifier = team }
+            if let team = Self.embeddedProfileInfo(bundlePath: resolvedBundlePath).team { app.teamIdentifier = team }
         }
         if !forceLeftover, app.profileExpiration == nil {
             let key = bundleID.lowercased()
@@ -2540,6 +2546,21 @@ final class SideloadManager: ObservableObject {
         return apps.map { app in
             var updated = app
             var metadataOwner: String? = updated.ownerAppleID
+            let proxyInfo = gt_ls_proxy_info(app.bundleIdentifier) as? [String: Any]
+            var resolvedBundlePath = app.path
+            if resolvedBundlePath.isEmpty {
+                resolvedBundlePath = cleanProxyString(proxyInfo?["bundlePath"])
+                    ?? wq_bundle_path_for_id(app.bundleIdentifier)
+                    ?? ""
+            }
+            let storeMeta = Self.readStoreMetadata(container: app.container, bundlePath: resolvedBundlePath)
+            if metadataOwner == nil { metadataOwner = storeMeta.owner }
+            var metadataStoreFront = updated.storeFront ?? storeMeta.storeFront
+            if metadataStoreFront == nil {
+                metadataStoreFront = cleanProxyString(proxyInfo?["storeFront"])
+                    ?? (proxyInfo?["iTunesMetadata"]).flatMap { inferStoreFront(fromPlist: $0) }
+            }
+            updated.storeFront = metadataStoreFront
             if !app.container.isEmpty {
                 _ = sandbox.grantAccess(app.container)
                 let containerURL = URL(fileURLWithPath: app.container, isDirectory: true)
@@ -2556,13 +2577,10 @@ final class SideloadManager: ObservableObject {
                 if updated.usageBytes == nil {
                     updated.usageBytes = directorySize(at: containerURL)
                 }
-                if metadataOwner == nil {
-                    metadataOwner = inferOwnerAppleID(container: app.container, bundlePath: app.path)
-                }
             }
-            if (updated.profileExpiration == nil || updated.teamIdentifier == nil), !app.path.isEmpty {
-                _ = sandbox.grantAccess(app.path)
-                let profile = Self.embeddedProfileInfo(bundlePath: app.path)
+            if (updated.profileExpiration == nil || updated.teamIdentifier == nil), !resolvedBundlePath.isEmpty {
+                _ = sandbox.grantAccess(resolvedBundlePath)
+                let profile = Self.embeddedProfileInfo(bundlePath: resolvedBundlePath)
                 if updated.profileExpiration == nil { updated.profileExpiration = profile.expiration }
                 if updated.teamIdentifier == nil { updated.teamIdentifier = profile.team }
             }
@@ -2581,7 +2599,6 @@ final class SideloadManager: ObservableObject {
                     }
                 }
             }
-            let proxyInfo = gt_ls_proxy_info(app.bundleIdentifier) as? [String: Any]
             if updated.teamIdentifier == nil {
                 updated.teamIdentifier = teamIDFromProxyInfo(proxyInfo)
             }
@@ -2593,9 +2610,9 @@ final class SideloadManager: ObservableObject {
                     updated.profileExpiration = expiry
                 }
             }
-            if updated.iconPath == nil, !app.path.isEmpty {
-                _ = sandbox.grantAccess(app.path)
-                let iconInfo = Self.embeddedIconInfo(bundlePath: app.path)
+            if updated.iconPath == nil, !resolvedBundlePath.isEmpty {
+                _ = sandbox.grantAccess(resolvedBundlePath)
+                let iconInfo = Self.embeddedIconInfo(bundlePath: resolvedBundlePath)
                 updated.iconPath = iconInfo.path
                 updated.iconName = iconInfo.name
             }
@@ -2890,62 +2907,125 @@ final class SideloadManager: ObservableObject {
         }
     }
 
-    /// 从 iTunesMetadata.plist 读取安装该应用的 Apple ID（仅商店安装的应用有该元数据）。
-    nonisolated private static func inferOwnerAppleID(container: String, bundlePath: String) -> String? {
-        var candidates: [URL] = []
+    /// iTunesMetadata/商店元数据候选路径：兼容新旧系统 Bundle/Data 容器位置与热狗可达的 /private 路径。
+    nonisolated private static func metadataCandidates(container: String, bundlePath: String) -> [URL] {
+        var urls: [URL] = []
+        func add(_ url: URL) {
+            let path = url.path
+            if !urls.contains(where: { $0.path == path }) { urls.append(url) }
+        }
         if !container.isEmpty {
-            candidates.append(URL(fileURLWithPath: container, isDirectory: true)
-                .appendingPathComponent("iTunesMetadata.plist"))
+            let root = URL(fileURLWithPath: container, isDirectory: true)
+            add(root.appendingPathComponent("iTunesMetadata.plist"))
+            add(root.appendingPathComponent("Library/iTunesMetadata.plist"))
+            add(root.appendingPathComponent("iTunesMetadata"))
         }
         if !bundlePath.isEmpty {
             let bundleURL = URL(fileURLWithPath: bundlePath, isDirectory: true)
-            candidates.append(bundleURL.deletingLastPathComponent()
-                .appendingPathComponent("iTunesMetadata.plist"))
-            candidates.append(bundleURL.appendingPathComponent("iTunesMetadata.plist"))
+            let parent = bundleURL.deletingLastPathComponent()
+            add(parent.appendingPathComponent("iTunesMetadata.plist"))
+            add(bundleURL.appendingPathComponent("iTunesMetadata.plist"))
+            let appFolder = parent.lastPathComponent
+            if !appFolder.isEmpty {
+                for root in ["/private/var/containers/Bundle/Application",
+                             "/private/var/mobile/Containers/Bundle/Application",
+                             "/var/containers/Bundle/Application",
+                             "/var/mobile/Containers/Bundle/Application"] {
+                    add(URL(fileURLWithPath: root, isDirectory: true)
+                        .appendingPathComponent(appFolder, isDirectory: true)
+                        .appendingPathComponent("iTunesMetadata.plist"))
+                }
+            }
         }
-        for url in candidates {
-            if let plist = readPlist(at: url),
-               let owner = inferOwnerAppleID(fromPlist: plist) {
-                return owner
+        return urls
+    }
+
+    nonisolated private static func readStoreMetadata(container: String, bundlePath: String) -> (owner: String?, storeFront: String?) {
+        var owner: String?
+        var storeFront: String?
+        for url in metadataCandidates(container: container, bundlePath: bundlePath) {
+            guard let plist = readPlist(at: url) else { continue }
+            if owner == nil { owner = inferOwnerAppleID(fromPlist: plist) }
+            if storeFront == nil { storeFront = inferStoreFront(fromPlist: plist) }
+            if owner != nil && storeFront != nil { break }
+        }
+        return (owner, storeFront)
+    }
+
+    nonisolated private static func inferStoreFront(fromPlist plist: Any, depth: Int = 0) -> String? {
+        guard depth <= 5 else { return nil }
+        if let dict = plist as? [String: Any] {
+            let keys: Set<String> = ["storefront", "storefrontid", "storefrontidentifier", "storefront-id", "storefront_id"]
+            func candidate(_ value: Any) -> String? {
+                let raw: String?
+                if let string = value as? String { raw = string }
+                else if let number = value as? NSNumber { raw = number.stringValue }
+                else { raw = nil }
+                guard let raw else { return nil }
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty, trimmed != "0" else { return nil }
+                if let id = AppStoreRegion.normalizedID(trimmed) { return id }
+                return String(trimmed.prefix(64))
+            }
+            for (key, value) in dict {
+                let normalized = key.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "_"))
+                if keys.contains(normalized), let value = candidate(value) { return value }
+            }
+            for value in dict.values {
+                if let found = inferStoreFront(fromPlist: value, depth: depth + 1) { return found }
+            }
+        } else if let array = plist as? [Any] {
+            for value in array {
+                if let found = inferStoreFront(fromPlist: value, depth: depth + 1) { return found }
             }
         }
         return nil
     }
 
+    /// 从 iTunesMetadata.plist 读取安装该应用的 Apple ID（仅商店安装的应用有该元数据）。
+    nonisolated private static func inferOwnerAppleID(container: String, bundlePath: String) -> String? {
+        readStoreMetadata(container: container, bundlePath: bundlePath).owner
+    }
+
     nonisolated private static func inferOwnerAppleID(fromPlist plist: Any, depth: Int = 0) -> String? {
         guard depth <= 5 else { return nil }
+        if let string = plist as? String {
+            if let email = extractEmail(from: string) { return email }
+            return nil
+        }
         if let dict = plist as? [String: Any] {
-            let ownerKeys: Set<String> = [
-                "appleid", "ownerappleid", "accountname", "accountemail", "appleidemail", "email",
-                "dspersonid", "dsid", "accountdsid", "purchaserdsid", "applicationdsid", "downloaderdsid",
-                "storeaccountid", "accountid"
+            let emailKeys: Set<String> = [
+                "appleid", "appleidemail", "appleidaccountname", "ownerappleid", "accountname",
+                "accountemail", "accountemailaddress", "appleaccountname", "appleaccountemail",
+                "purchaseremail", "owneremail", "email", "username"
             ]
+            let dsidKeys: Set<String> = [
+                "dspersonid", "dsid", "accountdsid", "purchaserdsid", "applicationdsid",
+                "downloaderdsid", "storeaccountid", "accountid", "personid"
+            ]
+            func normalizedKey(_ key: String) -> String {
+                key.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "_- "))
+            }
             func candidateString(_ value: Any) -> String? {
                 let raw: String?
-                if let string = value as? String {
-                    raw = string
-                } else if let number = value as? NSNumber {
-                    raw = number.stringValue
-                } else {
-                    raw = nil
-                }
+                if let string = value as? String { raw = string }
+                else if let number = value as? NSNumber { raw = number.stringValue }
+                else { raw = nil }
                 guard let raw else { return nil }
                 let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty, trimmed != "0" else { return nil }
+                if let email = extractEmail(from: trimmed) { return email }
                 return String(trimmed.prefix(254))
             }
             // 优先 Apple ID 邮箱，其次 DSID，避免字典无序导致显示成数字 ID。
             for (key, value) in dict {
-                let normalizedKey = key.lowercased()
-                guard ownerKeys.contains(normalizedKey),
-                      !["dspersonid", "dsid", "accountdsid", "purchaserdsid", "applicationdsid", "downloaderdsid", "storeaccountid", "accountid"].contains(normalizedKey),
-                      let candidate = candidateString(value) else { continue }
+                let normalized = normalizedKey(key)
+                guard emailKeys.contains(normalized), let candidate = candidateString(value) else { continue }
                 return candidate
             }
             for (key, value) in dict {
-                let normalizedKey = key.lowercased()
-                guard ownerKeys.contains(normalizedKey),
-                      let candidate = candidateString(value) else { continue }
+                let normalized = normalizedKey(key)
+                guard dsidKeys.contains(normalized), let candidate = candidateString(value) else { continue }
                 return candidate
             }
             for value in dict.values {
@@ -2961,6 +3041,17 @@ final class SideloadManager: ObservableObject {
             }
         }
         return nil
+    }
+
+    nonisolated private static func extractEmail(from raw: String) -> String? {
+        guard raw.contains("@"), raw.count <= 8192 else { return nil }
+        let pattern = #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let ns = raw as NSString
+        let range = NSRange(location: 0, length: ns.length)
+        guard let match = regex.firstMatch(in: raw, options: [], range: range) else { return nil }
+        let email = ns.substring(with: match.range)
+        return email.count <= 254 ? email : nil
     }
 
     nonisolated private static func directorySize(at url: URL) -> Int64? {

@@ -123,7 +123,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.17.5-beta.209（Build 209，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.17.6-beta.210（Build 210，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.17.6 修复与增强：商店应用账户与区域识别增强——`WQCompat`/`gt_ls_proxy_info` 增加 `bundleURL`、`storeFront`/`storefrontId`、Apple ID/DSID 代理 selector 与 KVC 回退，`GTMetadataSerialize` 补充账户字段并保留 description 供邮箱提取；`SideloadManager` 读取 iTunesMetadata 时增加 Data 容器、Bundle 父目录、标准 `/private/var/.../Bundle/Application/<UUID>` 多路径回退并先用 LaunchServices 解析缺失的 bundlePath，账户解析支持 `_` 前缀键与邮箱正则，新增 `storeFront` 商店区域字段并在 Apple ID 未知时至少显示区域（如中国区 143465）。独立应用图标修复——`AppIconStore` 按当前区域→国区→港区→台湾→美区→泰区→日/韩/新/英/加/澳/德等商店依次匹配缺失图标；本机应用长按菜单与操作菜单新增「打开应用」。
 
 6.17.5 修复与增强：全部快捷指令支持 iOS 26+ `supportedModes` 后台/前台模式，默认关闭「运行时显示」纯后台运行；`RenewSideloadedAppsIntent` 直接调用 `SideloadManager.renewForShortcut` 全程 silent 续签，不弹窗不跳界面；`InstallIPAIntent` 后台静默导入并自动安装（未登录 Apple ID/未配对时返回失败提示，开启运行时显示则弹出安装方式选择）；所有快捷指令返回布尔状态与中文对话消息，可用于「如果」判断成功。独立应用列表长按/详情新增「打开应用」（私有 LaunchServices）。续签有效期与图标修复：接受 v3/v4 安装缓存避免升级后长扫描，重扫保留上次到期时间并回退本地已签副本 embedded.mobileprovision，书库/自续签/已安装续签均写回缓存；已安装应用图标支持从已签副本与 SideStore 缓存 App.app 的 Assets.car 读取，修复 LiveContainer 等无 App Store 图标的应用显示字母占位。
 

@@ -147,10 +147,12 @@ static id GTMetadataSerialize(id obj, int depth)
     NSMutableDictionary *result = [NSMutableDictionary dictionary];
     NSArray<NSString *> *commonKeys = @[
         @"artistName", @"itemName", @"sourceApp", @"storeCohort", @"storeItemIdentifier",
-        @"storeFront", @"versionIdentifier", @"managementDeclarationIdentifier",
-        @"appleId", @"AppleID", @"appleID", @"accountName", @"accountEmail", @"email",
-        @"ownerAppleID", @"purchaserDSID", @"applicationDSID", @"downloaderDSID", @"dsid",
-        @"DSPersonID", @"accountDSID", @"accountInfo", @"AccountInfo", @"downloadInfo",
+        @"storeFront", @"storefrontId", @"storefrontIdentifier", @"versionIdentifier",
+        @"managementDeclarationIdentifier", @"appleId", @"AppleID", @"appleID", @"appleAccountName",
+        @"appleIdEmail", @"appleAccountEmail", @"purchaserEmail", @"ownerEmail", @"accountName",
+        @"accountEmail", @"accountEmailAddress", @"email", @"ownerAppleID", @"purchaserDSID",
+        @"applicationDSID", @"downloaderDSID", @"dsid", @"DSPersonID", @"accountDSID",
+        @"accountIdentifier", @"storeAccountID", @"accountInfo", @"AccountInfo", @"downloadInfo",
         @"com.apple.iTunesStore.downloadInfo", @"distributorInfo", @"softwareVersionExternalIdentifier",
         @"familyID", @"purchaseDate", @"metadata"
     ];
@@ -196,16 +198,16 @@ static id GTMetadataSerialize(id obj, int depth)
         }
     }
     if (ivars) free(ivars);
-    if (result.count == 0) {
-        @try {
-            NSString *desc = [obj description];
-            if (desc.length && desc.length < 8192 && ![desc isEqualToString:@""]) return desc;
-        } @catch (NSException *exception) {
-            (void)exception;
+    @try {
+        NSString *desc = [obj description];
+        if (desc.length && desc.length < 8192 && ![desc isEqualToString:@""]) {
+            if (result.count == 0) return desc;
+            if (!result[@"description"]) result[@"description"] = desc;
         }
-        return nil;
+    } @catch (NSException *exception) {
+        (void)exception;
     }
-    return result;
+    return result.count ? result : nil;
 }
 
 NSDictionary<NSString *, id> *gt_ls_proxy_info(NSString *bundleID)
@@ -228,7 +230,9 @@ NSDictionary<NSString *, id> *gt_ls_proxy_info(NSString *bundleID)
         @"localizedName", @"shortVersionString", @"bundleVersion", @"signerIdentity",
         @"signerOrganization", @"applicationType", @"teamIdentifier", @"teamID",
         @"applicationIdentifier", @"applicationDSID", @"downloaderDSID", @"purchaserDSID",
-        @"bundleIdentifier", @"itemName", @"storeFront", @"vendorName"
+        @"bundleIdentifier", @"itemName", @"storeFront", @"storeFrontIdentifier", @"storefrontId",
+        @"storefront", @"purchaserAppleID", @"ownerAppleID", @"accountName", @"appleID", @"appleId",
+        @"vendorName"
     ];
     for (NSString *name in stringSelectors) {
         SEL sel = NSSelectorFromString(name);
@@ -269,11 +273,33 @@ NSDictionary<NSString *, id> *gt_ls_proxy_info(NSString *bundleID)
             (void)exception;
         }
     }
-    // App Store 元数据（LSiTunesMetadata）通过 KVC 读取（iOS 27 的 LSApplicationProxy 无公开
-    // iTunesMetadata 方法但保留该键）；同时保留 distributorInfo / storeCohort 供归属解析。
+    // 解析应用包路径，供 Swift 侧回退读取 iTunesMetadata.plist。
     @try {
-        id metadata = [proxy valueForKey:@"iTunesMetadata"];
+        SEL bundleURLSel = NSSelectorFromString(@"bundleURL");
+        if ([proxy respondsToSelector:bundleURLSel]) {
+            id value = ((id (*)(id, SEL))objc_msgSend)(proxy, bundleURLSel);
+            if ([value isKindOfClass:NSURL.class]) {
+                NSString *path = ((NSURL *)value).path;
+                if (path.length) info[@"bundlePath"] = path;
+            }
+        }
+    } @catch (NSException *exception) {
+        (void)exception;
+    }
+    // App Store 元数据（LSiTunesMetadata）通过 selector/KVC 读取（iOS 27 的 LSApplicationProxy
+    // 无公开 iTunesMetadata 方法但可能保留该键）；同时保留 distributorInfo / storeCohort 供归属解析。
+    @try {
+        id metadata = nil;
+        for (NSString *selName in @[@"iTunesMetadata", @"_iTunesMetadata", @"storeMetadata"]) {
+            SEL sel = NSSelectorFromString(selName);
+            if ([proxy respondsToSelector:sel]) {
+                metadata = ((id (*)(id, SEL))objc_msgSend)(proxy, sel);
+                if (metadata) break;
+            }
+        }
+        if (!metadata) metadata = [proxy valueForKey:@"iTunesMetadata"];
         if (!metadata) metadata = [proxy valueForKey:@"_iTunesMetadata"];
+        if (!metadata) metadata = [proxy valueForKey:@"storeMetadata"];
         if (metadata) {
             id serialized = GTMetadataSerialize(metadata, 0);
             if ([serialized isKindOfClass:NSDictionary.class]) {
@@ -288,7 +314,8 @@ NSDictionary<NSString *, id> *gt_ls_proxy_info(NSString *bundleID)
     // 补充直接从代理读取账户 DSID/Apple ID 字段。
     NSArray<NSString *> *accountKeys = @[
         @"applicationDSID", @"downloaderDSID", @"purchaserDSID", @"storeDSID",
-        @"purchaserAppleID", @"ownerAppleID", @"accountName", @"appleID", @"appleId"
+        @"purchaserAppleID", @"ownerAppleID", @"accountName", @"appleID", @"appleId",
+        @"storeFront", @"storeFrontIdentifier", @"storefrontId", @"storefront"
     ];
     for (NSString *key in accountKeys) {
         if (info[key]) continue;
