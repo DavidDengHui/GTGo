@@ -163,7 +163,6 @@ struct SettingsDashboardView: View {
         .sheet(isPresented: $showPairingSheet) {
             DevicePairingSheetView(pairing: blinkModel.pairing) {
                 blinkModel.refresh()
-                Task { await SideloadManager.shared.refreshInstalledApps() }
             }
         }
         .alert("重启应用？", isPresented: $confirmRestart) {

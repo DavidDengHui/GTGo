@@ -272,7 +272,7 @@ final class SideloadManager: ObservableObject {
     private var activeInstalledAppsScanID: UUID?
     private var externalIconBundleCache: [String: URL] = [:]
     private var externalIconLookupAttempted = Set<String>()
-    private var installedIconCache: [String: UIImage] = [:]
+    @Published private(set) var installedIconCache: [String: UIImage] = [:]
     private var activeAppCacheScanID: UUID?
     private var didAttemptAutoSelfRenew = false
     private var autoInstallQueue: [UUID] = []
@@ -381,38 +381,84 @@ final class SideloadManager: ObservableObject {
         return ok
     }
 
-    /// 已安装应用图标：同步路径只做轻量解析，避免列表渲染阻塞；App Store 应用使用异步多区域图标缓存。
+    /// 行渲染只读内存缓存，任何磁盘读取与解码都在后台完成。
     func installedAppIcon(for app: InstalledDeviceApp) -> UIImage? {
+        installedIconCache[app.bundleIdentifier.lowercased()]
+    }
+
+    func loadInstalledAppIcon(for app: InstalledDeviceApp) async -> UIImage? {
         let key = app.bundleIdentifier.lowercased()
         if let cached = installedIconCache[key] { return cached }
-        if let path = app.iconPath, let image = UIImage(contentsOfFile: path) {
-            installedIconCache[key] = image
-            return image
-        }
         if let image = AppIconStore.shared.icon(for: app.bundleIdentifier) {
             installedIconCache[key] = image
             return image
         }
-        guard app.channel != .appStore else { return nil }
-        var candidates: [String] = []
-        if let backup = SideloadStore.appBackupURL(for: app.bundleIdentifier) {
-            candidates.append(backup.path)
+        let image = await Task.detached(priority: .utility) {
+            Self.loadInstalledAppIconImage(for: app)
+        }.value
+        if let image {
+            var merged = installedIconCache
+            merged[key] = image
+            installedIconCache = merged
         }
-        if !app.path.isEmpty, !candidates.contains(app.path) {
-            candidates.append(app.path)
-        }
-        for path in candidates {
-            if let image = Self.iconImageFromBundle(at: path, preferredName: app.iconName) {
-                installedIconCache[key] = image
-                return image
+        return image
+    }
+
+    func preloadInstalledAppIcons(for apps: [InstalledDeviceApp]) async {
+        var pending: [InstalledDeviceApp] = []
+        var seen = Set<String>()
+        for app in apps where app.channel != .appStore && !app.isLeftoverData {
+            let key = app.bundleIdentifier.lowercased()
+            if installedIconCache[key] == nil && seen.insert(key).inserted {
+                pending.append(app)
             }
         }
-        if let external = externalCachedBundleURLIfNeeded(for: app.bundleIdentifier),
-           let image = Self.iconImageFromBundle(at: external.path, preferredName: app.iconName) {
-            installedIconCache[key] = image
-            return image
+        guard !pending.isEmpty else { return }
+        let loaded = await Task.detached(priority: .utility) { () -> [String: UIImage] in
+            var result: [String: UIImage] = [:]
+            for app in pending {
+                if let image = Self.loadInstalledAppIconImage(for: app) {
+                    result[app.bundleIdentifier.lowercased()] = image
+                }
+            }
+            return result
+        }.value
+        guard !loaded.isEmpty else { return }
+        var merged = installedIconCache
+        for (key, image) in loaded where merged[key] == nil {
+            merged[key] = image
         }
-        return AppIconStore.shared.icon(for: app.bundleIdentifier)
+        installedIconCache = merged
+    }
+
+    private nonisolated static func loadInstalledAppIconImage(for app: InstalledDeviceApp) -> UIImage? {
+        if let path = app.iconPath, let image = UIImage(contentsOfFile: path) {
+            return Self.downsampleIcon(image)
+        }
+        guard app.channel != .appStore else { return nil }
+        if let backup = SideloadStore.appBackupURL(for: app.bundleIdentifier),
+           let image = Self.iconImageFromBundle(at: backup.path, preferredName: app.iconName) {
+            return Self.downsampleIcon(image)
+        }
+        if !app.path.isEmpty,
+           let image = Self.iconImageFromBundle(at: app.path, preferredName: app.iconName) {
+            return Self.downsampleIcon(image)
+        }
+        return nil
+    }
+
+    private nonisolated static func downsampleIcon(_ image: UIImage, maxPixel: CGFloat = 144) -> UIImage {
+        let longest = max(image.size.width, image.size.height)
+        guard longest > maxPixel, longest > 0 else { return image }
+        let scale = maxPixel / longest
+        let target = CGSize(width: max(1, (image.size.width * scale).rounded()),
+                            height: max(1, (image.size.height * scale).rounded()))
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.opaque = false
+        return UIGraphicsImageRenderer(size: target, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: target))
+        }
     }
 
     private func externalCachedBundleURLIfNeeded(for bundleID: String) -> URL? {
@@ -710,6 +756,7 @@ final class SideloadManager: ObservableObject {
                 Self.applyingCurrentAppVersion(to: Self.applyingLocalBackupMetadata(to: $0))
             }
         }
+        AppContainerIndex.shared.register(apps: installedApps)
         if let id = activeAccountID, accounts.contains(where: { $0.id == id }) {
             // keep current selection
         } else {
@@ -741,7 +788,6 @@ final class SideloadManager: ObservableObject {
 
     func handleForeground() async {
         SideloadRenewScheduler.scheduleIfNeeded()
-        await refreshManagedSideloadAppsFast()
         if notificationsEnabled && !library.isEmpty && !isDemoMode {
             requestNotificationPermissionIfNeeded()
         }
@@ -2508,6 +2554,7 @@ final class SideloadManager: ObservableObject {
         } else {
             installedApps = fast.map { Self.applyingCurrentAppVersion(to: $0) }
         }
+        AppContainerIndex.shared.register(apps: installedApps)
         try? SideloadStore.saveManagedSideloadAppsCache(fast)
     }
 
@@ -2790,6 +2837,7 @@ final class SideloadManager: ObservableObject {
             return updated
         }
         installedApps = applyInstalledAppMetadata(Self.mergingPreviousMetadata(merged, previous: previousApps))
+        AppContainerIndex.shared.register(apps: installedApps)
         let now = Date()
         installedAppsLastScannedAt = now
         if !installedApps.isEmpty {
@@ -2836,6 +2884,7 @@ final class SideloadManager: ObservableObject {
             report("正在整理应用列表…", 0.95)
             let merged = Self.mergingPreviousMetadata(enriched + leftovers, previous: previousApps)
             installedApps = applyInstalledAppMetadata(merged)
+            AppContainerIndex.shared.register(apps: installedApps)
             deviceMessage = installedApps.isEmpty ? "未读取到用户应用" : ""
             updateAccountAppFlags()
             let now = Date()
@@ -2869,23 +2918,17 @@ final class SideloadManager: ObservableObject {
         profileExpirationsByBundle: [String: Date] = [:],
         profileExpirationsByTeam: [String: Date] = [:]
     ) -> (apps: [InstalledDeviceApp], error: String?) {
-        let sandbox = SandboxEscape.shared()
-        report("正在扫描应用容器…", 0.03)
-        let entries = sandbox.dataContainersWithProgress { done, total in
-            let ratio = total > 0 ? Double(done) / Double(total) : 1
-            report("正在扫描应用容器 \(done)/\(total)…", 0.03 + 0.32 * ratio)
-        }
+        report("正在整理容器索引…", 0.05)
+        let index = AppContainerIndex.shared
+        index.ensurePrepared()
+        let indexSnapshot = index.snapshot()
         var containerByPath: [String: String] = [:]
-        for entry in entries {
-            let path = normalizeContainerPath(entry["path"] ?? "")
-            let bundleID = entry["bundleID"] ?? ""
-            if !path.isEmpty, !bundleID.isEmpty { containerByPath[path] = bundleID }
+        for (rawPath, meta) in indexSnapshot.containers {
+            let path = normalizeContainerPath(rawPath)
+            guard let bundleID = meta.bundleIdentifier, !bundleID.isEmpty else { continue }
+            containerByPath[path] = bundleID
         }
         report("正在读取应用名称…", 0.37)
-        if !wq_display_names_loaded() {
-            wq_display_names_reset_miss()
-        }
-        wq_load_display_names()
         let lsPaths = (wq_ls_container_paths(nil) ?? []).map(normalizeContainerPath)
         let lsAvailable = !lsPaths.isEmpty
         var installedEntries: [(bundleID: String, container: String, bundlePath: String?)] = []
@@ -2966,7 +3009,7 @@ final class SideloadManager: ObservableObject {
             }
         }
         apps.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        let error: String? = (entries.isEmpty && !lsAvailable)
+        let error: String? = (containerByPath.isEmpty && !lsAvailable)
             ? "未找到可读容器，请检查 hotd0g 载体与权限。"
             : nil
         return (apps, error)
@@ -3204,52 +3247,34 @@ final class SideloadManager: ObservableObject {
         return sizes
     }
 
-    /// 查找已卸载应用仍保留的数据容器。系统应用（含隐藏应用）的数据容器会被排除。
+    /// 查找已卸载应用仍保留的数据容器，复用共享索引，不再逐个读容器元数据或递归统计大小。
     nonisolated private static func scanLeftoverDataApps(allBundleIDs: Set<String>) -> [InstalledDeviceApp] {
-        let sandbox = SandboxEscape.shared()
-        let entries = sandbox.dataContainers()
-        guard !entries.isEmpty else { return [] }
+        let index = AppContainerIndex.shared
+        index.ensurePrepared()
+        let snapshot = index.snapshot()
+        let prefix = "/private/var/mobile/Containers/Data/Application/"
         var seen = Set<String>()
         var leftovers: [InstalledDeviceApp] = []
-        for entry in entries {
-            guard let bundleID = entry["bundleID"],
-                  let path = entry["path"],
-                  !bundleID.isEmpty, !path.isEmpty else { continue }
+        for (path, meta) in snapshot.containers {
+            guard normalizeContainerPath(path).hasPrefix(prefix),
+                  let bundleID = meta.bundleIdentifier, !bundleID.isEmpty else { continue }
             let key = bundleID.lowercased()
             guard !allBundleIDs.contains(key), seen.insert(key).inserted else { continue }
-            _ = sandbox.grantAccess(path)
-            let folderURL = URL(fileURLWithPath: path, isDirectory: true)
-            var name = bundleID
-            var shortVersion = ""
-            var ownerAppleID: String? = nil
-            let metadataURL = folderURL.appendingPathComponent("iTunesMetadata.plist")
-            if let plist = readPlist(at: metadataURL) {
-                if let itemName = plist["itemName"] as? String, !itemName.isEmpty {
-                    name = itemName
-                } else if let displayName = plist["CFBundleDisplayName"] as? String, !displayName.isEmpty {
-                    name = displayName
-                }
-                if let version = (plist["bundleShortVersionString"] as? String)
-                    ?? (plist["CFBundleShortVersionString"] as? String), !version.isEmpty {
-                    shortVersion = version
-                }
-                ownerAppleID = inferOwnerAppleID(fromPlist: plist)
-            }
-            let attrs = try? FileManager.default.attributesOfItem(atPath: path)
+            let name = meta.displayName ?? wq_display_name(bundleID) ?? bundleID
             leftovers.append(InstalledDeviceApp(
                 bundleIdentifier: bundleID,
                 name: name,
-                version: shortVersion,
-                shortVersion: shortVersion,
+                version: meta.identifier ?? "",
+                shortVersion: "",
                 path: "",
                 container: path,
                 applicationType: "Leftover",
                 channel: .leftover,
                 signerIdentity: nil,
-                installDate: attrs?[.creationDate] as? Date,
-                lastUsedDate: attrs?[.modificationDate] as? Date,
-                usageBytes: directorySize(at: folderURL),
-                ownerAppleID: ownerAppleID,
+                installDate: nil,
+                lastUsedDate: nil,
+                usageBytes: nil,
+                ownerAppleID: nil,
                 isLeftoverData: true
             ))
         }
@@ -3279,62 +3304,65 @@ final class SideloadManager: ObservableObject {
         let sandbox = SandboxEscape.shared()
         return apps.map { app in
             var updated = app
-            var metadataOwner: String? = updated.ownerAppleID
-            let proxyInfo = gt_ls_proxy_info(app.bundleIdentifier) as? [String: Any]
-            var resolvedBundlePath = app.path
+            var cachedProxy: [String: Any]?
+            var didLoadProxy = false
+            func proxy() -> [String: Any]? {
+                if !didLoadProxy {
+                    didLoadProxy = true
+                    cachedProxy = gt_ls_proxy_info(app.bundleIdentifier) as? [String: Any]
+                }
+                return cachedProxy
+            }
+            var resolvedBundlePath = updated.path
             if resolvedBundlePath.isEmpty {
-                resolvedBundlePath = cleanProxyString(proxyInfo?["bundlePath"])
+                resolvedBundlePath = cleanProxyString(proxy()?["bundlePath"])
                     ?? wq_bundle_path_for_id(app.bundleIdentifier)
                     ?? ""
             }
-            let storeMeta = Self.readStoreMetadata(container: app.container, bundlePath: resolvedBundlePath)
-            if metadataOwner == nil { metadataOwner = storeMeta.owner }
-            var metadataStoreFront = updated.storeFront ?? storeMeta.storeFront
-            if metadataStoreFront == nil {
-                metadataStoreFront = cleanProxyString(proxyInfo?["storeFront"])
-                    ?? (proxyInfo?["iTunesMetadata"]).flatMap { inferStoreFront(fromPlist: $0) }
-            }
-            updated.storeFront = metadataStoreFront
-            if !app.container.isEmpty {
+            if !app.container.isEmpty && (updated.installDate == nil || updated.lastUsedDate == nil) {
                 _ = sandbox.grantAccess(app.container)
-                let containerURL = URL(fileURLWithPath: app.container, isDirectory: true)
-                if updated.installDate == nil || updated.lastUsedDate == nil {
-                    if let attrs = try? FileManager.default.attributesOfItem(atPath: containerURL.path) {
-                        if updated.installDate == nil {
-                            updated.installDate = attrs[.creationDate] as? Date
-                        }
-                        if updated.lastUsedDate == nil {
-                            updated.lastUsedDate = attrs[.modificationDate] as? Date
-                        }
-                    }
-                }
-                if updated.usageBytes == nil {
-                    updated.usageBytes = directorySize(at: containerURL)
-                }
-            }
-            if (updated.profileExpiration == nil || updated.teamIdentifier == nil), !resolvedBundlePath.isEmpty {
-                _ = sandbox.grantAccess(resolvedBundlePath)
-                let profile = Self.embeddedProfileInfo(bundlePath: resolvedBundlePath)
-                if updated.profileExpiration == nil { updated.profileExpiration = profile.expiration }
-                if updated.teamIdentifier == nil { updated.teamIdentifier = profile.team }
-            }
-            if updated.profileExpiration == nil || updated.iconPath == nil || updated.iconName == nil {
-                if let backup = SideloadStore.appBackupURL(for: app.bundleIdentifier) {
-                    let backupPath = backup.path
-                    if updated.profileExpiration == nil || updated.teamIdentifier == nil {
-                        let profile = Self.embeddedProfileInfo(bundlePath: backupPath)
-                        if updated.profileExpiration == nil { updated.profileExpiration = profile.expiration }
-                        if updated.teamIdentifier == nil { updated.teamIdentifier = profile.team }
-                    }
-                    if updated.iconPath == nil || updated.iconName == nil {
-                        let iconInfo = Self.embeddedIconInfo(bundlePath: backupPath)
-                        if updated.iconPath == nil { updated.iconPath = iconInfo.path }
-                        if updated.iconName == nil { updated.iconName = iconInfo.name }
-                    }
+                if let attrs = try? FileManager.default.attributesOfItem(atPath: app.container) {
+                    if updated.installDate == nil { updated.installDate = attrs[.creationDate] as? Date }
+                    if updated.lastUsedDate == nil { updated.lastUsedDate = attrs[.modificationDate] as? Date }
                 }
             }
             if updated.teamIdentifier == nil {
-                updated.teamIdentifier = teamIDFromProxyInfo(proxyInfo)
+                updated.teamIdentifier = teamIDFromProxyInfo(proxy())
+            }
+            if updated.signerIdentity == nil {
+                updated.signerIdentity = proxy()?["signerIdentity"] as? String
+            }
+            if updated.channel != .appStore && updated.channel != .leftover {
+                if updated.profileExpiration == nil || updated.teamIdentifier == nil {
+                    let path = resolvedBundlePath
+                    if !path.isEmpty {
+                        _ = sandbox.grantAccess(path)
+                        let profile = Self.embeddedProfileInfo(bundlePath: path)
+                        if updated.profileExpiration == nil { updated.profileExpiration = profile.expiration }
+                        if updated.teamIdentifier == nil { updated.teamIdentifier = profile.team }
+                    }
+                }
+                if updated.profileExpiration == nil || updated.iconPath == nil || updated.iconName == nil {
+                    if let backup = SideloadStore.appBackupURL(for: app.bundleIdentifier) {
+                        let backupPath = backup.path
+                        if updated.profileExpiration == nil || updated.teamIdentifier == nil {
+                            let profile = Self.embeddedProfileInfo(bundlePath: backupPath)
+                            if updated.profileExpiration == nil { updated.profileExpiration = profile.expiration }
+                            if updated.teamIdentifier == nil { updated.teamIdentifier = profile.team }
+                        }
+                        if updated.iconPath == nil || updated.iconName == nil {
+                            let iconInfo = Self.embeddedIconInfo(bundlePath: backupPath)
+                            if updated.iconPath == nil { updated.iconPath = iconInfo.path }
+                            if updated.iconName == nil { updated.iconName = iconInfo.name }
+                        }
+                    }
+                }
+                if updated.iconPath == nil, !resolvedBundlePath.isEmpty {
+                    _ = sandbox.grantAccess(resolvedBundlePath)
+                    let iconInfo = Self.embeddedIconInfo(bundlePath: resolvedBundlePath)
+                    updated.iconPath = iconInfo.path
+                    updated.iconName = iconInfo.name
+                }
             }
             if updated.profileExpiration == nil, !app.isLeftoverData {
                 let key = app.bundleIdentifier.lowercased()
@@ -3344,25 +3372,14 @@ final class SideloadManager: ObservableObject {
                     updated.profileExpiration = expiry
                 }
             }
-            if updated.iconPath == nil, !resolvedBundlePath.isEmpty {
-                _ = sandbox.grantAccess(resolvedBundlePath)
-                let iconInfo = Self.embeddedIconInfo(bundlePath: resolvedBundlePath)
-                updated.iconPath = iconInfo.path
-                updated.iconName = iconInfo.name
-            }
-            if updated.signerIdentity == nil {
-                updated.signerIdentity = proxyInfo?["signerIdentity"] as? String
-            }
             if !app.isLeftoverData {
                 let resolved = resolveOwnership(app: updated,
-                                                proxyInfo: proxyInfo,
+                                                proxyInfo: didLoadProxy ? cachedProxy : nil,
                                                 accountByTeam: accountByTeam,
                                                 profileTeamNames: profileTeamNames,
-                                                metadataAppleID: metadataOwner)
+                                                metadataAppleID: updated.ownerAppleID)
                 updated.channel = resolved.channel
                 updated.ownerAppleID = resolved.owner
-            } else if metadataOwner != nil {
-                updated.ownerAppleID = metadataOwner
             }
             return updated
         }
@@ -3809,7 +3826,7 @@ final class SideloadManager: ObservableObject {
     /// 合并本地书库/账户归属，并将书库内应用标记为侧载渠道。
     /// 升级后旧缓存缺失有效期/图标时，直接从本地已签副本补齐，避免必须重扫或重新续签。
     private nonisolated static func applyingLocalBackupMetadata(to app: InstalledDeviceApp) -> InstalledDeviceApp {
-        guard !app.isLeftoverData else { return app }
+        guard !app.isLeftoverData, app.channel == .sideload || app.channel == .enterprise else { return app }
         var updated = app
         let backup = SideloadStore.appBackupURL(for: app.bundleIdentifier)
         var bestProfile: (expiration: Date?, team: String?) = (nil, nil)

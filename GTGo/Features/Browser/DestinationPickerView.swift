@@ -109,7 +109,7 @@ private struct DestinationFolderList: View {
     private func rowLabel(_ entry: FileEntry) -> some View {
         HStack(spacing: 10) {
             FileIcon(entry: entry)
-            Text(entry.name).lineLimit(1).truncationMode(.middle)
+            Text(entry.title).lineLimit(1).truncationMode(.middle)
         }
     }
 }

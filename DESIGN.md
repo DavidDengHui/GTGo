@@ -106,6 +106,13 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.23.0 共享容器索引、应用名称解析与列表性能
+
+- 共享容器索引：新增 `AppContainerIndex`，懒加载 LaunchServices 容器/应用组/包路径与显示名称，合并 `InstalledDeviceApp` 缓存；`FileService.list` 在打开容器父目录时解析为显示名称、Bundle ID/分组 ID 与缓存体积，写入 `FileEntry` 扩展字段；`BrowserView` 使用标准名称展示、搜索与排序，容器条目跳过逐目录递归统计，加载态使用线性进度条。
+- 按需扫描：移除应用启动与侧载页自动全量扫描，本机应用仅在打开抽屉（无缓存）或下拉刷新时扫描；`SideloadManager` 图标改为异步加载/后台预加载并缓存，移除行内同步磁盘/图片解码；扫描精简逐应用元数据与备份读取，残留数据与安装扫描复用共享容器索引。
+- 图标修复：`DeviceFilesRootView` 更换缺失/不兼容的 SF Symbols 并增加 `UIImage(systemName:)` 回退，避免空白白板图标。
+- 验证：iOS 27.2 模拟器 XCUITest `testFileHomeTitlesAndDeviceFilesBrowser`、`testInstalledAppsSelectionControls` 通过；真机容器命名、列表滚动与安装扫描性能待验收。
+
 ### 6.22.1 全应用文案精简与自更新提示去重
 
 - 软件更新：`UpdateSheetView` 安装中移除卡片内的重复状态行，按钮改为「安装中…」，详细阶段只保留全局 `UpdateInstallingOverlay`；`AppUpdateService` 同步精简准备更新、打开安装器与安装器选择提示。

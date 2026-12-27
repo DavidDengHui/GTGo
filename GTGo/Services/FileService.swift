@@ -16,18 +16,37 @@ struct FileService: Sendable {
         access.open()
         defer { access.close() }
         access.grantAccess(to: directory)
+        if AppContainerIndex.isContainerParent(directory.path) {
+            AppContainerIndex.shared.ensurePrepared()
+        }
         do {
             let urls = try fileManager.contentsOfDirectory(
                 at: directory,
                 includingPropertiesForKeys: Array(FileEntry.resourceKeys),
                 options: []
             )
-            return urls.compactMap { try? FileEntry(url: $0) }
+            let entries = urls.compactMap { try? FileEntry(url: $0) }
+            return enrichContainerEntries(entries, in: directory)
         } catch {
             if let fallback = containerDirectoryListing(directory) {
-                return fallback
+                return enrichContainerEntries(fallback, in: directory)
             }
             throw error
+        }
+    }
+
+    private func enrichContainerEntries(_ entries: [FileEntry], in directory: URL) -> [FileEntry] {
+        guard AppContainerIndex.isContainerParent(directory.path) else { return entries }
+        let index = AppContainerIndex.shared
+        return entries.map { entry in
+            guard let meta = index.metadata(forContainerPath: entry.url.path) else { return entry }
+            var updated = entry
+            updated.displayName = meta.displayName
+            updated.containerIdentifier = meta.identifier
+            updated.appBundleIdentifier = meta.bundleIdentifier
+            updated.appIconPath = meta.iconPath
+            updated.containerSizeBytes = meta.usageBytes
+            return updated
         }
     }
 

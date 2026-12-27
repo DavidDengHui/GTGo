@@ -19,8 +19,17 @@ struct FileEntry: Identifiable, Hashable, Sendable {
     let size: Int64?
     let createdAt: Date?
     let modifiedAt: Date?
+    var displayName: String? = nil
+    var containerIdentifier: String? = nil
+    var appBundleIdentifier: String? = nil
+    var appIconPath: String? = nil
+    var containerSizeBytes: Int64? = nil
 
     var id: String { url.path }
+    var title: String {
+        if let displayName, !displayName.isEmpty { return displayName }
+        return name
+    }
     var pathExtension: String { url.pathExtension.lowercased() }
 
     init(url: URL) throws {

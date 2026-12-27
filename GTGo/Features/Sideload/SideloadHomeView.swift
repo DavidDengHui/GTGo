@@ -37,13 +37,6 @@ struct SideloadHomeView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .task {
-            let needsFullScan = manager.installedApps.isEmpty
-            await manager.refreshManagedSideloadAppsFast()
-            if needsFullScan && manager.installedAppManagementEnabled && !manager.installedAppsScanning {
-                await manager.refreshInstalledApps()
-            }
-        }
         .task(id: sideloadIconRequestKey) {
             iconStore.load(bundleIDs: sideloadIconRequestKey.isEmpty ? [] : sideloadIconRequestKey.components(separatedBy: ","))
         }
@@ -2235,7 +2228,7 @@ struct InstalledSideloadAppDetailView: View {
                     Section {
                         HStack(spacing: 14) {
                             AppIconView(image: manager.installedAppIcon(for: app),
-                                        name: app.name, size: 60, fontSize: 24, cornerRadius: 14)
+                                name: app.name, size: 60, fontSize: 24, cornerRadius: 14)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(app.name)
                                     .font(.title3.weight(.semibold))
@@ -2832,7 +2825,7 @@ struct InstalledAppsSheet: View {
     private var ownerOptions: [String] {
         var set = Set(manager.accounts.map(\.appleID))
         for app in manager.installedApps {
-            if let owner = manager.ownerAppleID(for: app), !owner.isEmpty {
+            if let owner = app.ownerAppleID ?? manager.ownerAppleID(for: app), !owner.isEmpty {
                 set.insert(owner)
             }
         }
@@ -3126,6 +3119,9 @@ struct InstalledAppsSheet: View {
             }
             .task(id: iconRequestKey) {
                 iconStore.load(bundleIDs: iconRequestKey.isEmpty ? [] : iconRequestKey.components(separatedBy: ","))
+            }
+            .task(id: manager.installedApps.count) {
+                await manager.preloadInstalledAppIcons(for: manager.installedApps)
             }
             .refreshable {
                 if mode == .apps {
@@ -3553,7 +3549,7 @@ struct InstalledAppsSheet: View {
     }
 
     private func ownershipSummary(for app: InstalledDeviceApp) -> String {
-        let owner = manager.ownerAppleID(for: app) ?? app.ownerAppleID ?? ""
+        let owner = app.ownerAppleID ?? manager.ownerAppleID(for: app) ?? ""
         switch app.channel {
         case .sideload:
             return owner.isEmpty ? "侧载" : "侧载 · 签名：\(owner)"

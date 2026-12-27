@@ -41,17 +41,17 @@ struct DeviceFilesRootView: View {
     private let specialCandidates: [Entry] = [
         Entry(title: "设备媒体", subtitle: "Media", symbol: "photo.on.rectangle.fill",
               tintKey: "teal", path: "/private/var/mobile/Media"),
-        Entry(title: "系统与用户数据", subtitle: "Library", symbol: "folder.badge.gearshape.fill",
+        Entry(title: "系统与用户数据", subtitle: "Library", symbol: "books.vertical.fill",
               tintKey: "purple", path: "/private/var/mobile/Library"),
         Entry(title: "用户数据", subtitle: "mobile", symbol: "house.fill",
               tintKey: "indigo", path: "/private/var/mobile"),
         Entry(title: "应用与共享容器", subtitle: "Containers", symbol: "square.stack.3d.up.fill",
               tintKey: "teal", path: "/private/var/mobile/Containers"),
-        Entry(title: "应用包", subtitle: "Bundle/Application", symbol: "app.badge.fill",
+        Entry(title: "应用包", subtitle: "Bundle/Application", symbol: "app.fill",
               tintKey: "amber", path: "/private/var/containers/Bundle/Application"),
         Entry(title: "系统数据", subtitle: "Data/System", symbol: "cpu.fill",
               tintKey: "brown", path: "/private/var/containers/Data/System"),
-        Entry(title: "系统应用组", subtitle: "Shared/SystemGroup", symbol: "folder.badge.person.crop.fill",
+        Entry(title: "系统应用组", subtitle: "Shared/SystemGroup", symbol: "person.2.fill",
               tintKey: "purple", path: "/private/var/containers/Shared/SystemGroup"),
         Entry(title: "应用包与系统容器", subtitle: "containers", symbol: "shippingbox.fill",
               tintKey: "brown", path: "/private/var/containers")
@@ -102,7 +102,7 @@ struct DeviceFilesRootView: View {
             open(entry)
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: entry.symbol)
+                Image(systemName: UIImage(systemName: entry.symbol) != nil ? entry.symbol : "folder.fill")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 34, height: 34)

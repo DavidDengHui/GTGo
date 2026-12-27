@@ -52,8 +52,15 @@ struct BrowserView: View {
     var body: some View {
         Group {
             if isLoading {
-                ProgressView("正在读取…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 10) {
+                    ProgressView()
+                        .progressViewStyle(.linear)
+                        .frame(width: 180)
+                    Text("正在读取…")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if entries.isEmpty {
                 EmptyHint(
                     symbol: "folder",
@@ -455,7 +462,11 @@ struct BrowserView: View {
         if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             filtered = entries
         } else {
-            filtered = entries.filter { $0.name.localizedCaseInsensitiveContains(query) }
+            filtered = entries.filter {
+                $0.title.localizedCaseInsensitiveContains(query)
+                    || $0.name.localizedCaseInsensitiveContains(query)
+                    || ($0.appBundleIdentifier?.localizedCaseInsensitiveContains(query) ?? false)
+            }
         }
         return sorted(filtered)
     }
@@ -474,7 +485,7 @@ struct BrowserView: View {
                 BrowserThumbnailView(entry: entry)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(entry.name)
+                    Text(entry.title)
                         .font(.body)
                         .foregroundStyle(.primary)
                         .lineLimit(1)
@@ -530,7 +541,7 @@ struct BrowserView: View {
                             .foregroundStyle(.tertiary)
                     }
                 }
-                Text(entry.name)
+                Text(entry.title)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
@@ -706,7 +717,7 @@ struct BrowserView: View {
             let order: ComparisonResult
             switch key {
             case .name:
-                order = lhs.name.localizedStandardCompare(rhs.name)
+                order = lhs.title.localizedStandardCompare(rhs.title)
             case .date:
                 let left = lhs.modifiedAt ?? .distantPast
                 let right = rhs.modifiedAt ?? .distantPast
@@ -737,17 +748,30 @@ struct BrowserView: View {
 
     private func subtitle(for entry: FileEntry) -> String {
         if entry.isDirectory {
+            if let identifier = entry.containerIdentifier, !identifier.isEmpty {
+                let date = Format.listDate(entry.modifiedAt)
+                if let bytes = entry.containerSizeBytes {
+                    return "\(identifier) · \(Format.bytes(bytes)) · \(date)"
+                }
+                return "\(identifier) · \(date)"
+            }
+            var details: String
             if let stats = stats.stats[entry.id] {
                 let count = stats.truncated ? "\(stats.itemCount)+" : "\(stats.itemCount)"
-                return "\(Format.bytes(stats.bytes)) · \(Format.listDate(entry.modifiedAt)) · \(count) 个项目"
+                details = "\(Format.bytes(stats.bytes)) · \(Format.listDate(entry.modifiedAt)) · \(count) 个项目"
+            } else {
+                details = "— · \(Format.listDate(entry.modifiedAt))"
             }
-            return "— · \(Format.listDate(entry.modifiedAt))"
+            return details
         }
         return "\(FileKind.description(for: entry)) · \(Format.bytes(entry.size)) · \(Format.listDate(entry.modifiedAt))"
     }
 
     private func shortSubtitle(for entry: FileEntry) -> String {
         if entry.isDirectory {
+            if let identifier = entry.containerIdentifier, !identifier.isEmpty {
+                return identifier
+            }
             if let stats = stats.stats[entry.id] {
                 return "\(stats.itemCount) 个项目 · \(Format.bytes(stats.bytes))"
             }
@@ -757,7 +781,9 @@ struct BrowserView: View {
     }
 
     private func requestStats(_ entry: FileEntry) {
-        guard entry.isDirectory else { return }
+        guard entry.isDirectory,
+              entry.containerIdentifier == nil,
+              entry.appBundleIdentifier == nil else { return }
         let entryURL = entry.url
         stats.request(id: entry.id) {
             await model.directoryStats(for: entryURL)
