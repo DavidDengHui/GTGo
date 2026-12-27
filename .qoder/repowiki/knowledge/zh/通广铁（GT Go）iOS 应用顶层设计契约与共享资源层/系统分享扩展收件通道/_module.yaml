@@ -7,9 +7,9 @@ source_files: []
 depends_on: []
 related_to:
     - path: file_features/subapps
-      reason: ShareViewController 读取 ShareTargets/apps.json 与 icons 目录，SubAppShareTargets.swift 同步写入同一 manifest 构成分享目标同步。
+      reason: 分享扩展读取 ShareTargets/apps.json 目标清单，而 SubAppShareTargets.sync 将已安装子应用写入同一 App Group 清单供其选择。
     - path: build
-      reason: scripts/build_unsigned_ipa.sh 使用 Config/GTGoShare.entitlements 对 PlugIns/GTGoShare.appex 进行重签打包。
+      reason: scripts/build_unsigned_ipa.sh 将 GTGoShare.appex 拷入 PlugIns 并用 Config/GTGoShare.entitlements 重签。
 kk_module_id: 7979c750-c0b8-4b23-99c8-b227ea9cdb8b
 kk_ordinal: 10
 kk_cards:

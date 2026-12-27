@@ -106,6 +106,12 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.18.1 浮层窗口置顶与注销遮罩修复
+
+- 独立浮层窗口：`GTGuestWindowManager` 新增 `GTGuestOverlayWindow : UIWindow`（`windowLevel = UIWindowLevelNormal + 1`）与 `GTGuestOverlayViewController`/`GTGuestOverlayRootView`，`hostViewController` 返回浮层根控制器，所有 `GTGuestWindowController.view` 作为其子视图直接受控层叠；`GTGuestOverlayWindow`、`GTGuestOverlayRootView` 的 `hitTest:withEvent:` 仅返回子视图命中，其余返回 `nil` 使触摸透传给宿主 SwiftUI 窗口；`keyWindow` 跳过浮层窗口，Dock 以 `dockHostWindow` 挂载在浮层窗口内并保持在窗口之上。
+- 焦点即置顶：`focusWindowController:` 在浮层根视图的直接子视图上执行 `bringSubviewToFront:`，触碰后台窗口即置顶并高亮操作按钮；修复此前挂载到 `UIHostingController.view` 导致 SwiftUI 警告与背景窗口无法前置的问题。
+- 注销 App ID 遮罩：`AccountAppsSheet` 添加 `BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")` 覆盖整个抽屉，`deleteAccountApp` 的 isBusy/busyText 状态现在显示在抽屉上层，不再被抽屉遮挡。
+
 ### 6.18.0 窗口布局菜单、LC 显示比例与 App ID 注销
 
 - 标题布局菜单：`GTGuestWindowController` 为标题增加点击手势与辅助功能按钮语义，弹出 `GTGuestLayoutMenuController`；菜单含半屏（左/右/上/下）与 1/4 屏（左上/右上/左下/右下）八种填充按钮、`UISlider` 显示比例（50%–200%，1% 步进显示）、「还原窗口」「隐藏标题栏」按钮；窄窗口（<320pt）隐藏标题栏六个操作按钮并把它们按原从左到右顺序（关闭/最小化/最大化/独占/伪独占/画中画）加入菜单「窗口操作」行。`applyTileLayout:` 按窗口 bounds 计算半屏/四分之一屏 frame，`layoutContentFrames` 对贴顶布局叠加安全区顶栏，`updateSceneFrameIfNeeded` 让 guest 场景铺满选定区域；标题栏高度压缩为 36pt（`GTGuestHeaderHeight`），按钮保持 28pt 与足够间距。

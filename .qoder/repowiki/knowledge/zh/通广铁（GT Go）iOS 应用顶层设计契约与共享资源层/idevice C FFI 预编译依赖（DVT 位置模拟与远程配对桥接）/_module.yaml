@@ -5,9 +5,7 @@ scope:
     - Vendor/idevice/
 source_files: []
 depends_on: []
-related_to:
-    - path: build
-      reason: GTGo.xcodeproj/project.pbxproj 将 Vendor/idevice 加入 HEADER_SEARCH_PATHS 与 LIBRARY_SEARCH_PATHS 并链接 -lidevice_ffi。
+related_to: []
 kk_module_id: 7b181650-2dce-4db5-9e98-377eabed2fdc
 kk_ordinal: 8
 kk_cards:

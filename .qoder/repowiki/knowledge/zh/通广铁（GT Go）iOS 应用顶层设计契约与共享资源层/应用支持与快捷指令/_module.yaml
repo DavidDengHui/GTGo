@@ -8,11 +8,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: location_features
-      reason: StartLocationSimulationIntent 入队 .simulateLocation，由 BlinkModel.performLocationSimulation 执行位置模拟。
-    - path: attendance_features
-      reason: SelfFieldworkIntent 调用 AppRouter.shared.enqueue(.openHCMPage(.mobileSignIn))，最终落页到 HCMWebViewPage 移动签到。
-    - path: file_features/subapps
-      reason: OpenSubAppsIntent/LaunchSubAppIntent 经 AppRouter.shared.enqueue(.openAppList/.launchSubApp) 触发子应用列表与 SubAppRuntime 启动。
+      reason: InstallIPAIntent 通过 PairingStore.hasClassicPairing 判断能否后台安装，快捷指令与位置配对状态共享。
 kk_module_id: 14f19322-b7e9-4545-a831-82c9c7ff929c
 kk_ordinal: 5
 kk_cards:

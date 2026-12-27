@@ -2646,6 +2646,9 @@ struct AccountAppsSheet: View {
                 Text(manager.errorMessage ?? "")
             }
         }
+        .overlay {
+            BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
+        }
         .compatSheetDetentsLarge()
         .compatSheetDragIndicator()
     }

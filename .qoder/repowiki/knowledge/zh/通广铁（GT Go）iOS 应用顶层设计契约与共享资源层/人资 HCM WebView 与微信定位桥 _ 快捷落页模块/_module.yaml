@@ -7,7 +7,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: sandbox
-      reason: WeChatSessionSync.swift 经 SandboxEscape.shared() 的 hotd0g 能力定位并列举微信 WKWebView 容器以读取 HCM Cookie。
+      reason: WeChatSessionSync 调用 SandboxEscape.shared() 的 hotdogHasCarrier、findContainer(forBundleID:) 与 grantAccess 获取微信容器读取权限。
 kk_module_id: 88ce22ad-ae28-4fc1-8038-8c5d6b200a84
 kk_ordinal: 2
 kk_cards:

@@ -9,11 +9,9 @@ source_files: []
 depends_on: []
 related_to:
     - path: location_features
-      reason: SettingsDashboardView 注入 BlinkModel 并打开 BlinkSettingsView，DevicePairingSheetView 绑定 PairingService 操作配对状态。
-    - path: attendance_features
-      reason: AttendanceSettingsView 读写 hcm.webUA/hcm.tabPage/punch.* 等 AppStorage 键并发送 .hcmWebReset 通知，供 HCMWebViewPage 与 WeChatJSBridge 消费。
+      reason: DevicePairingSheetView 直接操作 @ObservedObject PairingService 的 startClassicPairing / requestSideStorePairing / hasPairing 状态。
     - path: sandbox
-      reason: AccessSetupView/HotdogSupport 调用 SandboxEscape.shared() 读取 hotdogHasCarrier/hotdogStatus 并 probeHotdogService 诊断。
+      reason: AccessSetupView 调用 SandboxEscape.shared() 的 statusDescription、logText 与 HotdogSupport 探测 hotd0g 访问通道状态。
 kk_module_id: 4928fed5-f676-4715-b955-669bcf0b6736
 kk_ordinal: 2
 kk_cards:

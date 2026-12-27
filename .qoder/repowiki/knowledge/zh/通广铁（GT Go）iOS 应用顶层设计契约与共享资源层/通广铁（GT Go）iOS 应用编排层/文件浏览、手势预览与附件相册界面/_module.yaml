@@ -9,7 +9,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: data_services
-      reason: BrowserView.swift 以 @StateObject 直接创建 data_services 的 DirectoryStatsStore 懒加载目录统计。
+      reason: BrowserView 以 @StateObject DirectoryStatsStore() 驱动目录统计，属于 data_services 的缓存服务消费方。
 kk_module_id: 1f8441c0-21c5-4f51-b965-b7dea38d908b
 kk_cards:
     architecture_design:

@@ -6,22 +6,18 @@ scope:
 source_files: []
 depends_on: []
 related_to:
-    - path: app_core
-      reason: GTGoApp 持有 SharedInboxStore.shared 与 SideloadManager.shared，处理分享收件、续签与 .sideload 路由。
     - path: support
-      reason: RenewSideloadedAppsIntent 调用 SideloadManager.renewForShortcut，InstallIPAIntent 调用 SideloadManager.importIPA/importIPAFromLink。
-    - path: data_services
-      reason: SideloadManager.swift 在重签打包时调用 data_services 的 ZipWriter.zip(directory:to:) 生成 IPA 归档。
-    - path: vendor_sidesign/anisette_kit
-      reason: SideloadSigningService 本机 Anisette 路径经 SideSign 的 AnisetteDataManager 生成凭据，底层由 AnisetteKit 仿真 ADI。
+      reason: InstallIPAIntent 与续签快捷指令直接调用 SideloadManager.shared.importIPA / renewForShortcut 完成静默导入与续签。
+    - path: location_features
+      reason: SideloadManager 与 SharedInbox 读取 PairingStore.hasClassicPairing/fileURL() 并备份恢复经典配对记录用于设备安装。
     - path: share_extension
-      reason: 双方共享 App Group group.com.ddh.GTGo：扩展写入 ShareTargets/pending.json 与收件箱，SharedInbox.swift 的 SharedInboxFiles/SharedInboxStore 读取处理。
+      reason: 分享扩展将文件写入 App Group（group.com.ddh.GTGo）的 ShareInbox 与 pending.json，主 App 的 SharedInboxFiles 读取并处理这些收件与目标请求。
     - path: vendor_idevice
-      reason: SideloadDeviceEngine.swift 导入 idevice，经 installation_proxy_* 与 afc_* 接口执行安装、卸载与文件上传。
+      reason: SideloadDeviceEngine 调用 idevice.h 导出的 idevice_error_free / idevice_plist_array_free 等 C ABI 与设备服务通信。
     - path: vendor_sidesign/side_sign
-      reason: SideloadSigningService/SideloadStore 导入 SideSign，调用 DeveloperPortal.authenticate/fetchTeams 与签名引擎完成 Apple 认证与 IPA 重签。
+      reason: SideloadSigningService 与 SideloadManager 导入 SideSign 模块并实现重签名与 GSA 登录。
     - path: file_features/subapps
-      reason: SubAppManager 使用 SideloadManager.shared.library 导入 IPA，SubAppRuntime 调用 ensureGuestSigningCertificate，SharedInbox 经 SubAppStore.inboxDirectory 投递分享收件。
+      reason: SubAppManager 通过 SideloadManager.shared.library 校验并删除 IPA 条目，子应用安装与侧载书库共享清单。
 kk_module_id: 00275544-bf7d-47b2-8046-9a66f9c231bd
 kk_ordinal: 3
 kk_cards:

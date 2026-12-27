@@ -457,6 +457,48 @@ static const CGFloat GTGuestHeaderButtonSize = 28.0;
 }
 @end
 
+@interface GTGuestOverlayWindow : UIWindow
+@end
+
+@implementation GTGuestOverlayWindow
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    if (!self.userInteractionEnabled || self.hidden || self.alpha <= 0.01) return nil;
+    for (UIView *subview in self.subviews.reverseObjectEnumerator) {
+        CGPoint local = [subview convertPoint:point fromView:self];
+        UIView *hit = [subview hitTest:local withEvent:event];
+        if (hit) return hit;
+    }
+    return nil;
+}
+@end
+
+@interface GTGuestOverlayRootView : UIView
+@end
+
+@implementation GTGuestOverlayRootView
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    if (!self.userInteractionEnabled || self.hidden || self.alpha <= 0.01) return nil;
+    for (UIView *subview in self.subviews.reverseObjectEnumerator) {
+        CGPoint local = [subview convertPoint:point fromView:self];
+        UIView *hit = [subview hitTest:local withEvent:event];
+        if (hit) return hit;
+    }
+    return nil;
+}
+@end
+
+@interface GTGuestOverlayViewController : UIViewController
+@end
+
+@implementation GTGuestOverlayViewController
+- (void)loadView {
+    GTGuestOverlayRootView *view = [[GTGuestOverlayRootView alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    view.backgroundColor = UIColor.clearColor;
+    view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.view = view;
+}
+@end
+
 /// 右侧圆形操作按钮：使用独立图层但自行跟随 tintAdjustmentMode 变暗，
 /// 与左侧系统圆形按钮在弹出 Popover/菜单时保持相同的置灰层级。
 @interface GTGuestCircleActionButton : UIButton
@@ -608,6 +650,8 @@ static const CGFloat GTGuestHeaderButtonSize = 28.0;
 @interface GTGuestWindowManager ()
 @property (nonatomic, strong) NSMutableDictionary<NSString *, GTGuestWindowController *> *controllers;
 @property (nonatomic, strong) NSMutableArray<NSString *> *containerOrder;
+@property (nonatomic, strong, nullable) UIWindow *overlayWindow;
+@property (nonatomic, strong, nullable) GTGuestOverlayViewController *overlayViewController;
 @property (nonatomic, strong) UIView *dockView;
 @property (nonatomic, strong) UIStackView *dockStack;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, UIButton *> *dockButtons;
@@ -705,7 +749,30 @@ static const CGFloat GTGuestHeaderButtonSize = 28.0;
     });
 }
 
+- (UIWindow *)guestOverlayWindow {
+    UIWindow *hostWindow = [self keyWindow];
+    if (!hostWindow) return nil;
+    UIWindowScene *scene = hostWindow.windowScene;
+    if (!scene) return nil;
+    if (self.overlayWindow && self.overlayWindow.windowScene == scene) {
+        return self.overlayWindow;
+    }
+    if (!self.overlayViewController) {
+        self.overlayViewController = [[GTGuestOverlayViewController alloc] initWithNibName:nil bundle:nil];
+    }
+    UIWindow *overlay = [[GTGuestOverlayWindow alloc] initWithWindowScene:scene];
+    overlay.frame = scene.coordinateSpace.bounds;
+    overlay.backgroundColor = UIColor.clearColor;
+    overlay.windowLevel = UIWindowLevelNormal + 1.0;
+    overlay.rootViewController = self.overlayViewController;
+    overlay.hidden = NO;
+    self.overlayWindow = overlay;
+    return overlay;
+}
+
 - (UIViewController *)hostViewController {
+    UIWindow *overlay = [self guestOverlayWindow];
+    if (overlay.rootViewController) return overlay.rootViewController;
     UIWindow *window = [self keyWindow];
     UIViewController *root = window.rootViewController;
     if (!root) {
@@ -713,7 +780,6 @@ static const CGFloat GTGuestHeaderButtonSize = 28.0;
         window.rootViewController = fallback;
         return fallback;
     }
-    // Attach to the root controller so the window stays visible after the picker sheet is dismissed.
     return root;
 }
 
@@ -722,11 +788,21 @@ static const CGFloat GTGuestHeaderButtonSize = 28.0;
         if (![scene isKindOfClass:UIWindowScene.class]) continue;
         UIWindowScene *windowScene = (UIWindowScene *)scene;
         for (UIWindow *window in windowScene.windows) {
-            if (window.isKeyWindow) return window;
+            if (window != self.overlayWindow && window.isKeyWindow) return window;
         }
-        if (windowScene.windows.firstObject) return windowScene.windows.firstObject;
+        for (UIWindow *window in windowScene.windows) {
+            if (window != self.overlayWindow) return window;
+        }
     }
-    return UIApplication.sharedApplication.windows.firstObject;
+    for (UIWindow *window in UIApplication.sharedApplication.windows) {
+        if (window != self.overlayWindow) return window;
+    }
+    return nil;
+}
+
+- (UIWindow *)dockHostWindow {
+    UIWindow *overlay = [self guestOverlayWindow];
+    return overlay ?: [self keyWindow];
 }
 
 - (void)removeController:(GTGuestWindowController *)controller {
@@ -813,7 +889,7 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
 }
 
 - (void)applyDockWidth:(CGFloat)width height:(CGFloat)height x:(CGFloat)x centerY:(CGFloat)centerY {
-    UIWindow *window = [self keyWindow];
+    UIWindow *window = [self dockHostWindow];
     if (!window || !self.dockView) return;
     CGFloat topLimit = window.safeAreaInsets.top + 52.0;
     CGFloat bottomLimit = window.bounds.size.height - window.safeAreaInsets.bottom - 14.0;
@@ -842,7 +918,7 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
 }
 
 - (void)layoutDockAnimated:(BOOL)animated {
-    UIWindow *window = [self keyWindow];
+    UIWindow *window = [self dockHostWindow];
     if (!window || !self.dockView) return;
     if (self.dockCenterY <= 0) {
         self.dockCenterY = CGRectGetMidY(self.dockView.frame);
@@ -866,7 +942,7 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
         dispatch_async(dispatch_get_main_queue(), ^{ [self refreshDock]; });
         return;
     }
-    UIWindow *window = [self keyWindow];
+    UIWindow *window = [self dockHostWindow];
     if (!window) return;
     NSMutableArray<GTGuestWindowController *> *ordered = [NSMutableArray array];
     for (NSString *container in self.containerOrder) {
@@ -971,7 +1047,7 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
 }
 
 - (void)handleDockPan:(UIPanGestureRecognizer *)gesture {
-    UIWindow *window = [self keyWindow];
+    UIWindow *window = [self dockHostWindow];
     if (!window || !self.dockView) return;
     CGPoint translation = [gesture translationInView:window];
     CGPoint velocity = [gesture velocityInView:window];

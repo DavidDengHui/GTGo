@@ -8,18 +8,14 @@ scope:
 source_files: []
 depends_on: []
 related_to:
-    - path: guest_runtime
-      reason: GTGoApp 调用 GTGuestWindowManager.shared().minimizeAllWindows() 并监听 GTGuestDockShowAppListNotification，桥接内置运行时窗口管理。
     - path: support
-      reason: GTIntents 各 AppIntent 调用 AppRouter.shared.enqueue 投递路由，且 AppDelegate 安装 CrashReporter，均由 app_core 消费。
-    - path: location_features
-      reason: GTGoApp.swift 创建 BlinkModel 并在 AppRouter .simulateLocation 回调中调用 blinkModel.performLocationSimulation 下发位置。
-    - path: share_extension
-      reason: ShareViewController 经 GTShareLauncher 打开 gtgo://shared，由 GTGoApp 的 onOpenURL 处理并触发 processSharedInboxIfNeeded 读取 App Group 收件箱。
+      reason: GTIntents 的快捷指令通过 AppRouter.shared.enqueue(...) 投递 browse/search/openHCMPage/simulateLocation 等跨入口动作。
+    - path: data_services
+      reason: AppModel 持有并初始化 FavoritesStore（favorites = FavoritesStore()）供全局收藏状态使用。
     - path: attendance_features
-      reason: GTGoApp.swift 直接承载 HCMWebViewPage，并经 HCMWebViewPage.openRequestKey 与 AppRouter .openHCMPage 驱动人资页落页。
+      reason: GTGoApp 通过 AppRouter 派发 .openHCMPage 到人资页面，并调用 WeChatSessionSync.shared 导入微信 Cookie 与处理快捷人资入口。
     - path: sandbox
-      reason: GTGo/App/AppModel.swift 多处通过 FileService(access:) 列举、搜索、传输文件，FileService 位于 sandbox 模块。
+      reason: AppModel 通过 SandboxEscape.shared() 构建 FileService(access:) 并调用其列举/搜索/磁盘统计等文件操作。
 kk_module_id: 04b2f4bc-374d-4d36-916a-b9c70a9c6ef3
 kk_cards:
     architecture_design:
