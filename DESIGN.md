@@ -106,6 +106,13 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.17.8 本机应用性能、开关与汉化修复
+
+- 修复打开本机应用卡死：`InstalledAppsSheet.task` 仅在 `installedApps.isEmpty` 时调用 `refreshInstalledApps()`，避免每次打开重新走 installation_proxy/体积统计；`SideloadManager.installedAppIcon` 增加内存缓存，App Store 应用只走 `iconPath`/AppIconStore 异步多区域图标，不再同步解析系统 Bundle 或扫描 SideStore 缓存；仅侧载应用按已签副本、安装路径、SideStore 缓存顺序提取 Assets.car。
+- 本机应用管理开关：`SideloadSettingsKeys.installedAppManagementEnabled`（默认 true）与 `SideloadManager.installedAppManagementEnabled`；侧载设置增加 `Toggle("本机应用管理")`；关闭时清空内存 installedApps、取消扫描、清空外部/图标缓存并隐藏侧载页本机应用入口；`reloadFromDisk`/`refreshInstalledApps`/`managedInstalledSideloadApps` 均受开关控制。
+- 升级后描述文件恢复：`applyingLocalBackupMetadata(to:)` 从本地已签副本 `AppBackups/<bundleID>/App.app` 读取 embedded.mobileprovision 与图标，在 `reloadFromDisk` 缓存加载和 `applyInstalledAppMetadata` 扫描合并时自动补齐 `profileExpiration`/`teamIdentifier`/`iconPath`/`iconName` 并回写缓存；详情页到期回退解析后的 profile.expirationDate，修复升级后 LiveContainer 描述文件失效。
+- 全面汉化与精简：应用详情、描述文件详情、配置查看器、扩展详情、资源与操作区全部改为中文标题/字段；`InstalledAppInspector.localizedFieldName` 映射常用 Info.plist 与描述文件键（保留原始键小字）；各页 footer 精简为单行说明。
+
 ### 6.17.7 SideStore 风格应用详情与操作
 
 - 新增 `InstalledAppInspector.swift`：`InstalledAppProfileDetails`/`InstalledAppExtensionInfo`/`InstalledAppInspection` 解析 embedded.mobileprovision（名称、UUID、团队名称/ID、Application ID、创建/到期时间、Platform、登记设备数、get-task-allow 与原始字段）、Bundle Info.plist、`PlugIns/*.appex` 扩展；视图含 `InstalledAppProfileDetailView`/`InstalledAppProfileSheet`、`InstalledAppPlistView`（全部键值、可选中）、`InstalledAppExtensionDetailView`、`InstalledAppBundleBrowserView`/`InstalledAppBundleSheet`（复用 `AppModel(externalContainerURL:)` 与 `BrowserView` 浏览应用包内容）。

@@ -106,6 +106,38 @@ enum InstalledAppInspector {
         return result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
+    static func localizedFieldName(_ key: String) -> String {
+        let map: [String: String] = [
+            "Name": "描述文件名称", "UUID": "描述文件标识", "TeamName": "团队名称",
+            "TeamIdentifier": "团队 ID", "CreationDate": "创建时间", "ExpirationDate": "到期时间",
+            "Platform": "支持平台", "Platforms": "支持平台", "ProvisionedDevices": "已登记设备",
+            "ProvisionsAllDevices": "允许所有设备", "Entitlements": "权限配置",
+            "application-identifier": "应用标识", "get-task-allow": "允许调试",
+            "CFBundleIdentifier": "应用包名", "CFBundleName": "应用名称",
+            "CFBundleDisplayName": "显示名称", "CFBundleShortVersionString": "版本号",
+            "CFBundleVersion": "构建号", "CFBundleExecutable": "可执行文件",
+            "CFBundleDevelopmentRegion": "开发语言", "CFBundleInfoDictionaryVersion": "配置格式版本",
+            "CFBundlePackageType": "包类型", "CFBundleSignature": "包签名",
+            "MinimumOSVersion": "最低系统版本", "UIDeviceFamily": "支持设备类型",
+            "UIBackgroundModes": "后台运行模式", "UIRequiredDeviceCapabilities": "设备能力要求",
+            "UISupportedInterfaceOrientations": "支持的方向",
+            "UISupportedInterfaceOrientations~ipad": "iPad 支持的方向",
+            "CFBundleIcons": "应用图标配置", "CFBundleIcons~ipad": "iPad 图标配置",
+            "CFBundleIconName": "图标名称", "CFBundleIconFiles": "图标文件",
+            "CFBundleURLTypes": "应用 URL 类型", "NSAppTransportSecurity": "网络传输安全",
+            "UILaunchStoryboardName": "启动屏名称", "LSRequiresIPhoneOS": "仅限 iPhone 系统",
+            "DTPlatformName": "构建平台", "DTSDKName": "构建 SDK", "DTXcode": "构建工具版本",
+            "UIApplicationSceneManifest": "界面场景配置", "UIApplicationSupportsIndirectInputEvents": "间接输入支持",
+            "CFBundleDocumentTypes": "支持的文档类型", "CFBundleLocalizations": "支持的语言",
+            "CFBundleLocalizations": "支持的语言", "ITSAppUsesNonExemptEncryption": "加密合规声明",
+            "NSPhotoLibraryUsageDescription": "相册权限说明", "NSCameraUsageDescription": "相机权限说明",
+            "NSMicrophoneUsageDescription": "麦克风权限说明", "NSLocationWhenInUseUsageDescription": "使用期间定位说明",
+            "NSLocationAlwaysAndWhenInUseUsageDescription": "始终定位说明", "NSContactsUsageDescription": "通讯录权限说明",
+            "NSLocalNetworkUsageDescription": "本地网络权限说明", "NSUserTrackingUsageDescription": "追踪权限说明"
+        ]
+        return map[key] ?? key
+    }
+
     static func summaryValue(_ value: Any?, maxLength: Int = 240) -> String {
         guard let value else { return "—" }
         let text: String
@@ -164,7 +196,7 @@ struct InstalledAppProfileDetailView: View {
             Section {
                 CompatLabeledContent("名称", value: details.name)
                 if let uuid = details.uuid {
-                    CompatLabeledContent("UUID", value: uuid)
+                    CompatLabeledContent("描述文件标识", value: uuid)
                 }
                 if let teamName = details.teamName {
                     CompatLabeledContent("团队名称", value: teamName)
@@ -173,7 +205,7 @@ struct InstalledAppProfileDetailView: View {
                     CompatLabeledContent("团队 ID", value: teamID)
                 }
                 if let appID = details.applicationIdentifier {
-                    CompatLabeledContent("Application ID", value: appID)
+                    CompatLabeledContent("应用标识", value: appID)
                 }
                 if let created = details.creationDate {
                     CompatLabeledContent("创建时间", value: InstalledAppInspector.formattedDate(created))
@@ -182,18 +214,18 @@ struct InstalledAppProfileDetailView: View {
                     CompatLabeledContent("到期时间", value: InstalledAppInspector.formattedDate(expiry))
                 }
             } header: {
-                Text("Provisioning Profile（已重签）")
+                Text("描述文件（已重签）")
             }
 
             Section {
                 CompatLabeledContent("平台", value: details.platforms.isEmpty ? "—" : details.platforms.joined(separator: ", "))
                 CompatLabeledContent("允许所有设备", value: details.provisionsAllDevices ? "是" : "否")
                 CompatLabeledContent("已登记设备数", value: "\(details.provisionedDevices.count)")
-                CompatLabeledContent("允许调试（get-task-allow）", value: details.getTaskAllow ? "是" : "否")
+                CompatLabeledContent("允许调试", value: details.getTaskAllow ? "是" : "否")
             }
 
             Section {
-                NavigationLink("查看描述文件完整字段") {
+                NavigationLink("查看描述文件全部字段") {
                     InstalledAppPlistView(title: "描述文件", plist: details.rawPlist)
                 }
             }
@@ -252,10 +284,15 @@ struct InstalledAppPlistView: View {
             Section {
                 ForEach(plist.keys.sorted(), id: \.self) { key in
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(key)
-                            .font(.footnote.monospaced())
+                        Text(InstalledAppInspector.localizedFieldName(key))
+                            .font(.footnote.weight(.medium))
                             .foregroundStyle(.primary)
-                            .textSelection(.enabled)
+                        if InstalledAppInspector.localizedFieldName(key) != key {
+                            Text(key)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.tertiary)
+                                .textSelection(.enabled)
+                        }
                         Text(InstalledAppInspector.summaryValue(plist[key], maxLength: 800))
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)
@@ -286,14 +323,14 @@ struct InstalledAppExtensionDetailView: View {
             }
             if let plist = ext.infoPlist {
                 Section {
-                    NavigationLink("查看扩展 Info.plist（\(plist.count) 个键）") {
-                        InstalledAppPlistView(title: "\(ext.name) Info.plist", plist: plist)
+                    NavigationLink("查看扩展配置（\(plist.count) 项）") {
+                        InstalledAppPlistView(title: "\(ext.name) 配置", plist: plist)
                     }
                 }
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("App Extension")
+        .navigationTitle("应用扩展")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

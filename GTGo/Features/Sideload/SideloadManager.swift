@@ -54,6 +54,7 @@ enum SideloadSettingsKeys {
     static let customWindowStart = "sideload.customWindowStart"
     static let customWindowEnd = "sideload.customWindowEnd"
     static let confirmBundleIDOnInstall = "sideload.confirmBundleIDOnInstall"
+    static let installedAppManagementEnabled = "sideload.installedAppManagementEnabled"
 }
 
 enum SideloadScheduleConfig {
@@ -127,6 +128,26 @@ final class SideloadManager: ObservableObject {
                 rescheduleNotifications()
             } else {
                 cancelExpiryNotifications()
+            }
+        }
+    }
+
+    @Published var installedAppManagementEnabled: Bool = UserDefaults.standard.object(forKey: SideloadSettingsKeys.installedAppManagementEnabled) as? Bool ?? true {
+        didSet {
+            guard oldValue != installedAppManagementEnabled else { return }
+            defaults.set(installedAppManagementEnabled, forKey: SideloadSettingsKeys.installedAppManagementEnabled)
+            if !installedAppManagementEnabled {
+                activeInstalledAppsScanID = nil
+                installedAppsScanning = false
+                installedAppsStatus = ""
+                installedAppsProgress = 0
+                installedApps = []
+                deviceMessage = ""
+                externalIconBundleCache.removeAll()
+                externalIconLookupAttempted.removeAll()
+                installedIconCache.removeAll()
+            } else if installedApps.isEmpty {
+                Task { await refreshInstalledApps() }
             }
         }
     }
@@ -239,6 +260,7 @@ final class SideloadManager: ObservableObject {
     private var activeInstalledAppsScanID: UUID?
     private var externalIconBundleCache: [String: URL] = [:]
     private var externalIconLookupAttempted = Set<String>()
+    private var installedIconCache: [String: UIImage] = [:]
     private var activeAppCacheScanID: UUID?
     private var didAttemptAutoSelfRenew = false
     private var autoInstallQueue: [UUID] = []
@@ -291,6 +313,7 @@ final class SideloadManager: ObservableObject {
 
     /// 本机已安装、由当前账号/团队签名的侧载应用，且不在 IPA 书库中（避免重复显示）。
     var managedInstalledSideloadApps: [InstalledDeviceApp] {
+        guard installedAppManagementEnabled else { return [] }
         let represented = Set(library.flatMap { item -> [String] in
             [item.bundleIdentifier, item.signedBundleIdentifier].compactMap { $0?.lowercased() }
         })
@@ -331,24 +354,36 @@ final class SideloadManager: ObservableObject {
         return ok
     }
 
-    /// 已安装应用图标：优先安装包内 PNG / Assets.car，其次本机已签副本、SideStore 缓存，最后远程图标缓存。
+    /// 已安装应用图标：同步路径只做轻量解析，避免列表渲染阻塞；App Store 应用使用异步多区域图标缓存。
     func installedAppIcon(for app: InstalledDeviceApp) -> UIImage? {
+        let key = app.bundleIdentifier.lowercased()
+        if let cached = installedIconCache[key] { return cached }
         if let path = app.iconPath, let image = UIImage(contentsOfFile: path) {
+            installedIconCache[key] = image
             return image
         }
+        if let image = AppIconStore.shared.icon(for: app.bundleIdentifier) {
+            installedIconCache[key] = image
+            return image
+        }
+        guard app.channel != .appStore else { return nil }
         var candidates: [String] = []
-        if !app.path.isEmpty { candidates.append(app.path) }
         if let backup = SideloadStore.appBackupURL(for: app.bundleIdentifier) {
             candidates.append(backup.path)
         }
-        if let external = externalCachedBundleURLIfNeeded(for: app.bundleIdentifier),
-           !candidates.contains(external.path) {
-            candidates.append(external.path)
+        if !app.path.isEmpty, !candidates.contains(app.path) {
+            candidates.append(app.path)
         }
         for path in candidates {
             if let image = Self.iconImageFromBundle(at: path, preferredName: app.iconName) {
+                installedIconCache[key] = image
                 return image
             }
+        }
+        if let external = externalCachedBundleURLIfNeeded(for: app.bundleIdentifier),
+           let image = Self.iconImageFromBundle(at: external.path, preferredName: app.iconName) {
+            installedIconCache[key] = image
+            return image
         }
         return AppIconStore.shared.icon(for: app.bundleIdentifier)
     }
@@ -582,13 +617,17 @@ final class SideloadManager: ObservableObject {
         library = SideloadStore.loadLibrary()
         sources = SideloadStore.loadSources()
         seedDefaultSourcesIfNeeded()
-        if let cache = SideloadStore.loadInstalledAppsCache() {
-            let updated = cache.apps.map { Self.applyingCurrentAppVersion(to: $0) }
+        if installedAppManagementEnabled, let cache = SideloadStore.loadInstalledAppsCache() {
+            let updated = cache.apps.map {
+                Self.applyingCurrentAppVersion(to: Self.applyingLocalBackupMetadata(to: $0))
+            }
             installedApps = updated
             installedAppsLastScannedAt = cache.generatedAt
             if updated != cache.apps {
                 try? SideloadStore.saveInstalledAppsCache(updated, generatedAt: cache.generatedAt)
             }
+        } else if !installedAppManagementEnabled {
+            installedApps = []
         }
         if let id = activeAccountID, accounts.contains(where: { $0.id == id }) {
             // keep current selection
@@ -2053,6 +2092,11 @@ final class SideloadManager: ObservableObject {
     // MARK: - 本机应用
 
     func refreshInstalledApps() async {
+        guard installedAppManagementEnabled else {
+            installedApps = []
+            deviceMessage = ""
+            return
+        }
         #if DEBUG
         if isDemoMode {
             installedApps = Self.demoInstalledApps
@@ -3128,6 +3172,25 @@ final class SideloadManager: ObservableObject {
     }
 
     /// 合并本地书库/账户归属，并将书库内应用标记为侧载渠道。
+    /// 升级后旧缓存缺失有效期/图标时，直接从本地已签副本补齐，避免必须重扫或重新续签。
+    private nonisolated static func applyingLocalBackupMetadata(to app: InstalledDeviceApp) -> InstalledDeviceApp {
+        guard !app.isLeftoverData,
+              let backup = SideloadStore.appBackupURL(for: app.bundleIdentifier) else { return app }
+        var updated = app
+        let backupPath = backup.path
+        if updated.profileExpiration == nil || updated.teamIdentifier == nil {
+            let profile = embeddedProfileInfo(bundlePath: backupPath)
+            if updated.profileExpiration == nil { updated.profileExpiration = profile.expiration }
+            if updated.teamIdentifier == nil { updated.teamIdentifier = profile.team }
+        }
+        if updated.iconPath == nil || updated.iconName == nil {
+            let icon = embeddedIconInfo(bundlePath: backupPath)
+            if updated.iconPath == nil { updated.iconPath = icon.path }
+            if updated.iconName == nil { updated.iconName = icon.name }
+        }
+        return updated
+    }
+
     /// GT Go 自身条目始终使用当前进程 Info.plist 版本，避免自更新后旧安装列表缓存/系统安装服务仍返回旧版本。
     private nonisolated static func applyingCurrentAppVersion(to app: InstalledDeviceApp) -> InstalledDeviceApp {
         let ownIDs = Set([
@@ -3149,7 +3212,8 @@ final class SideloadManager: ObservableObject {
     private func applyInstalledAppMetadata(_ apps: [InstalledDeviceApp]) -> [InstalledDeviceApp] {
         let libraryIDs = Set(library.map { $0.bundleIdentifier.lowercased() })
         return apps.map { app in
-            var updated = Self.applyingCurrentAppVersion(to: app)
+            var updated = Self.applyingLocalBackupMetadata(to: app)
+            updated = Self.applyingCurrentAppVersion(to: updated)
             let key = app.bundleIdentifier.lowercased()
             if app.isLeftoverData {
                 if let item = library.first(where: { $0.bundleIdentifier.lowercased() == key }),

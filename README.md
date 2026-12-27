@@ -123,7 +123,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.17.7-beta.211（Build 211，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.17.8-beta.212（Build 212，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.17.8 修复与增强：全面汉化应用详情、描述文件、配置查看器、应用扩展与资源界面（General Metadata→通用信息、Provisioning Profile→描述文件、Info.plist→应用配置、App Extensions→应用扩展、Resources→资源、状态 Active→有效，常见 Info.plist/描述文件键显示中文名并保留原始键）；修复点击「查看本机应用」卡死——抽屉打开仅在列表为空时扫描，App Store 应用图标不再同步遍历本机包/副本，改为轻量 iconPath/内存缓存与异步图标匹配（仅侧载应用读取已签副本/SideStore 缓存）；侧载设置新增「本机应用管理」开关（默认开启，关闭后停止扫描并隐藏本机应用入口）；精简界面说明为单行；修复升级 GTGo 后之前续签的 LiveContainer 描述文件失效——启动加载缓存时从本地已签副本 `AppBackups` 自动补齐 profileExpiration/teamIdentifier/icon，详情页同时回退已解析描述文件到期时间。
 
 6.17.7 修复与增强：借鉴 SideStore 重做已安装应用详情与长按操作——详情展示应用头部、状态、版本、签名账号/团队名称/团队 ID、有效期/刷新时间/安装时间、可执行文件、Application ID、商店区域，新增可展开的 Provisioning Profile 详情（名称/UUID/团队/Application ID/创建与到期时间/平台/登记设备数/调试权限/完整字段）、Info.plist 全键值查看器、App Extensions 列表与扩展 Info.plist、应用包内容浏览器、数据文件夹入口；操作区新增打开应用、刷新/续签、重新签名、本地副本重新安装、备份已签应用包（ZIP 至 Documents/GTGoAppBackups）、卸载。本机应用列表长按/省略号菜单与独立应用列表长按菜单同步加入应用信息、描述文件、浏览应用包内容、备份应用包等入口。受限于 iOS 沙箱未移植 JIT 调试附加、桌面图标替换与停用操作。
 

@@ -37,7 +37,7 @@ struct SideloadHomeView: View {
         }
         .listStyle(.insetGrouped)
         .task {
-            if manager.installedApps.isEmpty && !manager.installedAppsScanning {
+            if manager.installedAppManagementEnabled && manager.installedApps.isEmpty && !manager.installedAppsScanning {
                 await manager.refreshInstalledApps()
             }
         }
@@ -326,7 +326,7 @@ struct SideloadHomeView: View {
         } header: {
             Text("独立应用")
         } footer: {
-            Text("右上角 + 安装 IPA；长按 + 可从 URL 安装。本机由当前账号签名的侧载应用也会显示在此，支持续签与卸载。")
+            Text("点右上角 + 安装 IPA，长按 + 可从 URL 安装。")
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -560,7 +560,7 @@ struct SideloadHomeView: View {
         } header: {
             Text("子应用")
         } footer: {
-            Text("保留原始 Bundle ID，不占 Apple ID 签名名额；点按按默认方式启动（可在侧载设置更改），长按/菜单可切换独占模式、窗口模式、添加到主屏幕或删除。")
+            Text("保留原始 Bundle ID，不占签名名额；点按按默认方式启动。")
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -723,28 +723,30 @@ struct SideloadHomeView: View {
             }
             .buttonStyle(.plain)
 
-            Button {
-                showInstalledApps = true
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "square.grid.2x2.fill")
-                        .foregroundStyle(Theme.accent)
-                        .frame(width: 24)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("查看本机应用")
-                            .foregroundStyle(.primary)
-                        Text(installedAppsSubtitle)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+            if manager.installedAppManagementEnabled {
+                Button {
+                    showInstalledApps = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "square.grid.2x2.fill")
+                            .foregroundStyle(Theme.accent)
+                            .frame(width: 24)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("查看本机应用")
+                                .foregroundStyle(.primary)
+                            Text(installedAppsSubtitle)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
                     }
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
 
             if !PairingStore.hasClassicPairing {
                 Button {
@@ -756,7 +758,7 @@ struct SideloadHomeView: View {
         } header: {
             Text("应用管理")
         } footer: {
-            Text("账户应用查看 App ID；本机应用支持多选卸载与缓存清理。")
+            Text("账户应用查看 App ID；本机应用支持卸载与缓存清理。")
         }
     }
 
@@ -994,6 +996,13 @@ struct SideloadSettingsView: View {
             certificateSection
             selfRenewSection
             Section {
+                Toggle("本机应用管理", isOn: $manager.installedAppManagementEnabled)
+            } header: {
+                Text("本机应用")
+            } footer: {
+                Text("关闭后不扫描本机应用。")
+            }
+            Section {
                 Picker("默认启动方式", selection: Binding(
                     get: { SubAppLaunchMode(rawValue: subAppDefaultModeRaw) ?? .window },
                     set: { subAppDefaultModeRaw = $0.rawValue }
@@ -1005,7 +1014,7 @@ struct SideloadSettingsView: View {
             } header: {
                 Text("子应用")
             } footer: {
-                Text("点按子应用列表行时使用该方式；独占模式会重启并全屏独占运行子应用，窗口模式在悬浮窗口运行。长按/菜单仍可临时选择任一模式。")
+                Text("点按子应用时的默认启动方式。")
                     .fixedSize(horizontal: false, vertical: true)
             }
             Section {
@@ -1013,7 +1022,7 @@ struct SideloadSettingsView: View {
             } header: {
                 Text("安装")
             } footer: {
-                Text("开启后手动安装/续签会弹窗确认 Bundle ID，可编辑包名、快捷加尾缀或保持原包名；自动续签仍直接沿用旧包名。")
+                Text("开启后安装/续签可确认并编辑包名。")
                     .fixedSize(horizontal: false, vertical: true)
             }
             SideloadSettingsSection(manager: manager)
@@ -2202,10 +2211,10 @@ struct InstalledSideloadAppDetailView: View {
                             CompatLabeledContent("可执行文件", value: executable)
                         }
                         if let appID = profile?.applicationIdentifier, !appID.isEmpty {
-                            CompatLabeledContent("Application ID", value: appID)
+                            CompatLabeledContent("应用标识", value: appID)
                         }
                     } header: {
-                        Text("General Metadata")
+                        Text("通用信息")
                     }
 
                     Section {
@@ -2217,7 +2226,7 @@ struct InstalledSideloadAppDetailView: View {
                                     Text(profile.name)
                                         .foregroundStyle(.primary)
                                     if let uuid = profile.uuid {
-                                        Text("UUID: \(uuid)")
+                                        Text("描述文件标识：\(uuid)")
                                             .font(.caption2)
                                             .foregroundStyle(.secondary)
                                             .lineLimit(1)
@@ -2230,7 +2239,7 @@ struct InstalledSideloadAppDetailView: View {
                                 .foregroundStyle(.secondary)
                         }
                     } header: {
-                        Text("Provisioning Profile（已重签）")
+                        Text("描述文件（已重签）")
                     }
 
                     Section {
@@ -2238,20 +2247,20 @@ struct InstalledSideloadAppDetailView: View {
                             NavigationLink {
                                 InstalledAppPlistView(title: "Info.plist", plist: infoPlist)
                             } label: {
-                                Text("查看 Info.plist（\(infoPlist.count) 个键）")
+                                Text("查看应用配置（\(infoPlist.count) 项）")
                             }
                         } else {
-                            Text("未读取到 Info.plist")
+                            Text("未读取到应用配置")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
                     } header: {
-                        Text("Info.plist（已重签）")
+                        Text("应用配置（已重签）")
                     }
 
                     Section {
                         if extensions.isEmpty {
-                            Text("无 App Extension")
+                            Text("无应用扩展")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         } else {
@@ -2276,7 +2285,7 @@ struct InstalledSideloadAppDetailView: View {
                             }
                         }
                     } header: {
-                        Text("App Extensions")
+                        Text("应用扩展")
                     }
 
                     Section {
@@ -2293,7 +2302,7 @@ struct InstalledSideloadAppDetailView: View {
                             Label("查看数据文件夹", systemImage: "internaldrive")
                         }
                     } header: {
-                        Text("Resources")
+                        Text("资源")
                     }
 
                     Section {
@@ -2350,10 +2359,7 @@ struct InstalledSideloadAppDetailView: View {
                     } header: {
                         Text("操作")
                     } footer: {
-                        Text(isSelf
-                             ? "自续签会重新签名并覆盖安装 GT Go，安装完成后应用会退出，重新打开桌面图标即可。"
-                             : "续签直接使用已安装的 .app 包重签并覆盖安装，沿用原 Bundle ID 与数据容器，不会追加新后缀。")
-                            .fixedSize(horizontal: false, vertical: true)
+                        Text(isSelf ? "续签后重新打开 GT Go 生效。" : "使用本地副本重签覆盖，保留原包名与数据。")
                     }
                 } else {
                     Section {
@@ -2440,16 +2446,21 @@ struct InstalledSideloadAppDetailView: View {
         return "\(short) (\(build))"
     }
 
-    private func statusText(_ app: InstalledDeviceApp) -> String {
-        guard let date = app.profileExpiration ?? (app.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame ? SelfAppProfile.current().expirationDate : nil) else {
-            return "已安装（描述文件未知）"
+    private func effectiveExpiration(_ app: InstalledDeviceApp) -> Date? {
+        if let date = app.profileExpiration { return date }
+        if app.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame {
+            return SelfAppProfile.current().expirationDate
         }
-        return date > Date() ? "Active" : "已过期"
+        return profile?.expirationDate
+    }
+
+    private func statusText(_ app: InstalledDeviceApp) -> String {
+        guard let date = effectiveExpiration(app) else { return "已安装" }
+        return date > Date() ? "有效" : "已过期"
     }
 
     private func installedExpiryText(_ app: InstalledDeviceApp) -> String {
-        guard let date = app.profileExpiration ?? SelfAppProfile.current().expirationDate,
-              app.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame || app.profileExpiration != nil else {
+        guard let date = effectiveExpiration(app) else {
             return "未读取到描述文件"
         }
         if date <= Date() { return "已到期（\(date.formatted(date: .abbreviated, time: .shortened))）" }
@@ -2977,7 +2988,7 @@ struct InstalledAppsSheet: View {
             .task {
                 if mode == .cache {
                     await refreshCachesThenSelect()
-                } else if !manager.installedAppsScanning {
+                } else if manager.installedAppManagementEnabled && manager.installedApps.isEmpty && !manager.installedAppsScanning {
                     await manager.refreshInstalledApps()
                 }
             }
