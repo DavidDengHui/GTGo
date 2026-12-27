@@ -182,6 +182,18 @@ enum SideloadStore {
     }
 
     /// 返回本地缓存的已签 .app 副本；存在且 Info.plist 可读时可用于直接续签。
+    /// 列出本地已签副本对应的 Bundle ID，供快速定向刷新侧载应用元数据。
+    static func appBackupBundleIDs() -> [String] {
+        guard let dir = try? appBackupsDirectory(),
+              let children = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else {
+            return []
+        }
+        return children.compactMap { child in
+            let app = child.appendingPathComponent("App.app/Info.plist")
+            return FileManager.default.fileExists(atPath: app.path) ? child.lastPathComponent : nil
+        }
+    }
+
     static func appBackupURL(for bundleID: String) -> URL? {
         guard let dir = try? appBackupsDirectory() else { return nil }
         let app = dir.appendingPathComponent(backupComponent(for: bundleID), isDirectory: true)

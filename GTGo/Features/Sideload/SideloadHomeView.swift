@@ -37,7 +37,9 @@ struct SideloadHomeView: View {
         }
         .listStyle(.insetGrouped)
         .task {
-            if manager.installedAppManagementEnabled && manager.installedApps.isEmpty && !manager.installedAppsScanning {
+            let needsFullScan = manager.installedApps.isEmpty
+            await manager.refreshManagedSideloadAppsFast()
+            if needsFullScan && manager.installedAppManagementEnabled && !manager.installedAppsScanning {
                 await manager.refreshInstalledApps()
             }
         }
@@ -1000,7 +1002,7 @@ struct SideloadSettingsView: View {
             } header: {
                 Text("本机应用")
             } footer: {
-                Text("关闭后不扫描本机应用。")
+                Text("关闭全量扫描，仅快速刷新独立应用。")
             }
             Section {
                 Picker("默认启动方式", selection: Binding(

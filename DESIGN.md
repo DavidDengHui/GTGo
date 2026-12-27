@@ -106,6 +106,12 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.17.9 独立应用描述文件快速定向刷新
+
+- 缓存风险与修复：全量扫描缓存仅保留上次结果；新增 `SideloadManager.refreshManagedSideloadAppsFast()` 在启动/前台/SideloadHomeView 任务/toggle 切换时刷新侧载独立应用，不依赖全量设备扫描。
+- 刷新数据源：候选 Bundle ID 来自自身、`library`（含 signedBundleIdentifier）、已扫描侧载应用、`SideloadStore.appBackupBundleIDs()` 与 SideStore App Group `Apps` 缓存；`scanManagedSideloadAppsFast` 对每个候选读取实际安装包 embedded.mobileprovision、SideStore 缓存目录 `ProvisioningProfiles/*.mobileprovision`、缓存 App.app 描述与 AppBackups 描述，按最新到期时间选取并更新 `profileExpiration`、团队、名称/版本、图标与 owner；全量扫描结果仍可合并，但旧缓存仅在最后兜底。
+- 关闭本机应用管理后的行为：`installedAppManagementEnabled=false` 时不再扫描 68/81 个全量应用，但 `refreshManagedSideloadAppsFast` 仍运行并把轻量侧载列表放在 `installedApps` 中，`managedInstalledSideloadApps` 因此继续显示独立应用与实时描述；侧载设置 footer 改为「关闭全量扫描，仅快速刷新独立应用。」
+
 ### 6.17.8 本机应用性能、开关与汉化修复
 
 - 修复打开本机应用卡死：`InstalledAppsSheet.task` 仅在 `installedApps.isEmpty` 时调用 `refreshInstalledApps()`，避免每次打开重新走 installation_proxy/体积统计；`SideloadManager.installedAppIcon` 增加内存缓存，App Store 应用只走 `iconPath`/AppIconStore 异步多区域图标，不再同步解析系统 Bundle 或扫描 SideStore 缓存；仅侧载应用按已签副本、安装路径、SideStore 缓存顺序提取 Assets.car。

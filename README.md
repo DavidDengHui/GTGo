@@ -123,7 +123,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.17.8-beta.212（Build 212，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.17.9-beta.213（Build 213，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.17.9 修复与增强：独立应用描述文件与有效期改为轻量定向刷新——新增 `refreshManagedSideloadAppsFast()`，只汇总 GT Go 自身、IPA 书库、已签副本（AppBackups）、已扫描侧载应用和 SideStore App Group 缓存中的少量 Bundle ID，优先读取实际安装包 embedded.mobileprovision、SideStore `ProvisioningProfiles/*.mobileprovision`（最新续签描述）、缓存 App.app 描述与本地已签副本描述，取最新到期时间/团队并同步更新名称、版本和图标，不触发全量扫描；启动、回到前台、打开侧载页及切换开关时自动运行。关闭「本机应用管理」后仍保留此快速刷新，独立应用仍可及时显示最新描述且内存更轻。缓存仅作最后兜底，避免旧缓存覆盖更新后的描述。
 
 6.17.8 修复与增强：全面汉化应用详情、描述文件、配置查看器、应用扩展与资源界面（General Metadata→通用信息、Provisioning Profile→描述文件、Info.plist→应用配置、App Extensions→应用扩展、Resources→资源、状态 Active→有效，常见 Info.plist/描述文件键显示中文名并保留原始键）；修复点击「查看本机应用」卡死——抽屉打开仅在列表为空时扫描，App Store 应用图标不再同步遍历本机包/副本，改为轻量 iconPath/内存缓存与异步图标匹配（仅侧载应用读取已签副本/SideStore 缓存）；侧载设置新增「本机应用管理」开关（默认开启，关闭后停止扫描并隐藏本机应用入口）；精简界面说明为单行；修复升级 GTGo 后之前续签的 LiveContainer 描述文件失效——启动加载缓存时从本地已签副本 `AppBackups` 自动补齐 profileExpiration/teamIdentifier/icon，详情页同时回退已解析描述文件到期时间。
 

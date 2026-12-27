@@ -146,6 +146,7 @@ final class SideloadManager: ObservableObject {
                 externalIconBundleCache.removeAll()
                 externalIconLookupAttempted.removeAll()
                 installedIconCache.removeAll()
+                Task { await refreshManagedSideloadAppsFast() }
             } else if installedApps.isEmpty {
                 Task { await refreshInstalledApps() }
             }
@@ -313,7 +314,6 @@ final class SideloadManager: ObservableObject {
 
     /// 本机已安装、由当前账号/团队签名的侧载应用，且不在 IPA 书库中（避免重复显示）。
     var managedInstalledSideloadApps: [InstalledDeviceApp] {
-        guard installedAppManagementEnabled else { return [] }
         let represented = Set(library.flatMap { item -> [String] in
             [item.bundleIdentifier, item.signedBundleIdentifier].compactMap { $0?.lowercased() }
         })
@@ -660,6 +660,7 @@ final class SideloadManager: ObservableObject {
 
     func handleForeground() async {
         SideloadRenewScheduler.scheduleIfNeeded()
+        await refreshManagedSideloadAppsFast()
         if notificationsEnabled && !library.isEmpty && !isDemoMode {
             requestNotificationPermissionIfNeeded()
         }
@@ -2089,12 +2090,237 @@ final class SideloadManager: ObservableObject {
         }
     }
 
+    // MARK: - 本机应用（快速定向刷新独立应用）
+
+    /// 只刷新已知的侧载独立应用（自身、书库、已签副本与 SideStore 缓存），
+    /// 依次读取安装包、SideStore 描述文件、已签副本，取最新到期时间并回写显示的模型，不触发全量扫描。
+    func refreshManagedSideloadAppsFast() async {
+        let ownID = Bundle.main.bundleIdentifier ?? "com.ddh.GTGo"
+        let ownShort = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? ""
+        let ownBuild = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? ""
+        var known = Set<String>()
+        known.insert(ownID)
+        if let profileID = SelfAppProfile.current().bundleIdentifier, !profileID.isEmpty {
+            known.insert(profileID)
+        }
+        for item in library {
+            known.insert(item.bundleIdentifier)
+            if let signed = item.signedBundleIdentifier, !signed.isEmpty { known.insert(signed) }
+        }
+        for app in installedApps where !app.isLeftoverData && app.channel == .sideload {
+            known.insert(app.bundleIdentifier)
+        }
+        for id in SideloadStore.appBackupBundleIDs() { known.insert(id) }
+        let previous = Dictionary(uniqueKeysWithValues: installedApps.map { ($0.bundleIdentifier.lowercased(), $0) })
+        let accountTeams: [(String, String)] = accounts.map {
+            ($0.teamIdentifier.uppercased(), $0.appleID)
+        }
+        let fast = await Task.detached(priority: .userInitiated) {
+            Self.scanManagedSideloadAppsFast(candidateIDs: Array(known),
+                                             previous: previous,
+                                             ownID: ownID,
+                                             ownShort: ownShort,
+                                             ownBuild: ownBuild,
+                                             accountTeams: accountTeams)
+        }.value
+        guard !Task.isCancelled else { return }
+        if installedAppManagementEnabled {
+            var merged = installedApps
+            let fastIDs = Set(fast.map { $0.bundleIdentifier.lowercased() })
+            for app in fast {
+                if let index = merged.firstIndex(where: { $0.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame }) {
+                    merged[index] = app
+                } else {
+                    merged.append(app)
+                }
+            }
+            // 快速刷新可清理已卸载的侧载条目，但不影响其它已扫描应用。
+            merged.removeAll { $0.channel == .sideload && !$0.isLeftoverData && !fastIDs.contains($0.bundleIdentifier.lowercased()) }
+            installedApps = applyInstalledAppMetadata(merged)
+            installedAppsLastScannedAt = installedAppsLastScannedAt ?? Date()
+            if !installedApps.isEmpty {
+                try? SideloadStore.saveInstalledAppsCache(installedApps)
+            }
+        } else {
+            installedApps = fast.map { Self.applyingCurrentAppVersion(to: $0) }
+        }
+    }
+
+    private nonisolated static func scanManagedSideloadAppsFast(candidateIDs: [String],
+                                                                 previous: [String: InstalledDeviceApp],
+                                                                 ownID: String,
+                                                                 ownShort: String,
+                                                                 ownBuild: String,
+                                                                 accountTeams: [(String, String)]) -> [InstalledDeviceApp] {
+        let storeEntries = scanExternalCachedStoreEntries()
+        var allIDs = Set(candidateIDs.map { $0.lowercased() })
+        for key in storeEntries.keys { allIDs.insert(key) }
+        var results: [InstalledDeviceApp] = []
+        for lowerID in allIDs {
+            let proxy = gt_ls_proxy_info(lowerID) as? [String: Any]
+            let previousApp = previous[lowerID]
+            let isSelf = lowerID == ownID.lowercased()
+            var installedPath = cleanProxyString(proxy?["bundlePath"]) ?? previousApp?.path ?? ""
+            if isSelf && installedPath.isEmpty { installedPath = Bundle.main.bundlePath }
+            guard isSelf || proxy != nil || !installedPath.isEmpty else { continue }
+            let storeEntry = storeEntries[lowerID]
+            var name = cleanProxyString(proxy?["localizedName"])
+                ?? previousApp?.name
+                ?? storeEntry.flatMap { infoPlistValue(at: $0.appURL, key: "CFBundleDisplayName") as? String }
+                ?? storeEntry.flatMap { infoPlistValue(at: $0.appURL, key: "CFBundleName") as? String }
+                ?? lowerID
+            if isSelf, let display = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, !display.isEmpty {
+                name = display
+            }
+            var shortVersion = cleanProxyString(proxy?["shortVersionString"])
+                ?? storeEntry.flatMap { infoPlistValue(at: $0.appURL, key: "CFBundleShortVersionString") as? String }
+                ?? previousApp?.shortVersion
+                ?? ""
+            var buildVersion = cleanProxyString(proxy?["bundleVersion"])
+                ?? storeEntry.flatMap { infoPlistValue(at: $0.appURL, key: "CFBundleVersion") as? String }
+                ?? previousApp?.version
+                ?? shortVersion
+            if isSelf, !ownShort.isEmpty {
+                shortVersion = ownShort
+                buildVersion = ownBuild.isEmpty ? ownShort : ownBuild
+            }
+            var selectedExpiry: Date?
+            var selectedTeam: String?
+            func consider(_ info: (expiration: Date?, team: String?)) {
+                guard let expiry = info.expiration else {
+                    if selectedTeam == nil, let team = info.team { selectedTeam = team }
+                    return
+                }
+                if selectedExpiry == nil || expiry > selectedExpiry! {
+                    selectedExpiry = expiry
+                    if let team = info.team { selectedTeam = team }
+                } else if selectedTeam == nil, let team = info.team {
+                    selectedTeam = team
+                }
+            }
+            if !installedPath.isEmpty {
+                consider(embeddedProfileInfo(bundlePath: installedPath))
+            }
+            if let store = storeEntry {
+                let latestProfile = latestProvisioningProfile(inStoreDirectory: store.directory)
+                consider(latestProfile)
+                consider(embeddedProfileInfo(bundlePath: store.appURL.path))
+            }
+            if let backup = SideloadStore.appBackupURL(for: lowerID) {
+                consider(embeddedProfileInfo(bundlePath: backup.path))
+            }
+            if let old = previousApp {
+                consider((old.profileExpiration, old.teamIdentifier))
+            }
+            var iconPath = previousApp?.iconPath
+            var iconName = previousApp?.iconName
+            if iconPath == nil || iconName == nil {
+                let candidates = [installedPath, storeEntry?.appURL.path ?? "",
+                                  SideloadStore.appBackupURL(for: lowerID)?.path ?? ""].filter { !$0.isEmpty }
+                for path in candidates {
+                    let info = embeddedIconInfo(bundlePath: path)
+                    if iconPath == nil { iconPath = info.path }
+                    if iconName == nil { iconName = info.name }
+                    if iconPath != nil && iconName != nil { break }
+                }
+            }
+            var team = selectedTeam ?? cleanProxyString(proxy?["teamIdentifier"]) ?? cleanProxyString(proxy?["teamID"]) ?? previousApp?.teamIdentifier
+            if team == nil { team = embeddedProfileInfo(bundlePath: installedPath).team }
+            let owner = previousApp?.ownerAppleID
+                ?? accountTeams.first(where: { $0.0 == (team ?? "").uppercased() })?.1
+                ?? cleanProxyString(proxy?["purchaserAppleID"])
+                ?? cleanProxyString(proxy?["ownerAppleID"])
+            let app = InstalledDeviceApp(
+                bundleIdentifier: lowerID,
+                name: name,
+                version: buildVersion.isEmpty ? shortVersion : buildVersion,
+                shortVersion: shortVersion,
+                path: installedPath,
+                container: previousApp?.container ?? "",
+                applicationType: "User",
+                channel: .sideload,
+                signerIdentity: cleanProxyString(proxy?["signerIdentity"]) ?? previousApp?.signerIdentity,
+                teamIdentifier: team,
+                installDate: previousApp?.installDate,
+                lastUsedDate: previousApp?.lastUsedDate,
+                usageBytes: previousApp?.usageBytes,
+                ownerAppleID: owner,
+                storeFront: previousApp?.storeFront,
+                isLeftoverData: false,
+                profileExpiration: selectedExpiry,
+                iconPath: iconPath,
+                iconName: iconName
+            )
+            results.append(app)
+        }
+        return results.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private nonisolated static func infoPlistValue(at appURL: URL, key: String) -> Any? {
+        guard let plist = readPlist(at: appURL.appendingPathComponent("Info.plist")) else { return nil }
+        return plist[key]
+    }
+
+    private nonisolated static func latestProvisioningProfile(inStoreDirectory directory: URL) -> (expiration: Date?, team: String?) {
+        let profilesDir = directory.appendingPathComponent("ProvisioningProfiles", isDirectory: true)
+        let sandbox = SandboxEscape.shared()
+        _ = sandbox.grantAccess(profilesDir.path)
+        guard let files = try? FileManager.default.contentsOfDirectory(at: profilesDir,
+                                                                      includingPropertiesForKeys: [.contentModificationDateKey],
+                                                                      options: [.skipsHiddenFiles]) else {
+            return (nil, nil)
+        }
+        let candidates = files.filter { $0.pathExtension.lowercased() == "mobileprovision" }
+        var best: (expiration: Date?, team: String?) = (nil, nil)
+        for url in candidates {
+            _ = sandbox.grantAccess(url.path)
+            guard let data = try? Data(contentsOf: url), let plist = mobileProvisionPlist(from: data) else { continue }
+            let teams = plist["TeamIdentifier"] as? [String]
+            let team = teams?.first?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let info = (plist["ExpirationDate"] as? Date, (team?.isEmpty == false) ? team : nil)
+            if let expiry = info.0, (best.expiration == nil || expiry > best.expiration!) {
+                best = info
+            }
+        }
+        return best
+    }
+
+    /// 扫描 SideStore App Group 的 Apps 缓存，按 Bundle ID 建立 App.app 与缓存目录映射（轻量，仅列目录）。
+    private nonisolated static func scanExternalCachedStoreEntries() -> [String: (appURL: URL, directory: URL)] {
+        guard SandboxEscape.shared().available else { return [:] }
+        let sandbox = SandboxEscape.shared()
+        let fm = FileManager.default
+        var map: [String: (appURL: URL, directory: URL)] = [:]
+        let groupRoot = "/private/var/mobile/Containers/Shared/AppGroup"
+        guard let groups = wq_hotdog_list_dir(groupRoot) as? [String] else { return [:] }
+        for group in groups {
+            let appsBase = URL(fileURLWithPath: group, isDirectory: true)
+                .appendingPathComponent("Apps", isDirectory: true)
+            _ = sandbox.grantAccess(appsBase.path)
+            guard let dirs = try? fm.contentsOfDirectory(at: appsBase,
+                                                         includingPropertiesForKeys: nil,
+                                                         options: [.skipsHiddenFiles]) else { continue }
+            for dir in dirs where dir.pathExtension.lowercased() != "app" && dir.lastPathComponent != "Payloads" {
+                let appURL = dir.appendingPathComponent("App.app", isDirectory: true)
+                _ = sandbox.grantAccess(appURL.path)
+                if let plist = readPlist(at: appURL.appendingPathComponent("Info.plist")),
+                   let bundleID = plist["CFBundleIdentifier"] as? String, !bundleID.isEmpty {
+                    map[bundleID.lowercased()] = (appURL, dir)
+                }
+                let dirName = dir.lastPathComponent.lowercased()
+                if map[dirName] == nil, fm.fileExists(atPath: appURL.path) {
+                    map[dirName] = (appURL, dir)
+                }
+            }
+        }
+        return map
+    }
+
     // MARK: - 本机应用
 
     func refreshInstalledApps() async {
         guard installedAppManagementEnabled else {
-            installedApps = []
-            deviceMessage = ""
+            await refreshManagedSideloadAppsFast()
             return
         }
         #if DEBUG
