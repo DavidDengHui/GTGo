@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.17.7-beta.211",
+              "buildVersion": "211",
+              "date": "2026-12-26T22:10:00Z",
+              "size": 7028799,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.17.7-beta.211/GTGo-beta-6.17.7-211.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.17.7-beta.211/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 借鉴 SideStore 丰富应用详情：团队/描述文件详情、Info.plist、App Extensions、应用包内容浏览、资源与时间信息。\n- 应用操作：打开、刷新/续签、重新签名、本地重新安装、备份已签应用包 ZIP、卸载；本机应用长按菜单同步入口。\n- 未移植需电脑 JIT 调试附加、换图标与停用。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.17.6-beta.210",
               "buildVersion": "210",
               "date": "2026-12-26T21:10:00Z",
