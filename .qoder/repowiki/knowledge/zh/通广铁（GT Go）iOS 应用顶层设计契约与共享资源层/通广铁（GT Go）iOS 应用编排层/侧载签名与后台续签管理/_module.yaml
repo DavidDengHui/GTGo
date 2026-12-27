@@ -6,18 +6,22 @@ scope:
 source_files: []
 depends_on: []
 related_to:
+    - path: app_core
+      reason: GTGoApp/AppRouter 在 pending 动作与前后台回调中直接调用 SideloadManager.shared.renew/renewAll/handleForeground 并弹出 installChoiceRequest 安装方式选择。
     - path: support
-      reason: InstallIPAIntent 与续签快捷指令直接调用 SideloadManager.shared.importIPA / renewForShortcut 完成静默导入与续签。
+      reason: GTIntents 直接调用 SideloadManager.shared.renewForShortcut(bundleID:) 及书库导入接口实现静默续签与安装 IPA 快捷指令。
+    - path: data_services
+      reason: SideloadManager 备份应用时调用 ZipWriter.zip(directory:bundleURL,to:) 将 bundle 归档为 zip。
     - path: location_features
-      reason: SideloadManager 与 SharedInbox 读取 PairingStore.hasClassicPairing/fileURL() 并备份恢复经典配对记录用于设备安装。
+      reason: SideloadDeviceEngine 复用 location_features 的 DirectDeviceTunnel 打开 RSD 隧道，并读取同一配对记录下发侧载操作。
     - path: share_extension
-      reason: 分享扩展将文件写入 App Group（group.com.ddh.GTGo）的 ShareInbox 与 pending.json，主 App 的 SharedInboxFiles 读取并处理这些收件与目标请求。
+      reason: 分享扩展写入 ShareTargets/pending.json 与 ShareInbox，SharedInboxStore 按 SharedInboxConstants 读取 pendingSubAppTarget()。
     - path: vendor_idevice
-      reason: SideloadDeviceEngine 调用 idevice.h 导出的 idevice_error_free / idevice_plist_array_free 等 C ABI 与设备服务通信。
+      reason: SideloadDeviceEngine 导入 idevice 调用 afc_* 与 idevice_plist_array_free 等 C ABI 列举并安装设备应用。
     - path: vendor_sidesign/side_sign
-      reason: SideloadSigningService 与 SideloadManager 导入 SideSign 模块并实现重签名与 GSA 登录。
+      reason: SideloadSigningService 导入 SideSign 并使用其 AnisetteDataManager 与重签名 API 完成 Apple ID 登录与 IPA 重签。
     - path: file_features/subapps
-      reason: SubAppManager 通过 SideloadManager.shared.library 校验并删除 IPA 条目，子应用安装与侧载书库共享清单。
+      reason: SubAppManager 读取 SideloadManager.shared.library 判断重复包名并清理 IPA，SideloadHomeView 订阅 SubAppManager.shared 渲染子应用列表并发起启动。
 kk_module_id: 00275544-bf7d-47b2-8046-9a66f9c231bd
 kk_ordinal: 3
 kk_cards:

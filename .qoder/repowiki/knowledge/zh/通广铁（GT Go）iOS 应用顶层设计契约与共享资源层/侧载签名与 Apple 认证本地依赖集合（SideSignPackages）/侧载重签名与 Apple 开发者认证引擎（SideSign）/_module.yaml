@@ -7,11 +7,9 @@ source_files: []
 depends_on: []
 related_to:
     - path: vendor_sidesign/libdeflate
-      reason: SideSign 的 Archive.swift 调用 libdeflate_alloc_decompressor / libdeflate_crc32 对归档条目解压与校验。
-    - path: file_features/subapps
-      reason: SubAppRuntime 与 SubAppStore 导入 SideSign，用其对子应用 IPA 进行重签名与描述注入。
+      reason: SideSign 的 Archiver/Archive.swift 导入 libdeflate 压缩与解压 IPA 归档条目。
     - path: vendor_sidesign/code_sign_kit
-      reason: SideSign 的 DeveloperPortalAPI/CertificateParser 等导入 CodeSignKit 完成 Mach-O 签名与描述解析。
+      reason: SideSign 的 CodeSignerAPI/Certificates/InfoPlistParser 等文件 import CodeSignKit，调用其 Mach-O 签名与 CMS 类型。
 kk_module_id: 8461adc4-e663-4133-aa38-f8fb90c77cec
 kk_cards:
     architecture_design:

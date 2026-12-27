@@ -7,9 +7,9 @@ source_files: []
 depends_on: []
 related_to:
     - path: file_features/subapps
-      reason: SubAppRuntime 调用 GTGuestRuntime.prepareHostEnvironment/relaunchIntoGuest 与 GTGuestWindowManager.launchGuest 启动内置运行时。
+      reason: SubAppRuntime 调用 GTGuestRuntime.prepareGuestBundle/prepareHostEnvironment/relaunchIntoGuest 与 GTGuestWindowManager.shared().launchGuest 启动子应用。
     - path: build
-      reason: scripts/build_guest_runtime.sh 编译 GuestRuntime/Core 与 LiveProcess 为目标运行时产物供主工程嵌入。
+      reason: scripts/build_guest_runtime.sh 编译 GuestRuntime/TweakLoader 与 LiveProcess 源码产出 TweakLoader.dylib 与 GTLiveProcess.appex。
 kk_module_id: 14ac6d95-e4ae-4783-8544-351d55c78620
 kk_ordinal: 11
 kk_cards:

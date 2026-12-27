@@ -549,6 +549,23 @@ final class GTGoUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["确认安装包名"].exists, "手动确认后应关闭弹窗")
     }
 
+    func testInstalledAppsSortMenuStartsWithInstallDate() throws {
+        app.launchEnvironment["GT_SIDELOAD_DEMO"] = "1"
+        app.launchEnvironment["GT_DEMO_SCREEN"] = "sideload"
+        app.launchEnvironment["GT_SHOW_INSTALLED_APPS"] = "1"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["本机应用"].waitForExistence(timeout: 25))
+        let sort = app.buttons["排序：安装日期"]
+        XCTAssertTrue(sort.waitForExistence(timeout: 8), "默认排序应为安装日期")
+        sort.tap()
+        let install = app.buttons["安装日期"]
+        let used = app.buttons["使用日期"]
+        XCTAssertTrue(install.waitForExistence(timeout: 5))
+        XCTAssertTrue(used.waitForExistence(timeout: 5))
+        XCTAssertLessThan(install.frame.minY, used.frame.minY, "安装日期应排在排序菜单第一项")
+        attach("appSortMenu")
+    }
+
     func testPreviewDragDismissAndInfo() throws {
         launch(screen: "gallery")
         let tiles = elements("tile-")

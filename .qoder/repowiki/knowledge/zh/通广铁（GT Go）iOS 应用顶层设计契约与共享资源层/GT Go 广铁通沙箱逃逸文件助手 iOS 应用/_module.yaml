@@ -8,14 +8,26 @@ scope:
 source_files: []
 depends_on: []
 related_to:
+    - path: guest_runtime
+      reason: RootView 监听 GTGuestDockShowAppListNotification、读取 GTGuestPendingDeepLink，并经 GTGuestWindowManager.shared().minimizeAllWindows() 最小化小窗。
     - path: support
-      reason: GTIntents 的快捷指令通过 AppRouter.shared.enqueue(...) 投递 browse/search/openHCMPage/simulateLocation 等跨入口动作。
+      reason: GTIntents 的 App Intent 直接调用 AppRouter.shared.enqueue(.browse/.simulateLocation/.launchSubApp)，复用 App 层 gtgo:// 路由契约。
     - path: data_services
-      reason: AppModel 持有并初始化 FavoritesStore（favorites = FavoritesStore()）供全局收藏状态使用。
+      reason: AppModel 持有 FavoritesStore() 并在打包流程中调用 ZipWriter.zip(directory:to:forceZIP64:) 写入归档。
+    - path: file_features/access_storage_settings
+      reason: SettingsDashboardView 读取并清零 router.showDevicePairing/pendingSettingsTab，RootView 监听 navigateToSettingsTab 切换到设置 Tab。
+    - path: location_features
+      reason: RootView 消费 .simulateLocation 时调用 blinkModel.performLocationSimulation，MapScreen 注入同一 BlinkModel，AppRouter 提供 goToLocationSettings。
+    - path: share_extension
+      reason: ShareViewController 将文件写入 App Group ShareInbox 并以 gtgo://shared 拉起宿主，RootView.processSharedInboxIfNeeded() 读取该收件箱确认导入。
     - path: attendance_features
-      reason: GTGoApp 通过 AppRouter 派发 .openHCMPage 到人资页面，并调用 WeChatSessionSync.shared 导入微信 Cookie 与处理快捷人资入口。
+      reason: GTGoApp 写入 UserDefaults 键 HCMWebViewPage.openRequestKey 并投递 .hcmWebNavigate 供 HCMWebViewPage 落页，RootView 调用 WeChatSessionSync.shared 同步微信 Cookie。
+    - path: file_features/subapps
+      reason: RootView 订阅 SubAppManager.shared 并调用 publishShareTargets()/launch(app,mode:)，AppRouter 承载 .launchSubApp 与 showSubAppsSheet。
     - path: sandbox
-      reason: AppModel 通过 SandboxEscape.shared() 构建 FileService(access:) 并调用其列举/搜索/磁盘统计等文件操作。
+      reason: AppModel.bootstrap 经 SandboxEscape.shared().grantAccess 与 FileAccess 获取容器访问权限，再包装 FileService 执行文件操作。
+    - path: file_features
+      reason: GTGoApp 以 environmentObject 注入 AppModel/AppRouter，file_features 的 BrowserView/SearchView 等直接调用其方法并消费 Route 枚举导航。
 kk_module_id: 04b2f4bc-374d-4d36-916a-b9c70a9c6ef3
 kk_cards:
     architecture_design:

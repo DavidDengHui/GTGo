@@ -107,7 +107,7 @@ final class AppIconStore: ObservableObject {
         return (image, data)
     }
 
-    private static func normalizedRemoteURL(_ raw: String?) -> String? {
+    nonisolated private static func normalizedRemoteURL(_ raw: String?) -> String? {
         guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
               !trimmed.isEmpty, trimmed.count <= 2048,
               let url = URL(string: trimmed),
@@ -124,11 +124,6 @@ final class AppIconStore: ObservableObject {
         for raw in eligible {
             let key = raw.lowercased()
             if icons[key] != nil || requested.contains(key) || pending.contains(key) { continue }
-            if let cached = Self.readCached(key, directory: cacheDirectory) {
-                icons[key] = cached
-                requested.insert(key)
-                continue
-            }
             pending.insert(key)
             added = true
         }
@@ -139,16 +134,32 @@ final class AppIconStore: ObservableObject {
 
     private func drain() async {
         defer { workerRunning = false }
+        let directory = cacheDirectory
         while !pending.isEmpty {
             let batch = Array(pending.prefix(50))
             pending.subtract(batch)
             for key in batch { requested.insert(key) }
-            await fetch(batch)
+            let cached = await Task.detached(priority: .utility) { () -> [String: UIImage] in
+                var result: [String: UIImage] = [:]
+                for key in batch {
+                    if let image = Self.readCached(key, directory: directory) {
+                        result[key] = image
+                    }
+                }
+                return result
+            }.value
+            if !cached.isEmpty {
+                icons.merge(cached) { _, new in new }
+            }
+            let missing = batch.filter { cached[$0] == nil }
+            if !missing.isEmpty {
+                await fetch(missing)
+            }
         }
     }
 
     /// 按当前区域 → 国区 → 港区 → 美区 → 泰区等顺序查询，直到所有 Bundle ID 找到图标。
-    private static func lookupCountries() -> [String] {
+    nonisolated private static func lookupCountries() -> [String] {
         let current = countryCode()
         let fallback = ["cn", "hk", "tw", "us", "th", "jp", "kr", "sg", "gb", "ca", "au", "de", "fr", "it", "es", "nl", "ru", "br", "mx", "in", "id", "my", "ph", "vn"]
         var result: [String] = [current]
@@ -164,13 +175,26 @@ final class AppIconStore: ObservableObject {
             guard !remaining.isEmpty else { break }
             let outcome = await fetchCountry(country, keys: Array(remaining))
             remaining.subtract(outcome.found)
+            if !outcome.images.isEmpty {
+                icons.merge(outcome.images) { _, new in new }
+            }
             if outcome.transportFailed { break }
         }
     }
 
-    private func fetchCountry(_ country: String, keys: [String]) async -> (found: Set<String>, transportFailed: Bool) {
+    private func fetchCountry(_ country: String, keys: [String]) async
+        -> (found: Set<String>, images: [String: UIImage], transportFailed: Bool) {
+        let directory = cacheDirectory
+        return await Task.detached(priority: .utility) {
+            await Self.fetchCountryOffMain(country, keys: keys, directory: directory)
+        }.value
+    }
+
+    nonisolated private static func fetchCountryOffMain(_ country: String, keys: [String],
+                                                        directory: URL?) async
+        -> (found: Set<String>, images: [String: UIImage], transportFailed: Bool) {
         guard let url = Self.lookupURL(bundleIDs: keys, country: country) else {
-            return ([], true)
+            return ([], [:], true)
         }
         var request = URLRequest(url: url)
         request.timeoutInterval = 12
@@ -180,10 +204,11 @@ final class AppIconStore: ObservableObject {
               data.count <= 4 * 1024 * 1024,
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let results = root["results"] as? [[String: Any]] else {
-            return ([], true)
+            return ([], [:], true)
         }
         let wanted = Set(keys.map { $0.lowercased() })
         var found = Set<String>()
+        var images: [String: UIImage] = [:]
         for result in results {
             guard let bundleID = result["bundleId"] as? String,
                   wanted.contains(bundleID.lowercased()) else { continue }
@@ -196,25 +221,25 @@ final class AppIconStore: ObservableObject {
                   let artHTTP = artResponse as? HTTPURLResponse, (200...299).contains(artHTTP.statusCode),
                   imageData.count <= 512 * 1024,
                   let image = UIImage(data: imageData) else { continue }
-            icons[key] = image
-            Self.writeCached(imageData, key: key, directory: cacheDirectory)
+            images[key] = image
+            Self.writeCached(imageData, key: key, directory: directory)
             found.insert(key)
         }
-        return (found, false)
+        return (found, images, false)
     }
 
-    private static func isEligible(_ bundleID: String) -> Bool {
+    nonisolated private static func isEligible(_ bundleID: String) -> Bool {
         let lower = bundleID.lowercased()
         guard lower.contains("."), lower.count <= 200 else { return false }
         return !lower.hasPrefix("com.apple.") && !lower.hasPrefix("group.") && !lower.hasPrefix("systemgroup.")
     }
 
-    private static func countryCode() -> String {
+    nonisolated private static func countryCode() -> String {
         let code = (Locale.current.regionCode ?? "us").lowercased()
         return code.count == 2 ? code : "us"
     }
 
-    private static func lookupURL(bundleIDs: [String], country: String) -> URL? {
+    nonisolated private static func lookupURL(bundleIDs: [String], country: String) -> URL? {
         var components = URLComponents(string: "https://itunes.apple.com/lookup")
         components?.queryItems = [
             URLQueryItem(name: "bundleId", value: bundleIDs.joined(separator: ",")),
@@ -224,7 +249,7 @@ final class AppIconStore: ObservableObject {
         return components?.url
     }
 
-    private static func artworkURL(_ raw: String) -> URL? {
+    nonisolated private static func artworkURL(_ raw: String) -> URL? {
         guard raw.count <= 2048, var url = URL(string: raw),
               url.scheme?.lowercased() == "https" else { return nil }
         let host = (url.host ?? "").lowercased()
@@ -235,21 +260,21 @@ final class AppIconStore: ObservableObject {
         return url
     }
 
-    private static func cacheURL(_ key: String, directory: URL?) -> URL? {
+    nonisolated private static func cacheURL(_ key: String, directory: URL?) -> URL? {
         guard let directory else { return nil }
         let safe = key.replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: ":", with: "_")
         return directory.appendingPathComponent(safe + ".png")
     }
 
-    private static func readCached(_ key: String, directory: URL?) -> UIImage? {
+    nonisolated private static func readCached(_ key: String, directory: URL?) -> UIImage? {
         guard let url = cacheURL(key, directory: directory),
               let data = try? Data(contentsOf: url),
               data.count <= 512 * 1024 else { return nil }
         return UIImage(data: data)
     }
 
-    private static func writeCached(_ data: Data, key: String, directory: URL?) {
+    nonisolated private static func writeCached(_ data: Data, key: String, directory: URL?) {
         guard let url = cacheURL(key, directory: directory) else { return }
         try? data.write(to: url, options: .atomic)
     }

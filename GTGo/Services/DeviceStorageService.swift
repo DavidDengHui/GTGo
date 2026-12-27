@@ -384,6 +384,21 @@ enum DeviceStorageService {
         return standardized
     }
 
+    static func canBrowseDirectory(_ path: String) -> Bool {
+        let normalized = normalizedContainerPath(path)
+        if normalized == groupContainerParent {
+            if wq_list(path, nil) != nil { return true }
+            if !wq_display_names_loaded() { wq_load_display_names() }
+            if !wq_ls_group_folders().isEmpty { return true }
+            let children = (wq_ls_container_paths(nil) ?? []).filter {
+                normalizedContainerPath(($0 as NSString).deletingLastPathComponent) == normalized
+            }
+            return !children.isEmpty
+        }
+        _ = SandboxEscape.shared().grantAccess(path)
+        return wq_list(path, nil) != nil
+    }
+
     static func cleanCaches(items: [DeviceCacheItem]) -> DeviceCacheCleanResult {
         let sandbox = SandboxEscape.shared()
         let fm = FileManager.default

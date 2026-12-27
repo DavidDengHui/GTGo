@@ -6,6 +6,9 @@ scope:
 source_files: []
 depends_on: []
 related_to: []
+similar_to:
+    - path: vendor_sidesign
+      reason: 两者同为固定上游提交 vendored 的原生依赖包（提供外部 ABI/包图与溯源文档），但分别服务设备直连位置模拟与侧载签名认证，业务不同。
 kk_module_id: 7b181650-2dce-4db5-9e98-377eabed2fdc
 kk_ordinal: 8
 kk_cards:

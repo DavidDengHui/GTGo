@@ -16,12 +16,75 @@ struct FileService: Sendable {
         access.open()
         defer { access.close() }
         access.grantAccess(to: directory)
-        let urls = try fileManager.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: Array(FileEntry.resourceKeys),
-            options: []
-        )
-        return urls.compactMap { try? FileEntry(url: $0) }
+        do {
+            let urls = try fileManager.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: Array(FileEntry.resourceKeys),
+                options: []
+            )
+            return urls.compactMap { try? FileEntry(url: $0) }
+        } catch {
+            if let fallback = containerDirectoryListing(directory) {
+                return fallback
+            }
+            throw error
+        }
+    }
+
+    private func normalizedDirectoryPath(_ path: String) -> String {
+        var normalized = (path as NSString).standardizingPath
+        if normalized.hasPrefix("/var/") {
+            normalized = "/private" + normalized
+        }
+        while normalized.count > 1 && normalized.hasSuffix("/") {
+            normalized.removeLast()
+        }
+        return normalized
+    }
+
+    private func containerDirectoryListing(_ directory: URL) -> [FileEntry]? {
+        let normalized = normalizedDirectoryPath(directory.path)
+        let parents: Set<String> = [
+            "/private/var/mobile/Containers/Data/Application",
+            "/private/var/mobile/Containers/Data/PluginKitPlugin",
+            "/private/var/mobile/Containers/Data/InternalDaemon",
+            "/private/var/mobile/Containers/Shared/AppGroup"
+        ]
+        guard parents.contains(normalized) else { return nil }
+        var paths = Set<String>()
+        if let names = wq_list(directory.path, nil) {
+            for name in names where !name.isEmpty {
+                paths.insert(normalized + "/" + name)
+            }
+        }
+        if let listed = wq_hotdog_list_dir(normalized) {
+            paths.formUnion(listed)
+        }
+        if normalized == "/private/var/mobile/Containers/Shared/AppGroup" {
+            if !wq_display_names_loaded() { wq_load_display_names() }
+            for path in wq_ls_group_folders().keys {
+                paths.insert(normalizedDirectoryPath(path))
+            }
+            for path in (wq_ls_container_paths(nil) ?? []) {
+                let p = normalizedDirectoryPath(path)
+                if (p as NSString).deletingLastPathComponent == normalized {
+                    paths.insert(p)
+                }
+            }
+        }
+        let children = paths.compactMap { raw -> String? in
+            let p = normalizedDirectoryPath(raw)
+            guard p != normalized, (p as NSString).deletingLastPathComponent == normalized else { return nil }
+            return p
+        }.sorted()
+        guard !children.isEmpty else { return nil }
+        let sandbox = SandboxEscape.shared()
+        return children.map { path in
+            _ = sandbox.grantAccess(path)
+            let url = URL(fileURLWithPath: path, isDirectory: true)
+            if let entry = try? FileEntry(url: url) { return entry }
+            return FileEntry(limitedDirectoryURL: url)
+        }
     }
 
     func latestChatFolder(resourceURL: URL) throws -> (folder: FileEntry, files: [FileEntry])? {

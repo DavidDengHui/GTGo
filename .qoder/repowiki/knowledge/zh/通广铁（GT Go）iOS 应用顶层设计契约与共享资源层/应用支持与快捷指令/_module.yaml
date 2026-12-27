@@ -6,9 +6,7 @@ scope:
     - GTGo/Intents/
 source_files: []
 depends_on: []
-related_to:
-    - path: location_features
-      reason: InstallIPAIntent 通过 PairingStore.hasClassicPairing 判断能否后台安装，快捷指令与位置配对状态共享。
+related_to: []
 kk_module_id: 14f19322-b7e9-4545-a831-82c9c7ff929c
 kk_ordinal: 5
 kk_cards:

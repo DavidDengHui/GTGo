@@ -33,6 +33,16 @@ struct FileEntry: Identifiable, Hashable, Sendable {
         self.createdAt = values.creationDate
         self.modifiedAt = values.contentModificationDate
     }
+
+    init(limitedDirectoryURL url: URL) {
+        self.url = url
+        self.name = url.lastPathComponent
+        self.isDirectory = true
+        self.isSymbolicLink = false
+        self.size = nil
+        self.createdAt = nil
+        self.modifiedAt = nil
+    }
 }
 
 extension URLResourceValues {

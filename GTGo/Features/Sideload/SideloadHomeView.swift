@@ -2256,7 +2256,9 @@ struct InstalledSideloadAppDetailView: View {
                     Section {
                         CompatLabeledContent("状态", value: statusText(app))
                         CompatLabeledContent("版本", value: versionText(app))
-                        CompatLabeledContent("签名账号", value: manager.ownerAppleID(for: app) ?? app.ownerAppleID ?? "未知")
+                        if let owner = manager.ownerAppleID(for: app) ?? app.ownerAppleID, !owner.isEmpty {
+                            CompatLabeledContent(app.channel == .appStore ? "Apple ID" : "签名账号", value: owner)
+                        }
                         if app.channel == .appStore, let region = AppStoreRegion.displayName(for: app.storeFront) {
                             CompatLabeledContent("商店区域", value: region)
                         }
@@ -2808,8 +2810,8 @@ struct InstalledAppsSheet: View {
     }
 
     enum SortKey: String, CaseIterable, Identifiable {
-        case lastUsed = "使用日期"
         case installDate = "安装日期"
+        case lastUsed = "使用日期"
         case size = "占用大小"
         case name = "应用名称"
 
@@ -2818,7 +2820,12 @@ struct InstalledAppsSheet: View {
     }
 
     private var iconRequestKey: String {
-        let ids = mode == .apps ? filteredApps.map(\.bundleIdentifier) : filteredCacheItems.map(\.bundleIdentifier)
+        let ids: [String]
+        if mode == .apps {
+            ids = filteredApps.filter { $0.channel == .appStore }.map(\.bundleIdentifier)
+        } else {
+            ids = filteredCacheItems.map(\.bundleIdentifier)
+        }
         return ids.joined(separator: ",")
     }
 
@@ -3546,22 +3553,20 @@ struct InstalledAppsSheet: View {
     }
 
     private func ownershipSummary(for app: InstalledDeviceApp) -> String {
-        let owner = manager.ownerAppleID(for: app) ?? "未知"
+        let owner = manager.ownerAppleID(for: app) ?? app.ownerAppleID ?? ""
         switch app.channel {
         case .sideload:
-            return "侧载 · 签名：\(owner)"
+            return owner.isEmpty ? "侧载" : "侧载 · 签名：\(owner)"
         case .enterprise:
-            return "企业 · 企业：\(owner)"
+            return owner.isEmpty ? "企业" : "企业 · 企业：\(owner)"
         case .appStore:
             let region = AppStoreRegion.displayName(for: app.storeFront)
-            if owner != "未知" {
-                if let region { return "商店 · Apple ID：\(owner) · \(region)" }
-                return "商店 · Apple ID：\(owner)"
-            }
-            if let region { return "商店 · \(region)" }
-            return "商店 · Apple ID：未知"
+            var parts = ["商店"]
+            if !owner.isEmpty { parts.append("Apple ID：\(owner)") }
+            if let region, !region.isEmpty { parts.append(region) }
+            return parts.joined(separator: " · ")
         case .leftover:
-            return "残留数据 · 原归属：\(owner)"
+            return owner.isEmpty ? "残留数据" : "残留数据 · 原归属：\(owner)"
         }
     }
 

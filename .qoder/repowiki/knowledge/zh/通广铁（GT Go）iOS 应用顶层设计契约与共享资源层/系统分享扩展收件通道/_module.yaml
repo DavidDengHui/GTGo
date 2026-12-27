@@ -7,9 +7,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: file_features/subapps
-      reason: 分享扩展读取 ShareTargets/apps.json 目标清单，而 SubAppShareTargets.sync 将已安装子应用写入同一 App Group 清单供其选择。
-    - path: build
-      reason: scripts/build_unsigned_ipa.sh 将 GTGoShare.appex 拷入 PlugIns 并用 Config/GTGoShare.entitlements 重签。
+      reason: 分享扩展读取 SubAppShareTargets 写入的 ShareTargets/apps.json 与 icons，并把子应用目标写入 pending.json 供 SubAppManager 转入其 Documents/Inbox。
 kk_module_id: 7979c750-c0b8-4b23-99c8-b227ea9cdb8b
 kk_ordinal: 10
 kk_cards:
