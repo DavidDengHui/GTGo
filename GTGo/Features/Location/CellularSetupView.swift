@@ -7,8 +7,8 @@ struct CellularSetupView: View {
         CompatNavigationStack {
             List {
                 Section {
-                    Text("蜂窝数据会覆盖隧道，App 按需循环开关。")
-                    Text("自动模式需安装关/开数据快捷指令。")
+                    Text("App 按需开关蜂窝数据。")
+                    Text("自动模式需安装数据快捷指令。")
                 } header: {
                     Text("蜂窝数据模拟")
                 }
@@ -28,7 +28,7 @@ struct CellularSetupView: View {
                         dismiss()
                     }
                 } footer: {
-                    Text("导入时点「添加」，Wi-Fi 下无需操作。")
+                    Text("导入时点「添加」，Wi-Fi 下可跳过。")
                 }
             }
             .navigationTitle("蜂窝数据模拟")

@@ -13,14 +13,14 @@ struct BlinkSettingsView: View {
                 Section {
                     CompatLabeledContent("回环方式", value: "本地回环")
                     if !LocalLoopback.hasUsableInterface {
-                        Label("未检测到 Wi-Fi 或个人热点", systemImage: "wifi.slash")
+                        Label("未连接 Wi-Fi 或热点", systemImage: "wifi.slash")
                             .font(.caption)
                             .foregroundStyle(BlinkTheme.danger)
                     }
                 } header: {
                     Text("回环方式")
                 } footer: {
-                    Text("Wi-Fi/热点本机直连，不占用 VPN。")
+                    Text("Wi-Fi/热点直连，不占 VPN。")
                 }
 
                 Section {
@@ -43,11 +43,11 @@ struct BlinkSettingsView: View {
 
                 Section {
                     VStack(alignment: .leading, spacing: 9) {
-                        step(1, "连接 Wi-Fi 或开启个人热点。")
+                        step(1, "连接 Wi-Fi 或热点。")
                         step(2, "在设置→设备配对完成配对。")
                         step(3, "地图选点后传送到此处。")
                         step(4, "DDI 提示用 StikDebug/Xcode。")
-                        step(5, "恢复后无需关闭 Wi-Fi。")
+                        step(5, "恢复后无需关 Wi-Fi。")
                     }
                     .padding(.vertical, 2)
                 } header: {

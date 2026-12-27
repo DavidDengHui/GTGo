@@ -393,7 +393,7 @@ struct RootView: View {
                let data = PairingService.decodePairingBase64(raw) {
                 _ = blinkModel.pairing.acceptSideStorePairingData(data)
             } else {
-                blinkModel.pairing.notePairingLinkError("SideStore 返回的配对文件无效，请重试。")
+                blinkModel.pairing.notePairingLinkError("SideStore 配对无效，请重试。")
             }
             AppRouter.shared.goToDevicePairing()
         case "sideload":

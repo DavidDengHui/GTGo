@@ -16,7 +16,7 @@ final class SubAppManager: ObservableObject {
         // 不在宿主常驻进程设置 LC_HOME_PATH，避免被误判为外部 LiveContainer guest；
         // 真正启动子应用前会在 SubAppRuntime.launch 中设置。
         if let guestError = GTGuestRuntime.consumeLastGuestError() {
-            errorMessage = "上次启动子应用失败：\(guestError)"
+            errorMessage = "上次启动失败：\(guestError)"
         }
         SubAppShareTargets.sync(from: apps)
         #if DEBUG
@@ -29,7 +29,7 @@ final class SubAppManager: ObservableObject {
     func refresh() {
         apps = SubAppStore.load()
         if let guestError = GTGuestRuntime.consumeLastGuestError() {
-            errorMessage = "上次启动子应用失败：\(guestError)"
+            errorMessage = "上次启动失败：\(guestError)"
         }
         publishShareTargets()
     }
@@ -124,7 +124,7 @@ final class SubAppManager: ObservableObject {
                     SideloadManager.shared.deleteIPA(item)
                 }
                 installedCount += 1
-                statusMessage = "已安装子应用 \(record.name) \(record.versionDisplay)"
+                statusMessage = "已安装 \(record.name) \(record.versionDisplay)"
             } catch {
                 let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 failures.append("\(item.name)：\(reason)")
@@ -135,7 +135,7 @@ final class SubAppManager: ObservableObject {
             errorMessage = "部分子应用安装失败：\n" + failures.joined(separator: "\n")
         }
         if installedCount > 0 && failures.isEmpty {
-            statusMessage = "已安装 \(installedCount) 个子应用，原始 Bundle ID 保持不变。"
+            statusMessage = "已安装 \(installedCount) 个子应用，Bundle ID 不变。"
         }
         return failures.isEmpty
     }
@@ -176,7 +176,7 @@ final class SubAppManager: ObservableObject {
             }
             try SubAppStore.save(apps)
             publishShareTargets()
-            statusMessage = "已安装子应用 \(record.name) \(record.versionDisplay)"
+            statusMessage = "已安装 \(record.name) \(record.versionDisplay)"
             return true
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -198,7 +198,7 @@ final class SubAppManager: ObservableObject {
         apps[index] = updated
         try? SubAppStore.save(apps)
         SubAppStore.applyCompatibilityOptions(for: updated)
-        statusMessage = "已更新「\(updated.name)」兼容性防护设置"
+        statusMessage = "已更新「\(updated.name)」防护设置"
     }
 
     func delete(_ app: SubAppRecord) {
@@ -217,7 +217,7 @@ final class SubAppManager: ObservableObject {
         while let presented = top?.presentedViewController { top = presented }
         guard let top else { return }
         let alert = UIAlertController(title: "删除「\(app.name)」？",
-                                      message: "同时删除该子应用的数据容器，且无法恢复。",
+                                      message: "同时删除数据，无法恢复。",
                                       preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "取消", style: .cancel, handler: nil))
         alert.addAction(UIAlertAction(title: "删除子应用", style: .destructive, handler: { [weak self] _ in
@@ -251,7 +251,7 @@ final class SubAppManager: ObservableObject {
 
     func launch(bundleID: String, mode: SubAppLaunchMode, launchURL: String? = nil) async {
         guard let target = app(bundleID: bundleID) else {
-            errorMessage = "未找到子应用：\(bundleID)"
+            errorMessage = "未找到：\(bundleID)"
             return
         }
         await launch(target, mode: mode, launchURL: launchURL)

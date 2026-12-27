@@ -206,7 +206,7 @@ final class BlinkModel: ObservableObject {
         let trimmedPlace = placeName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let hasPlace = !trimmedPlace.isEmpty
         if coordSet && hasPlace {
-            errorMessage = "经纬度与地点名称只能二选一。"
+            errorMessage = "经纬度与地点名二选一。"
             return nil
         }
         if coordSet {
@@ -266,7 +266,7 @@ final class BlinkModel: ObservableObject {
         } else if let place = fieldworkPlace {
             target = (place.coordinate, place.name)
         } else {
-            errorMessage = "请先在位置设置选择移动签到地址。"
+            errorMessage = "请先设置签到地址。"
             return false
         }
         guard let target else { return false }
@@ -359,7 +359,7 @@ final class BlinkModel: ObservableObject {
                 }
                 handle(error)
                 if cellular {
-                    errorMessage = "操作中断，已恢复数据与回环连接。"
+                    errorMessage = "已中断并恢复数据与连接。"
                 }
             }
         }
@@ -378,7 +378,7 @@ final class BlinkModel: ObservableObject {
     private var loopbackUnavailableMessage: String {
         LocalLoopback.hasUsableInterface
             ? "本地回环不可用，请重试。"
-            : "本地回环需要连接 Wi-Fi 或开启个人热点。"
+            : "请连接 Wi-Fi 或开启热点。"
     }
 
     private func prepareLoopbackAndWait() async -> Bool {
@@ -427,8 +427,8 @@ final class BlinkModel: ObservableObject {
         cellularPrompt = nil
         if !ok {
             errorMessage = off
-                ? "未关闭蜂窝数据，传送已暂停。"
-                : "位置已下发，请开回蜂窝数据。"
+                ? "蜂窝数据未关，传送暂停。"
+                : "已下发，请开回蜂窝数据。"
             return false
         }
         if off {
@@ -515,7 +515,7 @@ final class BlinkModel: ObservableObject {
                 _ = await NetworkStatus.waitForCondition(timeout: 120) {
                     NetworkStatus.cellularDataOn
                 }
-                if self?.cellularPrompt == "请开启蜂窝数据，恢复正常网络" {
+                if self?.cellularPrompt == "请开启蜂窝数据" {
                     self?.cellularPrompt = nil
                 }
             }
@@ -558,7 +558,7 @@ final class BlinkModel: ObservableObject {
                         let cellular = self.cellularFlow
                         await self.failSession()
                         if cellular { await self.recoverCellularState() }
-                        self.errorMessage = "路线模拟中断：\(error.localizedDescription)"
+                        self.errorMessage = "路线中断：\(error.localizedDescription)"
                         if cellular {
                             self.errorMessage = "已恢复数据与回环连接。"
                         }
@@ -601,7 +601,7 @@ final class BlinkModel: ObservableObject {
         if isSimulating {
             tunnelState = .online
             lastProbeDetail = "模拟会话保持中，未重复验证"
-            announceCheck("开发者服务可达（模拟会话保持中）", ok: true)
+            announceCheck("服务可达，会话保持中", ok: true)
             return
         }
         guard pairing.supportsDirectLink else {
@@ -689,11 +689,11 @@ final class BlinkModel: ObservableObject {
             // 检测到数据恢复后再跳转广铁通（否则跳转后无网络）。
             let defaults = UserDefaults.standard
             if defaults.bool(forKey: Self.fieldworkPendingKey), cellularFlow, cellularManual {
-                activityText = "请开回蜂窝数据，开启后自动跳转…"
+                activityText = "请开回蜂窝数据，自动继续…"
                 let restored = await switchCellularData(off: false)
                 activityText = nil
                 if !restored {
-                    errorMessage = "位置已下发，请开回蜂窝数据。"
+                    errorMessage = "已下发，请开回蜂窝数据。"
                     return true
                 }
             }
@@ -825,7 +825,7 @@ final class BlinkModel: ObservableObject {
                             self.cancelNavigation()
                             await self.failSession()
                             if cellular { await self.recoverCellularState() }
-                            self.errorMessage = "路线中断，请检查本地回环后重试。"
+                            self.errorMessage = "路线中断，请检查回环后重试。"
                             if cellular {
                                 self.errorMessage = "已恢复数据与回环连接。"
                             }
@@ -899,7 +899,7 @@ final class BlinkModel: ObservableObject {
                             self.lastDiagnostic = await LocationEngine.lastFailureDetails()
                             await self.failSession()
                             await self.recoverCellularState()
-                            self.errorMessage = "定位中断，已恢复数据与回环连接。"
+                            self.errorMessage = "定位中断，已恢复连接。"
                             return
                         }
                     }
@@ -922,7 +922,7 @@ final class BlinkModel: ObservableObject {
                             let cellular = self.cellularFlow
                             await self.failSession()
                             if cellular { await self.recoverCellularState() }
-                            self.errorMessage = "定位中断，请检查 Wi-Fi 或热点后重传。"
+                            self.errorMessage = "定位中断，请检查网络后重传。"
                             if cellular {
                                 self.errorMessage = "已恢复数据与回环连接。"
                             }
@@ -941,7 +941,7 @@ final class BlinkModel: ObservableObject {
                             let cellular = self.cellularFlow
                             await self.failSession()
                             if cellular { await self.recoverCellularState() }
-                            self.errorMessage = "定位中断，请关蜂窝数据后重传。"
+                            self.errorMessage = "定位中断，请关数据后重传。"
                             if cellular {
                                 self.errorMessage = "已恢复数据与回环连接。"
                             }
@@ -971,7 +971,7 @@ final class BlinkModel: ObservableObject {
                     if failures >= 3 {
                         self.lastDiagnostic = await LocationEngine.lastFailureDetails()
                         await self.failSession()
-                        self.errorMessage = "定位中断，请检查本地回环后重传。"
+                        self.errorMessage = "定位中断，请检查回环后重传。"
                         return
                     }
                 }
@@ -1039,7 +1039,7 @@ final class BlinkModel: ObservableObject {
         } catch {
             lastDiagnostic = await LocationEngine.lastFailureDetails()
             await failSession()
-            errorMessage = "位置微调中断：\(error.localizedDescription)"
+            errorMessage = "微调中断：\(error.localizedDescription)"
         }
     }
 

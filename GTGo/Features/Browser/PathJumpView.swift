@@ -30,7 +30,7 @@ struct PathJumpView: View {
                 } header: {
                     Text("路径")
                 } footer: {
-                    Text("支持绝对路径或相对当前目录的路径。")
+                    Text("输入绝对路径或相对当前目录。")
                 }
 
                 if !suggestions.isEmpty {

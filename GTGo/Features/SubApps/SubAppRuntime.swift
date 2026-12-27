@@ -14,19 +14,19 @@ enum SubAppRuntimeError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .bundleMissing(let name):
-            return "子应用「\(name)」的安装文件已丢失，请重新安装。"
+            return "「\(name)」安装文件已丢失，请重装。"
         case .signingAccountRequired:
-            return "iOS 26 及以上运行子应用需要签名证书，请先在侧载中登录 Apple ID 或导入证书。"
+            return "iOS 26+ 需签名证书，请登录 Apple ID 或导入证书。"
         case .signingCertificateMissing:
-            return "没有可用的本机签名证书，请先在侧载中登录 Apple ID 并导入或签发证书。"
+            return "无可用签名证书，请登录 Apple ID 或导入 P12。"
         case .signingTeamMismatch(let host, let account):
-            return "当前 Apple ID 团队（\(account)）与 GT Go 的签名团队（\(host)）不一致，子应用需要与宿主同团队的证书；请使用签名 GT Go 的同一账号登录，或导入同团队 P12 证书。"
+            return "账号团队（\(account)）与 GT Go（\(host)）不一致，请用同一账号或导入同团队 P12。"
         case .preparationFailed(let reason):
-            return "子应用准备失败：\(reason)"
+            return "准备失败：\(reason)"
         case .relaunchFailed:
             return "无法重启进入子应用。"
         case .windowRequiresiOS16:
-            return "窗口模式需要 iOS 16 及以上；请改用独占模式启动。"
+            return "窗口模式需 iOS 16+，请用独占模式。"
         }
     }
 }
@@ -131,7 +131,7 @@ final class SubAppRuntime {
                                         password: material.password)
         } catch {
             let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            throw SubAppRuntimeError.preparationFailed("签名证书准备失败：\(reason)")
+            throw SubAppRuntimeError.preparationFailed("证书准备失败：\(reason)")
         }
         #endif
     }

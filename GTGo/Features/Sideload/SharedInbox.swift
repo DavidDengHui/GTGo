@@ -206,11 +206,11 @@ final class SharedInboxStore: ObservableObject {
         var actionDescription: String {
             switch self {
             case .ipa(let name, let info):
-                return "「\(name)」→ 加入 IPA 书库（\(info.bundleIdentifier)），随后选择安装方式"
+                return "「\(name)」→ 加入 IPA 书库（\(info.bundleIdentifier)）"
             case .pairing(let name, _):
-                return "「\(name)」→ 备份当前配对后导入为新配对文件"
+                return "「\(name)」→ 备份旧配对并导入新配对"
             case .source(let name, _):
-                return "「\(name)」→ 添加为 AltStore / SideStore 软件源"
+                return "「\(name)」→ 添加软件源"
             case .sharedFile(let name, let note):
                 let suffix = note.map { "（\($0)）" } ?? ""
                 return "「\(name)」→ 保存到「共享文件」\(suffix)"
@@ -279,7 +279,7 @@ final class SharedInboxStore: ObservableObject {
                     let info = try SideloadIPAInspector.inspect(file)
                     stagedItems.append(PendingItem(fileURL: file, kind: .ipa(name: original, info: info)))
                 } catch {
-                    stagedItems.append(PendingItem(fileURL: file, kind: .sharedFile(name: original, note: "未识别为有效 IPA，按普通文件保存")))
+                    stagedItems.append(PendingItem(fileURL: file, kind: .sharedFile(name: original, note: "非 IPA，按普通文件保存")))
                 }
                 continue
             }
@@ -299,7 +299,7 @@ final class SharedInboxStore: ObservableObject {
         }
         let lines = stagedItems.map { $0.kind.actionDescription }
         let message = "收到 \(stagedItems.count) 个文件：\n" + lines.map { "• " + $0 }.joined(separator: "\n")
-            + "\n\n确认后才会执行上述操作；取消将忽略并删除本次分享副本。"
+            + "\n确认后执行；取消并删除本次副本。"
         return SharedInboxPreparation(message: message, count: stagedItems.count)
     }
 
@@ -386,19 +386,19 @@ final class SharedInboxStore: ObservableObject {
         refreshSharedFiles()
 
         if !importedIPAs.isEmpty {
-            outcome.messages.append("已导入 IPA 书库：\(importedIPAs.joined(separator: "、"))")
+            outcome.messages.append("已导入书库：\(importedIPAs.joined(separator: "、"))")
         }
         if !importedSources.isEmpty {
-            outcome.messages.append("已导入软件源：\(importedSources.joined(separator: "、"))")
+            outcome.messages.append("已导入源：\(importedSources.joined(separator: "、"))")
         }
         if !importedFiles.isEmpty {
-            outcome.messages.append("已保存到共享文件：\(importedFiles.joined(separator: "、"))")
+            outcome.messages.append("已保存：\(importedFiles.joined(separator: "、"))")
         }
         if !importedPairings.isEmpty {
-            outcome.messages.append("已导入配对文件：\(importedPairings.joined(separator: "、"))（旧配对已备份）")
+            outcome.messages.append("已导入配对：\(importedPairings.joined(separator: "、"))（旧配对已备份）")
         }
         if !failedPairings.isEmpty {
-            outcome.messages.append("配对文件无效：\(failedPairings.joined(separator: "、"))")
+            outcome.messages.append("配对无效：\(failedPairings.joined(separator: "、"))")
         }
         if !errors.isEmpty {
             outcome.messages.append("未完成：\n" + errors.joined(separator: "\n"))
@@ -431,10 +431,10 @@ final class SharedInboxStore: ObservableObject {
         SharedInboxFiles.writePendingTarget(nil)
         guard !pending.isEmpty else {
             refreshSharedFiles()
-            return ([], SharedInboxOutcome(messages: ["没有收到可发送到「\(app.name)」的分享文件。"]))
+            return ([], SharedInboxOutcome(messages: ["没有可发送到「\(app.name)」的文件。"]))
         }
         guard let inbox = SubAppStore.inboxDirectory(for: app) else {
-            return ([], SharedInboxOutcome(messages: ["无法访问子应用「\(app.name)」的数据目录。"]))
+            return ([], SharedInboxOutcome(messages: ["无法访问「\(app.name)」数据目录。"]))
         }
 
         var files: [URL] = []
@@ -451,14 +451,14 @@ final class SharedInboxStore: ObservableObject {
                     SharedInboxFiles.remove(file)
                     files.append(destination)
                 } catch {
-                    errors.append("\(original)：无法发送到子应用")
+                    errors.append("\(original)：发送失败")
                 }
             }
         }
         refreshSharedFiles()
         var outcome = SharedInboxOutcome()
         if !files.isEmpty {
-            outcome.messages.append("已发送 \(files.count) 个文件到子应用「\(app.name)」")
+            outcome.messages.append("已发送 \(files.count) 个文件到「\(app.name)」")
         }
         if !errors.isEmpty {
             outcome.messages.append("未完成：\n" + errors.joined(separator: "\n"))

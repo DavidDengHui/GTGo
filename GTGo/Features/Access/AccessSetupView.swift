@@ -57,11 +57,11 @@ struct AccessStatusSections: View {
             }
 
             Section("说明") {
-                Label("通过 hotd0g 获取容器访问权限。", systemImage: "checkmark.shield")
+                Label("通过 hotd0g 访问容器。", systemImage: "checkmark.shield")
                     .font(.footnote)
-                Label("选择「我的 iPhone」中的文件夹作载体。", systemImage: "folder.badge.plus")
+                Label("选「我的 iPhone」文件夹作载体。", systemImage: "folder.badge.plus")
                     .font(.footnote)
-                Label("连接失败请确认已登录广铁通 2.0。", systemImage: "exclamationmark.triangle")
+                Label("连接失败，请确认已登录广铁通。", systemImage: "exclamationmark.triangle")
                     .font(.footnote)
             }
 
@@ -151,7 +151,7 @@ struct AccessStatusSections: View {
                 showCarrierPicker = false
                 hotdogMessage = HotdogSupport.setCarrier(url)
                     ? "载体已保存"
-                    : "请选择「我的 iPhone」中的文件夹"
+                    : "请选择「我的 iPhone」文件夹"
                 retry()
             } onCancel: {
                 showCarrierPicker = false

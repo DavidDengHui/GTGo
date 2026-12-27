@@ -78,35 +78,35 @@ enum FakeLocationError: String, LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .invalidCoordinate:
-            return "坐标无效，请检查纬度和经度。"
+            return "坐标无效，请检查经纬度。"
         case .busy:
             return "正在处理，请稍后再试。"
         case .pairingMissing:
             return "请先完成设备配对。"
         case .classicPairingRequired:
-            return "免 VPN 直连需要经典配对文件，请在设置→设备配对导入。"
+            return "请先在设置 → 设备配对导入经典配对。"
         case .pairingInvalid:
             return "配对文件无效或已过期。"
         case .pairingFailed:
-            return "配对未完成，请检查本地网络权限。"
+            return "配对未完成，请检查本地网络。"
         case .pairingCancelled:
             return "配对已取消。"
         case .pairingSaveFailed:
-            return "配对文件保存失败，请解锁后重试。"
+            return "保存失败，请解锁后重试。"
         case .importFailed:
-            return "不是有效的 RPPairing 文件。"
+            return "无效的 RPPairing 文件。"
         case .wifiRequired:
             return "本机配对需要 Wi-Fi。"
         case .tunnelUnavailable:
-            return "无法连接本机回环服务，请检查回环方式与网络。"
+            return "无法连接回环，请检查网络。"
         case .dvtConnectionFailed:
-            return "无法连接定位服务，请检查开发者模式与回环连接。"
+            return "无法连接定位，请检查开发者模式与回环。"
         case .developerImageUnavailable:
-            return "DDI 未挂载，请用 Xcode 连接。"
+            return "DDI 未挂载，请连接 Xcode。"
         case .locationSimulationFailed:
             return "定位指令没有完成，请重试。"
         case .clearSimulationFailed:
-            return "恢复定位未完成，请检查回环连接。"
+            return "恢复中断，请检查回环。"
         case .storageFailed:
             return "本地存储读写失败。"
         }

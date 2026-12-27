@@ -62,13 +62,13 @@ enum SideloadSigningService {
             switch attempt {
             case .localODA:
                 isLocal = true
-                progress?("正在使用本机 Anisette 生成凭据…")
+                progress?("生成本机 Anisette…")
             case .remote(let url):
                 isLocal = false
                 if tried == 1 {
-                    progress?("正在连接 Anisette 服务器 \(url.host ?? url.absoluteString) 并登录 Apple ID…")
+                    progress?("Anisette \(url.host ?? url.absoluteString) 登录中…")
                 } else {
-                    progress?("正在切换 Anisette 线路重试（\(tried)/\(attempts.count)：\(url.host ?? url.absoluteString)）…")
+                    progress?("切换线路 \(tried)/\(attempts.count)…")
                 }
             }
             var identityRetries = 0
@@ -78,7 +78,7 @@ enum SideloadSigningService {
                 AnisetteDataManager.shared.clearCache()
                 do {
                     let fetched = try await fetchAnisette(attempt: attempt, config: config, progress: progress)
-                    progress?("Anisette 凭据已就绪，正在验证 Apple ID…")
+                    progress?("验证 Apple ID…")
                     let portal = DeveloperPortal(session: Self.freshLoginSession())
                     let auth = try await portal.authenticate(
                         appleID: appleID,
@@ -101,7 +101,7 @@ enum SideloadSigningService {
                         if identityFailures > maxIdentityFailures {
                             throw SideloadUserError("Apple 拒绝了本次登录使用的设备身份（-29004，与 Apple ID 和密码无关），请稍后重试或切换其它 Anisette 线路。")
                         }
-                        progress?("Apple 未接受本次临时身份，正在更换身份重试（\(identityRetries)）…")
+                        progress?("更换身份重试（\(identityRetries)）…")
                         continue
                     }
                     if Self.isInvalidAccountError(error) {
@@ -184,11 +184,11 @@ enum SideloadSigningService {
                 progress: { message in progress?(message) }
             )
             manager.setMode(.localODA(libsDir: manager.remoteLibsDir))
-            progress?("正在使用本机 ADI 生成 Anisette 凭据…")
+            progress?("生成本机 ADI 凭据…")
             let result = try await manager.fetchAnisetteData(identifier: identifier)
             return (result.data, SideloadAnisetteIdentity(server: nil, identifier: identifier, adiBlob: result.newAdiBlob))
         case .remote(let url):
-            progress?("正在从 Anisette 服务器 \(url.host ?? url.absoluteString) 获取凭据…")
+            progress?("获取 \(url.host ?? url.absoluteString) 凭据…")
             manager.setMode(.remote(server: url))
             let result = try await manager.fetchAnisetteData(identifier: identifier)
             return (result.data, SideloadAnisetteIdentity(server: url.absoluteString, identifier: identifier, adiBlob: result.newAdiBlob))
@@ -444,7 +444,7 @@ enum SideloadSigningService {
         portal: DeveloperPortal,
         progress: (@Sendable (String) -> Void)? = nil
     ) async throws -> RefreshedProvisioningProfiles {
-        progress?("正在获取 App ID 列表…")
+        progress?("获取 App ID…")
         let existingAppIDs = try await portal.fetchAppIDs(for: team, session: session)
         guard let existingMain = existingAppIDs.first(where: {
             $0.bundleIdentifier.caseInsensitiveCompare(mainBundleID) == .orderedSame
@@ -456,7 +456,7 @@ enum SideloadSigningService {
                                                 team: team,
                                                 session: session,
                                                 portal: portal)
-        progress?("正在下载新的描述文件…")
+        progress?("下载描述文件…")
         let mainProfile = try await portal.downloadProvisioningProfile(for: prepared,
                                                                        isTeamProfile: true,
                                                                        type: .iOS,
@@ -686,7 +686,7 @@ enum SideloadSigningService {
 
         // 与 SideInstaller/siboot 一致：直接把已签名的 .app 目录逐文件上传到
         // /PublicStaging/<AppName>.app，再由 installation_proxy 以 Developer 类型安装。
-        progress?("正在重签名应用…")
+        progress?("重签应用…")
         let signer = AppBundleSigner(team: team, keyStore: keyStore)
         try await signer.signApp(at: appURL, provisioningProfiles: profiles)
         _ = SideloadStore.saveAppBackup(from: appURL, bundleID: newMain)

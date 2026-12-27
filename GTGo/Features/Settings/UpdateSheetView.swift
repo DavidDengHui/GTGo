@@ -69,7 +69,7 @@ struct UpdateSheetView: View {
                         }
                     Toggle("自动检查更新", isOn: $autoCheck)
                 } footer: {
-                    Text("关闭测试版只查正式版；自动检查静默进行。")
+                    Text("关闭后只查正式版；自动检查静默执行。")
                 }
 
                 updateResultSection
@@ -96,7 +96,7 @@ struct UpdateSheetView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("支持 appcast 与 AltStore 源。")
+            Text("支持 appcast / AltStore。")
         }
     }
 
@@ -107,7 +107,7 @@ struct UpdateSheetView: View {
             Section {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
-                    Text("正在检查更新…")
+                    Text("检查中…")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -122,24 +122,16 @@ struct UpdateSheetView: View {
                             .font(.headline)
                             .foregroundStyle(Theme.accent)
                     }
-                    Text("当前版本 v\(AppUpdateService.currentVersion)")
+                    Text("当前 v\(AppUpdateService.currentVersion)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     if !note.isEmpty {
                         UpdateNoteView(note: note)
                     }
                     if updater.mutedVersion == version {
-                        Text("已设置不再提醒。")
+                        Text("已忽略此版本。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                    }
-                    if updater.isInstalling {
-                        HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
-                            Text(updater.installStatusText)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
                     }
                     HStack(spacing: 12) {
                         Button {
@@ -149,7 +141,7 @@ struct UpdateSheetView: View {
                                 if updater.isInstalling {
                                     ProgressView().controlSize(.small).tint(.white)
                                 }
-                                Text(updater.isInstalling ? updater.installStatusText : "立即安装")
+                                Text(updater.isInstalling ? "安装中…" : "立即安装")
                                     .font(.subheadline.weight(.semibold))
                             }
                             .frame(maxWidth: .infinity)
@@ -173,7 +165,7 @@ struct UpdateSheetView: View {
             }
         case .upToDate:
             Section {
-                Label("已是最新版本", systemImage: "checkmark.circle.fill")
+                Label("已是最新", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(Theme.green)
             }
         case .failed(let message):

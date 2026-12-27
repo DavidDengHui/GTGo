@@ -70,7 +70,7 @@ struct InstallChoiceSheet: View {
                     } label: {
                         installOption(symbol: "square.and.arrow.down.fill",
                                       title: "独立应用",
-                                      subtitle: "使用当前 Apple ID 重签并安装到主屏幕，占用 App ID 名额。")
+                                      subtitle: "用当前账号重签并安装，占用 App ID。")
                     }
                     .buttonStyle(.plain)
                     .disabled(installingSubApp || subApps.isBusy)
@@ -80,14 +80,14 @@ struct InstallChoiceSheet: View {
                     } label: {
                         installOption(symbol: "shippingbox.fill",
                                       title: "子应用",
-                                      subtitle: "保留原始 Bundle ID，不占用签名/App ID 名额，从 GT Go 启动；安装后从独立应用书库移除。")
+                                      subtitle: "保留原 Bundle ID，不占签名名额，从 GT Go 启动。")
                     }
                     .buttonStyle(.plain)
                     .disabled(installingSubApp || subApps.isBusy)
                 } header: {
                     Text("选择安装方式")
                 } footer: {
-                    Text("子应用不修改 IPA 内的 Bundle ID，也不走 Apple ID 签名；安装成功后不再显示在独立应用列表。")
+                    Text("不修改原 Bundle ID，无需 Apple ID 签名。")
                 }
 
                 if installingSubApp || subApps.isBusy {
@@ -132,7 +132,7 @@ struct InstallChoiceSheet: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("覆盖安装会替换已安装版本并保留原数据；全新安装会生成新的 Bundle ID 与独立数据容器，可与原版本共存。")
+            Text("覆盖：保留数据更新版本；全新：新 Bundle ID，可共存。")
         }
     }
 
@@ -166,7 +166,7 @@ struct InstallChoiceSheet: View {
             return
         }
         guard PairingStore.hasClassicPairing else {
-            localError = "免 VPN 安装需要经典配对文件，请先在设置 → 设备配对完成配对。"
+            localError = "请先在设置 → 设备配对导入经典配对。"
             return
         }
         localError = nil
@@ -239,7 +239,7 @@ struct SubAppCompatibilitySheet: View {
                 } header: {
                     Text("反检测防护")
                 } footer: {
-                    Text("伪装 SDK 版本：让 dyld 按子应用构建时的 SDK 版本响应系统库，避免被识别为运行环境异常（LC 默认开启）。\n隐藏注入痕迹：从 dyld 镜像列表中隐藏 GT Go 宿主与注入的 TweakLoader，可能有助于绕过部分应用的注入检测（建议开启）。\n使用宿主 Bundle ID：用当前进程签名权限中的 Bundle ID 覆盖主 Bundle，修复部分应用因 Bundle ID 与进程权限不一致而判定异常的问题；开启后桌面快捷方式深链与列表仍按原标题 Bundle ID 识别，不影响启动。\n不注入 TweakLoader：移除主程序 Mach-O 的注入加载命令，改为运行时由引导代码加载钩子，规避检查主程序加载命令的注入检测；切换后下次启动会自动重写并重签，子应用内部分 GT Go 交互钩子可能受影响。\n修改将在下次启动该子应用时生效。")
+                    Text("伪装 SDK 版本：按构建 SDK 响应系统库，减少环境检测（推荐）。\n隐藏注入痕迹：隐藏宿主与 TweakLoader 镜像，减少注入检测（推荐）。\n使用宿主 Bundle ID：修复部分应用检测异常。\n不注入 TweakLoader：运行时加载钩子，下次启动生效。")
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -282,7 +282,7 @@ struct SubAppsSheet: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("暂无子应用")
                                 .font(.subheadline.weight(.medium))
-                            Text("在侧载页点右上角 + 导入 IPA，然后选择「子应用」。")
+                            Text("侧载页右上角 + 导入 IPA，选「子应用」。")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -295,7 +295,7 @@ struct SubAppsSheet: View {
                 } header: {
                     Text("子应用")
                 } footer: {
-                    Text("保留原始 Bundle ID，不占用 Apple ID 签名名额；独占模式由 GT Go 内置运行时全屏启动，窗口模式在 GT Go 内悬浮运行（iOS 16+）。点按子应用按设置中的默认启动方式打开。")
+                    Text("保留原 Bundle ID，不占签名名额；独占全屏，窗口悬浮（iOS 16+）。")
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -314,7 +314,7 @@ struct SubAppsSheet: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
-                    Text("快捷指令：打开子应用列表 / 启动子应用（可指定 Bundle ID 和独占模式或窗口模式）。")
+                    Text("快捷指令：打开列表 / 启动子应用。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -383,7 +383,7 @@ struct SubAppsSheet: View {
             }
             Button("取消", role: .cancel) { pendingDelete = nil }
         } message: {
-            Text("同时删除该子应用的数据容器。")
+            Text("同时删除数据容器。")
         }
     }
 

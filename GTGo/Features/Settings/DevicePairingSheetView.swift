@@ -19,18 +19,18 @@ struct DevicePairingSheetView: View {
                     if pairing.isBusy {
                         Text(pairing.status)
                     } else if pairing.hasPairing && pairing.pairingKind.hasLockdown {
-                        Text("此配对将同时用于位置与侧载，直连不占用 VPN。")
+                        Text("配对供位置与侧载共用，不占 VPN。")
                     } else if pairing.hasPairing {
-                        Text("请导入经典配对文件以启用免 VPN 直连。")
+                        Text("导入经典配对以启用直连。")
                     } else {
                         Text(pairing.status)
                     }
                 }
 
                 Section {
-                    step(1, "连接 Wi-Fi 或开启个人热点。")
-                    step(2, "点「自动配对」：优先从 SideStore 获取经典配对；没有 SideStore 时启动本机系统配对（仅 RPPairing）。")
-                    step(3, "位置与侧载共用同一份配对记录，直连不占用 VPN。")
+                    step(1, "连接 Wi-Fi 或热点。")
+                    step(2, "自动配对：优先用 SideStore，否则本机配对（仅 RPPairing）。")
+                    step(3, "位置与侧载共用此配对，不占 VPN。")
                 } header: {
                     Text("说明")
                 }
@@ -71,7 +71,7 @@ struct DevicePairingSheetView: View {
                 }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("删除后位置与侧载都需要重新配对。")
+                Text("删除后需重新配对。")
             }
         }
         .compatSheetDetentsMediumLarge()
@@ -117,11 +117,11 @@ struct DevicePairingSheetView: View {
                     ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                 .foregroundStyle(pairing.pairingKind.hasLockdown ? Theme.green : Theme.amber)
             if !pairing.pairingKind.hasLockdown {
-                Text("当前只有 RPPairing 记录；可自动从 SideStore 获取经典配对，导入后即可免 VPN 直连。")
+                Text("仅 RPPairing；可从 SideStore 获取经典配对。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Button { pairing.requestSideStorePairing() } label: {
-                    Label("从 SideStore 自动获取经典配对", systemImage: "arrow.down.doc")
+                    Label("从 SideStore 获取", systemImage: "arrow.down.doc")
                 }
             }
             Button { importing = true } label: {
@@ -153,9 +153,9 @@ struct DevicePairingSheetView: View {
                 }
             }
             Button { pairing.startClassicPairing() } label: {
-                Label("尝试本机经典配对（需系统信任）", systemImage: "person.badge.key")
+                Label("本机配对（需系统信任）", systemImage: "person.badge.key")
             }
-            Text("免 VPN 直连需要电脑端 iLoader / idevice_pair 生成的经典配对文件；iOS 27 本机配对仅生成 RPPairing，不能单独用于免 VPN 直连。")
+            Text("直连需 iLoader / idevice_pair 的经典配对；iOS 27 本机配对仅生成 RPPairing。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

@@ -137,14 +137,14 @@ struct SharedFilesBrowserView: View {
             ("IPA 书库存档", "侧载书库中的 IPA 文件", "shippingbox.fill", ipaDir),
             ("已签应用副本", "续签缓存的应用包", "app.badge.checkmark", appBackups),
             ("应用 ZIP 备份", "Documents/GTGoAppBackups 中的备份", "archivebox.fill", docsBackups),
-            ("软件源缓存", "已下载的软件源 JSON 存档", "doc.text.fill", sourceFiles)
+            ("软件源缓存", "软件源 JSON 存档", "doc.text.fill", sourceFiles)
         ])
         addSection("runtime", "续签与子应用", [
             ("续签描述文件", "本机续签缓存的描述文件", "checkmark.seal.fill", profiles),
-            ("子应用与数据", "子应用安装包、容器与共享数据", "square.grid.2x2.fill", subApps)
+            ("子应用与数据", "子应用安装包与数据", "square.grid.2x2.fill", subApps)
         ])
         addSection("documents", "其他 GTGo 文件", [
-            ("文稿目录", "GTGo 本机 Documents 目录", "folder.fill", prepared(documents))
+            ("文稿目录", "Documents 目录", "folder.fill", prepared(documents))
         ])
         sections = result
     }
@@ -228,7 +228,7 @@ private struct ExternalDirectoryBrowser: View {
                     Image(systemName: "folder.badge.questionmark")
                         .font(.system(size: 34, weight: .semibold))
                         .foregroundStyle(.secondary)
-                    Text("无法访问该目录：\(SandboxEscape.shared().statusDescription)")
+                    Text("无法访问：\(SandboxEscape.shared().statusDescription)")
                         .font(.subheadline)
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)

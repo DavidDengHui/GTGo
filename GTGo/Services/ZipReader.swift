@@ -28,8 +28,8 @@ enum ZipReader {
             switch self {
             case .invalidArchive: return "不是有效的 ZIP 文件"
             case .entryCorrupted(let name): return "条目损坏：\(name)"
-            case .encryptedEntry(let name): return "不支持加密条目：\(name)"
-            case .unsafeName(let name): return "条目路径不安全：\(name)"
+            case .encryptedEntry(let name): return "不支持加密：\(name)"
+            case .unsafeName(let name): return "路径不安全：\(name)"
             case .decompressionFailed(let name): return "解压失败：\(name)"
             }
         }

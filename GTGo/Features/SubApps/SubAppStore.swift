@@ -360,10 +360,10 @@ enum SubAppStoreError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidInfoPlist: return "IPA 内缺少有效的 Info.plist。"
-        case .missingBundleIdentifier: return "IPA 内缺少 Bundle ID。"
+        case .invalidInfoPlist: return "IPA 缺少 Info.plist。"
+        case .missingBundleIdentifier: return "IPA 缺少 Bundle ID。"
         case .missingExecutable: return "IPA 内缺少可执行文件。"
-        case .systemAppNotAllowed: return "不允许把系统应用安装为子应用。"
+        case .systemAppNotAllowed: return "系统应用不能安装为子应用。"
         }
     }
 }
@@ -385,7 +385,7 @@ enum SubAppIconSaver {
             }
         }
         guard authorized else {
-            return "未获得相册权限，请在系统设置中允许 GT Go 添加照片。"
+            return "无相册权限，请在系统设置允许 GT Go 添加照片。"
         }
         do {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -403,7 +403,7 @@ enum SubAppIconSaver {
             }
             return "已保存「\(app.name)」图标到相册。"
         } catch {
-            return "保存图标失败：\(error.localizedDescription)"
+            return "保存失败：\(error.localizedDescription)"
         }
     }
 }

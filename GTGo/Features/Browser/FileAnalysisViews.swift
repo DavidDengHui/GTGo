@@ -47,7 +47,7 @@ struct DiskUsageView: View {
                                 Text("合计 \(Format.bytes(totalBytes))")
                                     .font(.headline)
                                 if totalBytes == 0 {
-                                    Text("目录中的文件为空或暂无可统计大小。")
+                                    Text("暂无可统计的文件。")
                                         .font(.footnote)
                                         .foregroundStyle(.secondary)
                                 }

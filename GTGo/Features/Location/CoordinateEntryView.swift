@@ -29,7 +29,7 @@ struct CoordinateEntryView: View {
                 } header: {
                     Text("坐标")
                 } footer: {
-                    Text("国内地图用 GCJ-02，GPS 坐标用 WGS-84。")
+                    Text("国内用 GCJ-02，GPS 用 WGS-84。")
                 }
                 Section("名称（可选）") {
                     TextField("", text: $name, prompt: Text("例如：公司、家").foregroundColor(.secondary))

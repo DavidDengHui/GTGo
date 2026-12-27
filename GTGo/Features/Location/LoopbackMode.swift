@@ -11,7 +11,7 @@ enum LoopbackMode: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
 
     var title: String { "本地回环" }
-    var footer: String { "Wi-Fi/热点本机直连，不占用 VPN。" }
+    var footer: String { "Wi-Fi/热点直连，不占 VPN。" }
 
     /// 6.x 固定使用本地回环；5.x 保存的三方回环值不再生效。
     static var current: LoopbackMode { .local }

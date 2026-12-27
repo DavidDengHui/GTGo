@@ -33,7 +33,7 @@ struct PermissionSheetView: View {
                 } header: {
                     Text("定位")
                 } footer: {
-                    Text("位置模拟与打卡需定位权限，后台需「始终」。")
+                    Text("位置模拟与打卡需定位权限，后台选「始终」。")
                 }
 
                 Section {
@@ -47,7 +47,7 @@ struct PermissionSheetView: View {
                 } header: {
                     Text("通知")
                 } footer: {
-                    Text("用于侧载应用到期前一天推送续签提醒。")
+                    Text("用于续签提醒。")
                 }
 
                 Section {
@@ -75,7 +75,7 @@ struct PermissionSheetView: View {
                 } header: {
                     Text("拍照与媒体")
                 } footer: {
-                    Text("打卡拍照、从相册选择照片与录制现场视频使用。")
+                    Text("打卡拍照、选图与录像使用。")
                 }
 
                 Section {
@@ -97,7 +97,7 @@ struct PermissionSheetView: View {
                 } header: {
                     Text("网络与后台")
                 } footer: {
-                    Text("本机配对、本地回环与定时续签依赖本地网络和后台刷新。")
+                    Text("本机配对、回环与定时续签需要。")
                 }
 
                 Section {
@@ -117,10 +117,10 @@ struct PermissionSheetView: View {
                 } footer: {
                     if AppEnvironment.isLiveContainer {
                         Text(copiedHint
-                             ? "已复制并打开设置，粘贴即可进权限页。"
-                             : "点按复制「LiveContainer」并打开设置。")
+                             ? "已复制并打开设置，粘贴进入。"
+                             : "点按复制并打开设置。")
                     } else {
-                        Text("已拒绝的权限需在系统设置中重新开启。")
+                        Text("已拒绝权限需在系统设置开启。")
                     }
                 }
             }

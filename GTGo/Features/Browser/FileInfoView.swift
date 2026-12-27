@@ -60,7 +60,7 @@ struct FileInfoView: View {
                         }
                         .disabled(isUpdatingLock)
                     } footer: {
-                        Text("锁定后文件不能修改、重命名或删除；修改前请先解锁。")
+                        Text("锁定后不可修改、重命名或删除。")
                     }
                 }
             }

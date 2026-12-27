@@ -235,8 +235,8 @@ struct SideloadHomeView: View {
         } message: {
             if let target = pendingUninstallApp {
                 Text(target.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame
-                     ? "将卸载当前正在运行的 GT Go，卸载完成后应用会退出；数据将一并移除。"
-                     : "将卸载 \(target.name) 并移除其应用数据，且无法恢复。")
+                     ? "将卸载当前 GT Go，完成后退出并清除数据。"
+                     : "卸载 \(target.name) 并删除数据，无法恢复。")
             }
         }
         .alert("操作未完成", isPresented: Binding(
@@ -253,21 +253,21 @@ struct SideloadHomeView: View {
     }
 
     private var accountAppsSubtitle: String {
-        if manager.activeAccount == nil { return "登录 Apple ID 后查看账户下签发的全部应用 ID" }
+        if manager.activeAccount == nil { return "查看当前账号的全部 App ID" }
         if manager.isLoadingAccountApps { return "正在查询账户应用…" }
-        if manager.accountApps.isEmpty { return "查看账户下签发的全部 App ID 与描述文件" }
-        return "已加载 \(manager.accountApps.count) 个 App ID，查看详情与描述文件"
+        if manager.accountApps.isEmpty { return "查看当前账号的 App ID 与描述文件" }
+        return "已加载 \(manager.accountApps.count) 个 App ID"
     }
 
     private var installedAppsSubtitle: String {
         if manager.installedAppsScanning { return "正在扫描应用列表…" }
-        if manager.installedApps.isEmpty { return "查看已安装应用、残留数据，支持多选卸载与清理缓存" }
+        if manager.installedApps.isEmpty { return "查看本机应用与残留数据" }
         let leftovers = manager.installedApps.filter { $0.isLeftoverData }.count
         let installed = manager.installedApps.count - leftovers
         if leftovers > 0 {
-            return "已安装 \(installed) 个，残留数据 \(leftovers) 个，支持多选卸载与清理缓存"
+            return "已安装 \(installed) · 残留 \(leftovers)"
         }
-        return "已安装 \(installed) 个，支持多选卸载与清理缓存"
+        return "已安装 \(installed) 个"
     }
 
     private var sideloadIconRequestKey: String {
@@ -356,7 +356,7 @@ struct SideloadHomeView: View {
             } header: {
                 Text("IPA 书库")
             } footer: {
-                Text("未安装的 IPA 保存在此处，点按安装，长按可删除。")
+                Text("点按安装，长按删除。")
             }
         }
     }
@@ -524,7 +524,7 @@ struct SideloadHomeView: View {
             Button {
                 Task { _ = await manager.reinstallInstalledApp(app) }
             } label: {
-                Label("重新安装（原始 IPA / 本地副本）", systemImage: "arrow.clockwise.circle")
+                Label("重新安装", systemImage: "arrow.clockwise.circle")
             }
             Button(role: .destructive) {
                 pendingUninstallApp = app
@@ -605,7 +605,7 @@ struct SideloadHomeView: View {
         } header: {
             Text("子应用")
         } footer: {
-            Text("保留原始 Bundle ID，不占签名名额；点按按默认方式启动。")
+            Text("保留原 Bundle ID，不占签名名额。")
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -723,8 +723,8 @@ struct SideloadHomeView: View {
                         Text("软件源")
                             .foregroundStyle(.primary)
                         Text(manager.sources.isEmpty
-                             ? "添加 AltStore 格式软件源，浏览并下载应用"
-                             : "已添加 \(manager.sources.count) 个源，可浏览应用并下载 IPA")
+                             ? "添加 AltStore 源"
+                             : "已添加 \(manager.sources.count) 个源")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -739,7 +739,7 @@ struct SideloadHomeView: View {
         } header: {
             Text("软件源")
         } footer: {
-            Text("支持 AltStore / SideStore JSON 软件源。")
+            Text("支持 AltStore / SideStore 源。")
         }
     }
 
@@ -803,7 +803,7 @@ struct SideloadHomeView: View {
         } header: {
             Text("应用管理")
         } footer: {
-            Text("账户应用查看 App ID；本机应用支持卸载与缓存清理。")
+            Text("管理 App ID、本机应用与缓存。")
         }
     }
 
@@ -950,7 +950,7 @@ struct SideloadAccountSettingsSection: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     if let expiry = account.certificateExpiry {
-                        Text("证书有效期至 \(expiry.formatted(date: .abbreviated, time: .omitted))")
+                        Text("有效期至 \(expiry.formatted(date: .abbreviated, time: .omitted))")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -969,16 +969,16 @@ struct SideloadAccountSettingsSection: View {
                         Button {
                             showLogin = true
                         } label: {
-                            Label("登录另一个 Apple ID", systemImage: "person.badge.plus")
+                            Label("添加账号", systemImage: "person.badge.plus")
                         }
                     } label: {
-                        Label("切换 / 添加 Apple ID（\(manager.accounts.count)）", systemImage: "person.2")
+                        Label("切换账号（\(manager.accounts.count)）", systemImage: "person.2")
                     }
                 } else {
                     Button {
                         showLogin = true
                     } label: {
-                        Label("登录另一个 Apple ID", systemImage: "person.badge.plus")
+                        Label("添加账号", systemImage: "person.badge.plus")
                     }
                 }
                 if account.certificateFileName != nil {
@@ -1012,7 +1012,7 @@ struct SideloadAccountSettingsSection: View {
         } header: {
             Text("Apple ID")
         } footer: {
-            Text("证书可导出备份，重新登录后自动复用。")
+            Text("可导出备份，重登自动复用。")
         }
     }
 }
@@ -1046,7 +1046,7 @@ struct SideloadSettingsView: View {
             } header: {
                 Text("本机应用")
             } footer: {
-                Text("关闭全量扫描，仅快速刷新独立应用。")
+                Text("关闭全量扫描，仅快速刷新。")
             }
             Section {
                 Picker("默认启动方式", selection: Binding(
@@ -1061,7 +1061,7 @@ struct SideloadSettingsView: View {
             } header: {
                 Text("子应用")
             } footer: {
-                Text("点按子应用的默认启动方式；关闭窗口圆角后四角为直角。")
+                Text("设置默认启动方式与窗口圆角。")
                     .fixedSize(horizontal: false, vertical: true)
             }
             Section {
@@ -1069,7 +1069,7 @@ struct SideloadSettingsView: View {
             } header: {
                 Text("安装")
             } footer: {
-                Text("开启后安装/续签可确认并编辑包名。")
+                Text("安装/续签时确认包名。")
                     .fixedSize(horizontal: false, vertical: true)
             }
             SideloadSettingsSection(manager: manager)
@@ -1088,7 +1088,7 @@ struct SideloadSettingsView: View {
             } header: {
                 Text("诊断")
             } footer: {
-                Text("查看手动、自动与定时续签结果；进入后可清空日志。")
+                Text("查看并清空续签记录。")
             }
             SideloadAnisetteSection(manager: manager)
         }
@@ -1129,7 +1129,7 @@ struct SideloadSettingsView: View {
                 if let error = manager.importCertificate(from: url) {
                     alertMessage = error
                 } else {
-                    alertMessage = "证书已导入，下次登录时会自动复用。"
+                    alertMessage = "已导入，下次登录自动复用。"
                 }
             case .failure(let error):
                 alertTitle = "证书"
@@ -1155,7 +1155,7 @@ struct SideloadSettingsView: View {
             }
             Button("取消", role: .cancel) { pendingDeleteCertificate = nil }
         } message: {
-            Text("仅删除本机保存的导入 P12 文件，不影响账号已保存的证书。")
+            Text("仅删除导入的 P12，不影响账号证书。")
         }
     }
 
@@ -1233,7 +1233,7 @@ struct SideloadSettingsView: View {
         } header: {
             Text("本地证书（\(manager.localCertificates.count)）")
         } footer: {
-            Text("含已导入 P12 与账号保存的证书；同团队 Apple ID 登录时自动复用。")
+            Text("含导入与账号证书，同团队自动复用。")
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -1267,7 +1267,7 @@ struct SideloadSettingsView: View {
         } header: {
             Text("本机续签")
         } footer: {
-            Text("仅更新描述文件，不重装应用；需经典配对文件。")
+            Text("仅更新描述文件，需经典配对。")
         }
     }
 }
@@ -1454,9 +1454,9 @@ struct SideloadTwoFactorView: View {
                 } footer: {
                     switch challenge.request {
                     case .selectDeliveryMethod:
-                        Text("选择获取验证码的方式后才会向 Apple 发送验证请求。")
+                        Text("选择后才会向 Apple 发送验证码。")
                     default:
-                        Text("输入发送到 Apple 设备或受信任电话号码的 6 位验证码。")
+                        Text("输入 6 位验证码。")
                     }
                 }
                 if requiresCode {
@@ -1538,7 +1538,7 @@ struct SideloadAppDetailView: View {
                     }
 
                     Section {
-                        Text("首次打开需在 设置 → 通用 → VPN 与设备管理 中信任开发者证书。")
+                        Text("首次打开请在 设置 → 通用 → VPN 与设备管理 信任证书。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                         Button {
@@ -1579,7 +1579,7 @@ struct SideloadAppDetailView: View {
                         if let error = item.lastError {
                             Text(error).foregroundStyle(BlinkTheme.danger)
                         } else {
-                            Text("可选独立应用（原 Bundle ID 优先，冲突才加尾缀）或子应用（不改 Bundle ID、不占名额）。")
+                            Text("可选独立应用（原 Bundle ID 优先）或子应用（不改 Bundle ID）。")
                         }
                     }
                 }
@@ -1621,7 +1621,7 @@ struct IPAURLImportSheet: View {
                 } header: {
                     Text("IPA 链接")
                 } footer: {
-                    Text("下载后按包内 Info.plist 的真实 Bundle ID 识别，不使用文件名校验。")
+                    Text("按包内 Info.plist 识别 Bundle ID，不校验文件名。")
                 }
                 Section {
                     Button {
@@ -1644,7 +1644,7 @@ struct IPAURLImportSheet: View {
                         HStack(spacing: 8) {
                             if manager.isBusy { ProgressView().controlSize(.small) }
                             Spacer()
-                            Text(manager.isBusy ? (manager.busyText ?? "正在下载…") : "下载并导入")
+                            Text(manager.isBusy ? (manager.busyText ?? "下载中…") : "下载并导入")
                                 .font(.body.weight(.semibold))
                             Spacer()
                         }
@@ -1714,7 +1714,7 @@ struct SideloadSourcesSheet: View {
                 } header: {
                     Text("添加软件源")
                 } footer: {
-                    Text("输入 AltStore / SideStore 格式的 JSON 源地址，确认格式有效后保存。")
+                    Text("输入 AltStore / SideStore JSON 源地址。")
                 }
 
                 Section {
@@ -2013,7 +2013,7 @@ struct SideloadSourceDetailView: View {
                 } header: {
                     Text("应用（\(filteredApps.count)）")
                 } footer: {
-                    Text("点按应用查看介绍与各版本下载；点击安装后直接选择独立应用或子应用。")
+                    Text("点按查看介绍与版本，安装时选择独立或子应用。")
                 }
             } else if source == nil {
                 Section {
@@ -2147,7 +2147,7 @@ struct SideloadSourceAppDetailView: View {
             } header: {
                 Text("版本（\(app.versions.count)）")
             } footer: {
-                Text("校验包内 Bundle ID 后选择独立应用或子应用安装。")
+                Text("校验 Bundle ID 后选择安装方式。")
             }
         }
         .listStyle(.insetGrouped)
@@ -2387,7 +2387,7 @@ struct InstalledSideloadAppDetailView: View {
                                     if manager.isBusy {
                                         ProgressView().controlSize(.small)
                                     }
-                                    Label(isSelf ? "续签本机 GT Go" : "刷新 / 续签（更新描述）",
+                                    Label(isSelf ? "续签本机 GT Go" : "更新描述",
                                           systemImage: "arrow.triangle.2.circlepath")
                                 }
                             }
@@ -2401,7 +2401,7 @@ struct InstalledSideloadAppDetailView: View {
                             Button {
                                 Task { _ = await manager.reinstallInstalledApp(app) }
                             } label: {
-                                Label("重新安装（原始 IPA / 本地副本）", systemImage: "arrow.clockwise.circle")
+                                Label("重新安装", systemImage: "arrow.clockwise.circle")
                             }
                             .disabled(manager.isBusy)
                         }
@@ -2427,7 +2427,7 @@ struct InstalledSideloadAppDetailView: View {
                     } header: {
                         Text("操作")
                     } footer: {
-                        Text(isSelf ? "仅更新描述文件，不重启应用。" : "续签仅更新描述，重签/重装才会覆盖应用包。")
+                        Text(isSelf ? "仅更新描述文件，不重启。" : "续签只更新描述；重签/重装会覆盖应用包。")
                     }
                 } else {
                     Section {
@@ -2475,7 +2475,7 @@ struct InstalledSideloadAppDetailView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text(app?.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame
-                 ? "将卸载当前正在运行的 GT Go，卸载完成后应用会退出；数据将一并移除。"
+                 ? "将卸载当前 GT Go，完成后退出并清除数据。"
                  : "将卸载该应用并移除其应用数据，且无法恢复。")
         }
         .alert("应用备份", isPresented: Binding(
@@ -2624,7 +2624,7 @@ struct AccountAppsSheet: View {
                 } header: {
                     Text("账户应用（\(manager.accountApps.count)）")
                 } footer: {
-                    Text("长按无描述文件或未安装项可注销 App ID；免费账号最多 10 个 App ID，约 7 天过期。")
+                    Text("长按无描述文件或未安装项可注销；免费账号最多 10 个，约 7 天过期。")
                 }
             }
             .listStyle(.insetGrouped)
@@ -2649,9 +2649,9 @@ struct AccountAppsSheet: View {
             } message: {
                 if let target = pendingDeleteAccountApp {
                     if target.hasProvisioningProfile {
-                        Text("将从 Apple 开发者账户移除「\(target.bundleIdentifier)」，相关描述文件会失效；已安装到本机的应用请先卸载。")
+                        Text("将移除「\(target.bundleIdentifier)」，相关描述文件会失效；已安装应用请先卸载。")
                     } else {
-                        Text("将从 Apple 开发者账户移除「\(target.bundleIdentifier)」。该 App ID 没有关联描述文件，可直接注销。")
+                        Text("将移除「\(target.bundleIdentifier)」。该 App ID 没有关联描述文件，可直接注销。")
                     }
                 }
             }
@@ -3189,7 +3189,7 @@ struct InstalledAppsSheet: View {
                 }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("清空所选应用的 Library/Caches 与 tmp。")
+                Text("清空所选应用的 Caches 与 tmp。")
             }
             .confirmationDialog("删除残留数据？",
                                 isPresented: Binding(
@@ -3204,7 +3204,7 @@ struct InstalledAppsSheet: View {
                 }
                 Button("取消", role: .cancel) { pendingLeftoverDeletion = nil }
             } message: {
-                Text(pendingLeftoverDeletion.map { "将移除 \($0.name) 的数据容器，且无法恢复。" } ?? "")
+                Text(pendingLeftoverDeletion.map { "将移除 \($0.name) 的数据，无法恢复。" } ?? "")
             }
             .alert(operationTitle, isPresented: $showOperationAlert) {
                 Button("好", role: .cancel) {}
@@ -3425,7 +3425,7 @@ struct InstalledAppsSheet: View {
         } header: {
             Text(isSelecting ? "已选择（\(selectedAppIDs.count)）" : "应用（\(filteredApps.count)）")
         } footer: {
-            Text("点按查看数据；左上「选择」可多选卸载，长按可全选/反选/全不选。")
+            Text("点按查看数据；「选择」可多选，长按全选/反选。")
         }
     }
 
@@ -3467,7 +3467,7 @@ struct InstalledAppsSheet: View {
                         AppIconView(image: iconStore.icon(for: item.bundleIdentifier), name: item.name)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.name)
-                            Text("缓存 \(sizeText(item.cacheBytes)) · 临时文件 \(sizeText(item.tempBytes))")
+                            Text("缓存 \(sizeText(item.cacheBytes)) · 临时 \(sizeText(item.tempBytes))")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -3485,7 +3485,7 @@ struct InstalledAppsSheet: View {
         } header: {
             Text(isSelecting ? "已选择（\(cacheSelection.count)）" : "应用缓存（\(filteredCacheItems.count)）")
         } footer: {
-            Text("左上「选择」可多选清理，长按可全选/反选/全不选；清理 Library/Caches 与 tmp。")
+            Text("「选择」可多选，长按全选/反选；清理 Caches 与 tmp。")
         }
     }
 

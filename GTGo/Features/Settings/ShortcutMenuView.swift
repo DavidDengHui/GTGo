@@ -144,7 +144,7 @@ struct ShortcutMenuSettingsView: View {
                     row(action, isSelected: true)
                 }
             } header: {
-                Text("已添加（最多 \(maxCount) 个）")
+                Text("已添加（上限 \(maxCount)）")
             } footer: {
                 Text("点箭头置顶，点 − 移除。")
             }
@@ -175,10 +175,10 @@ struct ShortcutMenuSettingsView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("应用快捷菜单")
         .navigationBarTitleDisplayMode(.inline)
-        .alert("最多添加 \(maxCount) 个", isPresented: $showMaxHint) {
+        .alert("最多 \(maxCount) 个", isPresented: $showMaxHint) {
             Button("好", role: .cancel) {}
         } message: {
-            Text("最多显示 \(maxCount) 项，请先移除。")
+            Text("最多 \(maxCount) 项，请先移除。")
         }
     }
 

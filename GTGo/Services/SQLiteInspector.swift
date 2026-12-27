@@ -18,7 +18,7 @@ enum SQLiteInspectorError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .openFailed(let message): return "无法打开数据库：\(message)"
+        case .openFailed(let message): return "打不开数据库：\(message)"
         case .queryFailed(let message): return "查询失败：\(message)"
         }
     }

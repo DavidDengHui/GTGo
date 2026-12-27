@@ -12,7 +12,7 @@ extension AppIntent {
     }
 
     func gtgoForegroundRequired(_ action: String) -> IntentResultContainer<Bool, Never, Never, IntentDialog> {
-        .result(value: false, dialog: "「\(action)」需要打开界面，请在快捷指令中开启「运行时显示」后重试。")
+        .result(value: false, dialog: "「\(action)」需前台运行，请开启「运行时显示」。")
     }
 }
 
@@ -24,7 +24,7 @@ extension AppIntent {
 @available(iOS 16.0, *)
 struct ShareLatestChatIntent: AppIntent {
     static var title: LocalizedStringResource = "分享最新聊天文件"
-    static var description = IntentDescription("定位广铁通 2.0 最新的聊天文件夹，并直接弹出系统分享面板。")
+    static var description = IntentDescription("分享广铁通 2.0 最新聊天文件夹。")
     static var openAppWhenRun: Bool = true
     @available(iOS 26.0, *)
     static let supportedModes: IntentModes = [.background, .foreground(.immediate)]
@@ -40,7 +40,7 @@ struct ShareLatestChatIntent: AppIntent {
 @available(iOS 16.0, *)
 struct ShareLatestProcessIntent: AppIntent {
     static var title: LocalizedStringResource = "分享最新流程附件"
-    static var description = IntentDescription("定位广铁通 2.0 Documents/Resource 根目录中的最新文件，并直接弹出系统分享面板。")
+    static var description = IntentDescription("分享广铁通 2.0 最新流程附件。")
     static var openAppWhenRun: Bool = true
     @available(iOS 26.0, *)
     static let supportedModes: IntentModes = [.background, .foreground(.immediate)]
@@ -56,7 +56,7 @@ struct ShareLatestProcessIntent: AppIntent {
 @available(iOS 16.0, *)
 struct PreviewLatestMediaIntent: AppIntent {
     static var title: LocalizedStringResource = "查看最新图片媒体"
-    static var description = IntentDescription("在整个相册（图片与视频）中定位最新媒体，并在应用内预览。")
+    static var description = IntentDescription("预览相册最新图片或视频。")
     static var openAppWhenRun: Bool = true
     @available(iOS 26.0, *)
     static let supportedModes: IntentModes = [.background, .foreground(.immediate)]
@@ -72,7 +72,7 @@ struct PreviewLatestMediaIntent: AppIntent {
 @available(iOS 16.0, *)
 struct OpenBrowserIntent: AppIntent {
     static var title: LocalizedStringResource = "浏览广铁通目录"
-    static var description = IntentDescription("打开广铁通 2.0 的文件浏览器。")
+    static var description = IntentDescription("打开文件浏览器。")
     static var openAppWhenRun: Bool = true
     @available(iOS 26.0, *)
     static let supportedModes: IntentModes = [.background, .foreground(.immediate)]
@@ -88,7 +88,7 @@ struct OpenBrowserIntent: AppIntent {
 @available(iOS 16.0, *)
 struct OpenSearchIntent: AppIntent {
     static var title: LocalizedStringResource = "广铁通搜索"
-    static var description = IntentDescription("在广铁通 2.0 的资源目录与聊天文件缓存中搜索文件。")
+    static var description = IntentDescription("搜索广铁通 2.0 文件。")
     static var openAppWhenRun: Bool = true
     @available(iOS 26.0, *)
     static let supportedModes: IntentModes = [.background, .foreground(.immediate)]
@@ -104,7 +104,7 @@ struct OpenSearchIntent: AppIntent {
 @available(iOS 16.0, *)
 struct OpenFavoritesIntent: AppIntent {
     static var title: LocalizedStringResource = "我的收藏"
-    static var description = IntentDescription("打开收藏的文件和文件夹。")
+    static var description = IntentDescription("打开收藏。")
     static var openAppWhenRun: Bool = true
     @available(iOS 26.0, *)
     static let supportedModes: IntentModes = [.background, .foreground(.immediate)]
@@ -120,7 +120,7 @@ struct OpenFavoritesIntent: AppIntent {
 @available(iOS 16.0, *)
 struct SearchFilesIntent: AppIntent {
     static var title: LocalizedStringResource = "广铁通搜索关键词"
-    static var description = IntentDescription("传入关键词，打开 App 并直接开始搜索文件。")
+    static var description = IntentDescription("传入关键词并打开搜索。")
     static var openAppWhenRun: Bool = true
     @available(iOS 26.0, *)
     static let supportedModes: IntentModes = [.background, .foreground(.immediate)]
@@ -145,7 +145,7 @@ struct SearchFilesIntent: AppIntent {
 @available(iOS 16.0, *)
 struct SelfFieldworkIntent: AppIntent {
     static var title: LocalizedStringResource = "移动签到"
-    static var description = IntentDescription("打开本 App 的移动签到页面。")
+    static var description = IntentDescription("打开移动签到。")
     static var openAppWhenRun: Bool = true
     @available(iOS 26.0, *)
     static let supportedModes: IntentModes = [.background, .foreground(.immediate)]
@@ -163,21 +163,21 @@ struct SelfFieldworkIntent: AppIntent {
 @available(iOS 16.0, *)
 struct StartLocationSimulationIntent: AppIntent {
     static var title: LocalizedStringResource = "位置模拟"
-    static var description = IntentDescription("传入经纬度或地点名称，打开 App 并立即开始位置模拟。经纬度与地点名称一次只能设置一组；地点名称取地图搜索的第一个结果。")
+    static var description = IntentDescription("传入经纬度或地点名，打开并模拟位置；二者只能选一组，地点取搜索首项。")
     static var openAppWhenRun: Bool = true
     @available(iOS 26.0, *)
     static let supportedModes: IntentModes = [.background, .foreground(.immediate)]
 
-    @Parameter(title: "纬度", description: "例如 23.1291；与经度成组填写")
+    @Parameter(title: "纬度", description: "例如 23.1291，与经度成对")
     var latitude: Double?
 
-    @Parameter(title: "经度", description: "例如 113.2644；与纬度成组填写")
+    @Parameter(title: "经度", description: "例如 113.2644，与纬度成对")
     var longitude: Double?
 
     @Parameter(title: "显示名称", description: "可选，仅作为该坐标的备注名")
     var name: String?
 
-    @Parameter(title: "地点名称", description: "取地图搜索的第一个结果；与经纬度只能二选一")
+    @Parameter(title: "地点名称", description: "取搜索首项，与经纬度二选一")
     var placeName: String?
 
     init() {}
@@ -200,12 +200,12 @@ struct StartLocationSimulationIntent: AppIntent {
 @available(iOS 16.0, *)
 struct RenewSideloadedAppsIntent: AppIntent {
     static var title: LocalizedStringResource = "续签侧载应用"
-    static var description = IntentDescription("纯后台续签侧载应用（IPA 书库与本机已安装应用，直接使用本地应用副本重签，无需重新提供安装包）；填写应用 ID（Bundle ID）时只续签该应用。返回布尔状态表示是否成功。")
+    static var description = IntentDescription("后台续签侧载应用（书库与本机已安装项）；可填 Bundle ID，留空续签全部。")
     static var openAppWhenRun: Bool = false
     @available(iOS 26.0, *)
     static let supportedModes: IntentModes = [.background, .foreground(.immediate)]
 
-    @Parameter(title: "应用 ID", description: "可选，例如 com.example.app；留空续签全部")
+    @Parameter(title: "应用 ID", description: "例如 com.example.app；留空续签全部")
     var bundleID: String?
 
     init() {}
@@ -244,7 +244,7 @@ enum SubAppModeIntent: String, AppEnum {
 @available(iOS 16.0, *)
 struct OpenSubAppsIntent: AppIntent {
     static var title: LocalizedStringResource = "打开子应用列表"
-    static var description = IntentDescription("直接打开 GT Go 的子应用列表，可启动已安装的子应用。")
+    static var description = IntentDescription("打开子应用列表。")
     static var openAppWhenRun: Bool = true
     @available(iOS 26.0, *)
     static let supportedModes: IntentModes = [.background, .foreground(.immediate)]
@@ -262,7 +262,7 @@ struct OpenSubAppsIntent: AppIntent {
 @available(iOS 16.0, *)
 struct LaunchSubAppIntent: AppIntent {
     static var title: LocalizedStringResource = "启动子应用"
-    static var description = IntentDescription("启动指定 Bundle ID 的子应用，可指定独占模式或窗口模式。")
+    static var description = IntentDescription("启动指定 Bundle ID 的子应用。")
     static var openAppWhenRun: Bool = true
     @available(iOS 26.0, *)
     static let supportedModes: IntentModes = [.background, .foreground(.immediate)]
@@ -270,7 +270,7 @@ struct LaunchSubAppIntent: AppIntent {
     @Parameter(title: "子应用 Bundle ID", description: "例如 com.example.app")
     var bundleID: String
 
-    @Parameter(title: "启动方式", description: "独占模式为全屏独占运行，窗口模式为小窗悬浮运行")
+    @Parameter(title: "启动方式", description: "独占全屏；窗口悬浮")
     var mode: SubAppModeIntent
 
     init() {}
@@ -293,15 +293,15 @@ struct LaunchSubAppIntent: AppIntent {
 @available(iOS 16.0, *)
 struct InstallIPAIntent: AppIntent {
     static var title: LocalizedStringResource = "安装 IPA"
-    static var description = IntentDescription("输入 http(s) IPA 链接或传入 .ipa 文件。默认在后台静默导入并自动安装；开启「运行时显示」时导入后弹出独立应用/子应用安装方式选择。返回布尔状态表示是否成功。")
+    static var description = IntentDescription("导入 http(s) IPA 或 .ipa 文件；默认后台导入并安装，开启「运行时显示」后可选择安装方式。")
     static var openAppWhenRun: Bool = true
     @available(iOS 26.0, *)
     static let supportedModes: IntentModes = [.background, .foreground(.immediate)]
 
-    @Parameter(title: "IPA 网址", description: "可选，直接填写 .ipa 的 http(s) 下载链接")
+    @Parameter(title: "IPA 网址", description: "可选，.ipa 的 http(s) 链接")
     var url: URL?
 
-    @Parameter(title: "IPA 文件", description: "可选，从分享面板、文件选择器或快捷指令变量传入 .ipa 文件")
+    @Parameter(title: "IPA 文件", description: "可选，传入 .ipa 文件")
     var file: IntentFile?
 
     init() {}
@@ -315,7 +315,7 @@ struct InstallIPAIntent: AppIntent {
     func perform() async throws -> some IntentResult & ReturnsValue<Bool> & ProvidesDialog {
         let rawURL = url?.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard file != nil || !rawURL.isEmpty else {
-            return .result(value: false, dialog: "请填写 IPA 网址或传入 .ipa 文件。")
+            return .result(value: false, dialog: "请填写 IPA 链接或文件。")
         }
         let background = gtgoRunsInBackground
         let manager = SideloadManager.shared
@@ -332,14 +332,14 @@ struct InstallIPAIntent: AppIntent {
                 let originalName = file.filename.isEmpty ? "input.ipa" : file.filename
                 let safeName = URL(fileURLWithPath: originalName).lastPathComponent
                 guard safeName.lowercased().hasSuffix(".ipa") else {
-                    return .result(value: false, dialog: "传入的文件不是 .ipa 安装包。")
+                    return .result(value: false, dialog: "文件不是 .ipa 安装包。")
                 }
                 let tempURL = FileManager.default.temporaryDirectory
                     .appendingPathComponent("Intent-\(UUID().uuidString)-\(safeName)")
                 do {
                     try file.data.write(to: tempURL, options: .atomic)
                 } catch {
-                    return .result(value: false, dialog: "无法读取 IPA 文件：\(error.localizedDescription)")
+                    return .result(value: false, dialog: "无法读取 IPA：\(error.localizedDescription)")
                 }
                 defer { try? FileManager.default.removeItem(at: tempURL) }
                 let ok = await manager.importIPA(from: tempURL, autoInstall: false)
@@ -354,17 +354,17 @@ struct InstallIPAIntent: AppIntent {
         }
 
         guard let added = manager.library.first(where: { !idsBefore.contains($0.id) }) else {
-            return .result(value: false, dialog: "IPA 已导入但未找到对应书库条目。")
+            return .result(value: false, dialog: "已导入，但未找到书库条目。")
         }
         if background {
             if canAutoInstall {
                 manager.scheduleAutoInstall(for: [added.id])
-                return .result(value: true, dialog: "已导入 \(added.name) 并开始后台安装。")
+                return .result(value: true, dialog: "已导入 \(added.name)，开始后台安装。")
             }
-            return .result(value: false, dialog: "已导入 \(added.name) 到 IPA 书库，但未登录 Apple ID 或未完成设备配对，无法后台安装；请开启「运行时显示」后选择安装方式。")
+            return .result(value: false, dialog: "已导入 \(added.name)；未登录账号或未配对，请开启「运行时显示」选择安装方式。")
         }
         manager.requestInstallChoice(for: [added.id])
-        return .result(value: true, dialog: "已导入 \(added.name)，请在 GT Go 中选择安装方式。")
+        return .result(value: true, dialog: "已导入 \(added.name)，请选择安装方式。")
     }
 }
 
@@ -375,8 +375,8 @@ enum InstallIPAIntentError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missingInput: return "请填写 IPA 网址或传入 .ipa 文件。"
-        case .notIPA: return "传入的文件不是 .ipa 安装包。"
+        case .missingInput: return "请填写 IPA 链接或文件。"
+        case .notIPA: return "文件不是 .ipa 安装包。"
         case .failed(let message): return message
         }
     }

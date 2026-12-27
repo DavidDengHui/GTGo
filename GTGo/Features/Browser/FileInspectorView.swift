@@ -126,7 +126,7 @@ struct FileInspectorView: View {
         VStack(spacing: 0) {
             searchBar
             if truncated {
-                Text("文件过大，仅显示前 2 MB。")
+                Text("仅显示前 2 MB。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -237,7 +237,7 @@ struct FileInspectorView: View {
             .padding(.top, 8)
             searchBar
             if tables.isEmpty {
-                EmptyHint(symbol: "cylinder.split.1x2", title: "没有数据表", message: "数据库中没有可查看的表或视图")
+                EmptyHint(symbol: "cylinder.split.1x2", title: "没有数据表", message: "数据库无可查看内容")
             } else if sqliteRows.isEmpty {
                 EmptyHint(symbol: "tablecells", title: "无数据", message: searchText.isEmpty ? "该表为空" : "没有匹配的行")
             } else {
@@ -269,7 +269,7 @@ struct FileInspectorView: View {
         return VStack(spacing: 0) {
             searchBar
             if truncated {
-                Text("文件过大，仅显示前 8 MB。")
+                Text("仅显示前 8 MB。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)

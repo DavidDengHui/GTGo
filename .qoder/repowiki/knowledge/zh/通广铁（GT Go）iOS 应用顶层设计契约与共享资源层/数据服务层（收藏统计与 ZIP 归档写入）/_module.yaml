@@ -1,6 +1,6 @@
 schema_version: 1
 module_path: data_services
-title: 数据服务层（整机存储扫描、收藏统计与 ZIP 归档写入）
+title: 数据服务层（收藏统计与 ZIP 归档写入）
 scope:
     - GTGo/Services/DirectoryStatsStore.swift
     - GTGo/Services/FavoritesStore.swift
@@ -18,13 +18,13 @@ kk_ordinal: 4
 kk_cards:
     architecture_design:
         id: d951965a-c2a5-4ca8-976e-df0103143771
-        title: 数据服务层（整机存储扫描、收藏统计与 ZIP 归档写入）
+        title: 数据服务层（收藏统计与 ZIP 归档写入）
     coding_conventions:
         id: b63ad902-b250-4169-bf74-bf1a14d75beb
-        title: 数据服务层（整机存储扫描、收藏统计与 ZIP 归档写入）
+        title: 数据服务层（收藏统计与 ZIP 归档写入）
     overview:
         id: f11b87ad-9940-47c1-b142-b81c9ef89985
-        title: 数据服务层（整机存储扫描、收藏统计与 ZIP 归档写入）
+        title: 数据服务层（收藏统计与 ZIP 归档写入）
     tech_stack:
         id: 0f253c1f-a946-47ea-8b7b-a21f49068dd3
-        title: 数据服务层（整机存储扫描、收藏统计与 ZIP 归档写入）
+        title: 数据服务层（收藏统计与 ZIP 归档写入）

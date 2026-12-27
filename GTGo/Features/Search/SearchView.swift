@@ -290,7 +290,7 @@ struct SearchView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("移到最近删除后可在「最近删除」恢复；永久删除无法恢复。")
+            Text("移到最近删除可恢复；永久删除不可恢复。")
         }
         .alert("操作完成", isPresented: $showBatchMessage) {
             Button("好", role: .cancel) {}

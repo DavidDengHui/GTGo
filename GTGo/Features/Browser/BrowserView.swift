@@ -205,7 +205,7 @@ struct BrowserView: View {
                 }
             }
         } message: {
-            Text("输入包含扩展名的文件名，不会覆盖已有文件。")
+            Text("输入完整文件名，不覆盖同名文件。")
         }
         .confirmationDialog(
             "删除“\(deleteTarget?.name ?? "")”？",
@@ -232,7 +232,7 @@ struct BrowserView: View {
             }
             Button("取消", role: .cancel) { deleteTarget = nil }
         } message: {
-            Text("移到最近删除后可在「最近删除」恢复；永久删除无法恢复。")
+            Text("移到最近删除可恢复；永久删除不可恢复。")
         }
         .sheet(item: $destinationRequest) { request in
             DestinationPickerView(start: url, actionTitle: request.action.title) { folder in
@@ -325,7 +325,7 @@ struct BrowserView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("移到最近删除后可在「最近删除」恢复；永久删除无法恢复。")
+            Text("移到最近删除可恢复；永久删除不可恢复。")
         }
         .alert("操作完成", isPresented: $showBatchMessage) {
             Button("好", role: .cancel) {}

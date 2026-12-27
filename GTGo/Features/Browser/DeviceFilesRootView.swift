@@ -86,8 +86,8 @@ struct DeviceFilesRootView: View {
                 Text("目录")
             } footer: {
                 Text(SandboxEscape.shared().available
-                     ? "借助 hotd0g 访问应用、扩展、守护进程、应用组与系统目录。"
-                     : "请先在设置中选择 hotd0g 载体文件夹。")
+                     ? "经 hotd0g 访问容器与系统目录。"
+                     : "请先在设置选择 hotd0g 载体。")
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

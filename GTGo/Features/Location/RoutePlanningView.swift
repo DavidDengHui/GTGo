@@ -150,7 +150,7 @@ struct RoutePlanningView: View {
                     Text(title)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
-                    Text(value?.label ?? "未设置，点按后搜索或在地图选点")
+                    Text(value?.label ?? "未设置，点按搜索或选点")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(value == nil ? .tertiary : .primary)
                         .lineLimit(1)
@@ -184,11 +184,11 @@ struct RoutePlanningView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else if mode == .driving {
-                Text("驾车路线模拟，均速约 \(Self.kmhText(mode.baseSpeed))。")
+                Text("驾车均速约 \(Self.kmhText(mode.baseSpeed))。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                Text("步行路线模拟，均速约 \(Self.kmhText(mode.baseSpeed))。")
+                Text("步行均速约 \(Self.kmhText(mode.baseSpeed))。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -203,7 +203,7 @@ struct RoutePlanningView: View {
                         .foregroundStyle(.secondary)
                 }
                 Slider(value: $model.navigationBaseSpeed, in: mode.baseSpeed * 0.3...mode.baseSpeed * 3)
-                Text("速度含小幅随机漂移，可实时调节。")
+                Text("速度会小幅随机漂移。")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -225,7 +225,7 @@ struct RoutePlanningView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.secondary)
                 TextField("", text: $query,
-                          prompt: Text("搜索地点，填入当前选中的栏位").foregroundColor(.secondary))
+                          prompt: Text("搜索地点，填入当前栏位").foregroundColor(.secondary))
                     .focused($searchFocused)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -311,7 +311,7 @@ struct RoutePlanningView: View {
                 Spacer(minLength: 0)
             }
 
-            Text("沿路线移动，速度随机小幅漂移。")
+            Text("沿路线模拟，速度小幅漂移。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -406,12 +406,12 @@ struct RoutePlanningView: View {
                 let response = try await MKLocalSearch(request: request).start()
                 guard !Task.isCancelled else { return }
                 results = Array(response.mapItems.prefix(6))
-                if results.isEmpty { searchMessage = "未找到地点，试试城市或坐标。" }
+                if results.isEmpty { searchMessage = "未找到，试试城市或坐标。" }
             } catch is CancellationError {
                 return
             } catch {
                 guard !Task.isCancelled else { return }
-                searchMessage = "搜索暂时不可用，请稍后重试。"
+                searchMessage = "搜索暂不可用。"
             }
             isSearching = false
         }
@@ -441,7 +441,7 @@ struct RoutePlanningView: View {
         }
         if points.last != destination { points.append(destination) }
         guard points.count >= 2 else {
-            planningError = "起点和终点不能是同一个位置。"
+            planningError = "起点与终点不能相同。"
             return
         }
         searchFocused = false

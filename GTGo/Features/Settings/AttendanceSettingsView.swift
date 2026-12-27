@@ -30,12 +30,12 @@ struct AttendanceSettingsView: View {
 
     private var pageFooter: String {
         if webUA != "wechat" { return "切换后重开人资页生效。" }
-        return reuseWeChatSession ? "复用微信登录需先在人资页确认登录。" : "未复用微信登录时按兼容模式加载。"
+        return reuseWeChatSession ? "复用微信登录前需先在页面确认登录。" : "关闭复用时按兼容模式加载。"
     }
 
     private var punchModeFooter: String {
         if let page = HCMPage.fromQuickMode(punchMode) { return "在本 App 打开\(page.title)。" }
-        return "下拉人资页胶囊，按所选方式跳转。"
+        return "下拉胶囊按所选方式跳转。"
     }
 
     var body: some View {
@@ -292,7 +292,7 @@ private struct WeChatSyncDrawer: View {
                             .font(.footnote.monospaced())
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        Text("自动失败时粘贴 WQ Files 中的路径或 UUID。")
+                        Text("自动失败时可填 WQ Files 路径或 UUID。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -415,7 +415,7 @@ private struct DeepLinkTargetPicker: View {
             } header: {
                 Text("预设页面")
             } footer: {
-                Text("路径来自广铁通内置路由，含 id 需补全。")
+                Text("使用广铁通内置路由，保留 id。")
             }
         }
         .compatBottomContentMargin(64)

@@ -366,18 +366,18 @@ final class SideloadManager: ObservableObject {
               let workspaceType = rawClass as? NSObject.Type,
               let workspace = workspaceType.perform(NSSelectorFromString("defaultWorkspace"))?
                 .takeUnretainedValue() as? NSObject else {
-            errorMessage = "无法打开 \(app.name)。"
+            errorMessage = "打不开 \(app.name)。"
             return false
         }
         let selector = NSSelectorFromString("openApplicationWithBundleID:")
         guard workspace.responds(to: selector) else {
-            errorMessage = "无法打开 \(app.name)。"
+            errorMessage = "打不开 \(app.name)。"
             return false
         }
         typealias OpenAppFn = @convention(c) (AnyObject, Selector, NSString) -> Bool
         let fn = unsafeBitCast(workspace.method(for: selector), to: OpenAppFn.self)
         let ok = fn(workspace, selector, app.bundleIdentifier as NSString)
-        if !ok { errorMessage = "无法打开 \(app.name)。" }
+        if !ok { errorMessage = "打不开 \(app.name)。" }
         return ok
     }
 
@@ -467,7 +467,7 @@ final class SideloadManager: ObservableObject {
             return (nil, "未找到可备份的应用包。")
         }
         guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            return (nil, "无法访问 Documents 目录。")
+            return (nil, "无法访问 Documents。")
         }
         let directory = documents.appendingPathComponent("GTGoAppBackups", isDirectory: true)
         let fm = FileManager.default
@@ -554,7 +554,7 @@ final class SideloadManager: ObservableObject {
 
     /// 快捷指令后台续签：全程 silent，不触发信任引导弹窗，返回是否成功与状态文案。
     func renewForShortcut(bundleID: String?) async -> (success: Bool, message: String) {
-        guard !isBusy else { return (false, "续签正在进行中，请稍后再试。") }
+        guard !isBusy else { return (false, "续签进行中，请稍后再试。") }
         statusMessage = nil
         errorMessage = nil
         let trimmed = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -569,7 +569,7 @@ final class SideloadManager: ObservableObject {
             return (true, message.isEmpty ? "续签完成" : message)
         }
         let message = errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return (false, message.isEmpty ? "续签失败，请打开 GT Go 查看详情。" : message)
+        return (false, message.isEmpty ? "续签失败，请打开 GT Go 查看。" : message)
     }
 
     func installedApp(matching item: SideloadedIPA) -> InstalledDeviceApp? {
@@ -603,14 +603,14 @@ final class SideloadManager: ObservableObject {
 
     var scheduleFooter: String {
         guard scheduledRenewal == .custom else {
-            return "到期前一天推送提醒；后台按系统调度执行。"
+            return "到期前一天提醒，后台自动执行。"
         }
         let unit = customIntervalUnit.title
         let window = SideloadScheduleConfig.window()
         if customWindowEnabled && !window.isAllDay {
-            return "每 \(customIntervalValue) \(unit)，在 \(window.displayText) 时间窗口内后台执行。"
+            return "每 \(customIntervalValue) \(unit)，\(window.displayText) 后台执行。"
         }
-        return "每 \(customIntervalValue) \(unit)后台执行，由系统调度。"
+        return "每 \(customIntervalValue) \(unit) 后台执行。"
     }
 
     var customWindowStartDate: Date {
@@ -784,7 +784,7 @@ final class SideloadManager: ObservableObject {
             return false
         }
         isBusy = true
-        busyText = "正在登录 Apple ID…"
+        busyText = "登录中…"
         errorMessage = nil
         cancelTwoFactor()
         AnisetteDataManager.shared.clearCache()
@@ -879,7 +879,7 @@ final class SideloadManager: ObservableObject {
     /// 避免自建 PKCS#12 被 Security 框架拒绝；password 仅作为 guest JITLess 模式标记。
     func ensureGuestSigningCertificate() async throws -> (certificateData: Data, privateKeyData: Data?, password: String) {
         guard let account = activeAccount else {
-            throw SideloadUserError("请先在侧载设置中登录 Apple ID。")
+            throw SideloadUserError("请先登录 Apple ID。")
         }
         let existingKeyStore: KeyStore? = {
             guard let file = account.certificateFileName,
@@ -891,7 +891,7 @@ final class SideloadManager: ObservableObject {
             keyStore = existingKeyStore
         } else {
             guard let auth = await freshAuthSession(for: account) else {
-                throw SideloadUserError("Apple ID 会话无效，请重新登录。")
+                throw SideloadUserError("会话已失效，请重新登录。")
             }
             let portal = DeveloperPortal()
             var team = Team(identifier: account.teamIdentifier,
@@ -921,10 +921,10 @@ final class SideloadManager: ObservableObject {
             keyStore = ensured.keyStore
         }
         guard let certificateData = keyStore.certificate.data, !certificateData.isEmpty else {
-            throw SideloadUserError("签名证书数据无效，请重新登录或重新导入证书。")
+            throw SideloadUserError("证书无效，请重新登录或导入证书。")
         }
         guard !keyStore.privateKey.isEmpty else {
-            throw SideloadUserError("签名私钥缺失，请重新登录或重新导入证书。")
+            throw SideloadUserError("缺少私钥，请重新登录或导入证书。")
         }
         return (certificateData, keyStore.privateKey, "gtgo-guest-identity")
     }
@@ -978,14 +978,14 @@ final class SideloadManager: ObservableObject {
     func deleteCertificate(_ cert: SideloadCertificateInfo) -> String? {
         guard cert.isImported else { return "只能删除手动导入的证书。" }
         if let account = activeAccount, account.certificateFileName == cert.fileName {
-            return "该证书正在被当前 Apple ID 使用，无法删除。"
+            return "当前账号正在使用该证书，无法删除。"
         }
         do {
             try SideloadStore.deleteCertificate(fileName: cert.fileName)
             reloadLocalCertificates()
             return nil
         } catch {
-            return "删除证书失败：\(error.localizedDescription)"
+            return "删除失败：\(error.localizedDescription)"
         }
     }
 
@@ -1003,7 +1003,7 @@ final class SideloadManager: ObservableObject {
             reloadLocalCertificates()
             return nil
         } catch {
-            return "证书无效（需为无密码 P12）：\(error.localizedDescription)"
+            return "证书无效（需无密码 P12）：\(error.localizedDescription)"
         }
     }
 
@@ -1057,8 +1057,8 @@ final class SideloadManager: ObservableObject {
         UserDefaults.standard.set(true, forKey: key)
         guard let top = Self.topViewController() else { return }
         let alert = UIAlertController(
-            title: "安装完成，首次使用请信任开发者证书",
-            message: "\(appName) 已安装。首次打开若提示「未受信任的开发者」，请到 设置 → 通用 → VPN 与设备管理 → 开发者 App，选择 \(account.appleID) 并点击「信任」。",
+            title: "安装完成，请信任开发者证书",
+            message: "\(appName) 已安装。如提示未受信任，请在 设置 → 通用 → VPN 与设备管理 信任 \(account.appleID)。",
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: "打开设置", style: .default) { _ in
@@ -1189,8 +1189,8 @@ final class SideloadManager: ObservableObject {
             var lines = [
                 "已安装：\(installedName)（\(installed.bundleIdentifier)）" + (matchCount > 1 ? "，共 \(matchCount) 个相关安装" : ""),
                 "",
-                "覆盖安装：沿用现有包名并保留原数据（推荐）",
-                "全新安装：使用新的 .GTGoXXXXXX 包名，创建空数据副本；原安装不变"
+                "覆盖安装：保留包名与数据（推荐）",
+                "全新安装：新包名与空数据，原安装保留"
             ]
             let alert = UIAlertController(title: "已安装相同应用", message: lines.joined(separator: "\n"), preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "覆盖安装", style: .default) { [weak self] _ in
@@ -1255,9 +1255,9 @@ final class SideloadManager: ObservableObject {
         guard !itemIDs.isEmpty else { return }
         guard activeAccount != nil, PairingStore.hasClassicPairing else {
             if let current = statusMessage, !current.isEmpty {
-                statusMessage = current + "；登录 Apple ID 并完成设备配对后点击安装"
+                statusMessage = current + "；登录账号并配对后安装"
             } else {
-                statusMessage = "登录 Apple ID 并完成设备配对后点击安装"
+                statusMessage = "登录账号并完成配对后安装"
             }
             return
         }
@@ -1298,7 +1298,7 @@ final class SideloadManager: ObservableObject {
     func importIPA(from source: URL, autoInstall: Bool = true) async -> Bool {
         guard !isBusy else { return false }
         isBusy = true
-        busyText = "正在读取 IPA…"
+        busyText = "读取 IPA…"
         errorMessage = nil
         defer {
             isBusy = false
@@ -1316,22 +1316,22 @@ final class SideloadManager: ObservableObject {
             if autoInstall { scheduleAutoInstall(for: [item.id]) }
             return true
         } catch {
-            errorMessage = "IPA 无效或读取失败：\(error.localizedDescription)"
+            errorMessage = "IPA 无效：\(error.localizedDescription)"
             return false
         }
     }
 
     /// 从 http(s) 链接下载 IPA，按包内 Info.plist 的真实 Bundle ID 识别并入库。
     func importIPAFromLink(_ raw: String, autoInstall: Bool = true) async -> String? {
-        guard !isBusy else { return "正在处理中，请稍后再试。" }
+        guard !isBusy else { return "正在处理，请稍后再试。" }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed),
               let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https" else {
-            return "请输入有效的 http(s) IPA 链接。"
+            return "请输入有效的 http(s) 链接。"
         }
         isBusy = true
-        busyText = "正在下载 IPA…"
+        busyText = "下载 IPA…"
         errorMessage = nil
         defer {
             isBusy = false
@@ -1346,7 +1346,7 @@ final class SideloadManager: ObservableObject {
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                 return "下载失败：HTTP \(http.statusCode)"
             }
-            busyText = "正在解析 IPA…"
+            busyText = "解析 IPA…"
             let info = try SideloadIPAInspector.inspect(tempURL)
             let item = try SideloadStore.importIPA(from: tempURL, info: info)
             library.insert(item, at: 0)
@@ -1356,7 +1356,7 @@ final class SideloadManager: ObservableObject {
             if autoInstall { scheduleAutoInstall(for: [item.id]) }
             return nil
         } catch {
-            return "IPA 无效或下载失败：\(error.localizedDescription)"
+            return "IPA 无效：\(error.localizedDescription)"
         }
     }
 
@@ -1396,12 +1396,12 @@ final class SideloadManager: ObservableObject {
         do {
             try SideloadStore.saveSources(updated)
         } catch {
-            throw AltStoreSourceError.requestFailed("保存软件源失败：\(error.localizedDescription)")
+            throw AltStoreSourceError.requestFailed("保存源失败：\(error.localizedDescription)")
         }
         sources = updated
         sourceFeeds[source.id] = feed
         sourceErrors[source.id] = nil
-        statusMessage = "已添加软件源：\(source.name)"
+        statusMessage = "已添加源：\(source.name)"
         return source
     }
 
@@ -1416,7 +1416,7 @@ final class SideloadManager: ObservableObject {
             let feed: AltStoreFeed
             if let localFileName = source.localFileName {
                 guard let data = SideloadStore.loadSourceFile(localFileName) else {
-                    throw AltStoreSourceError.requestFailed("本地软件源文件已丢失，请重新导入。")
+                    throw AltStoreSourceError.requestFailed("本地源文件已丢失，请重新导入。")
                 }
                 feed = try AltStoreSourceParser.parse(data: data, fallbackName: source.name)
             } else {
@@ -1457,12 +1457,12 @@ final class SideloadManager: ObservableObject {
             try SideloadStore.saveSources(updated)
         } catch {
             SideloadStore.deleteSourceFile(fileName)
-            throw AltStoreSourceError.requestFailed("保存软件源失败：\(error.localizedDescription)")
+            throw AltStoreSourceError.requestFailed("保存源失败：\(error.localizedDescription)")
         }
         sources = updated
         sourceFeeds[source.id] = feed
         sourceErrors[source.id] = nil
-        statusMessage = "已导入软件源：\(source.name)"
+        statusMessage = "已导入源：\(source.name)"
         return source
     }
 
@@ -1534,14 +1534,14 @@ final class SideloadManager: ObservableObject {
 
     /// 从软件源下载指定版本 IPA，按包内 Info.plist 校验 Bundle ID 与源声明一致后返回条目 ID，由调用方直接发起安装方式选择。
     func downloadSourceApp(app: AltStoreApp, version: AltStoreVersion, source: SideloadSource) async -> (itemID: UUID?, error: String?) {
-        guard !isBusy else { return (nil, "正在处理中，请稍后再试。") }
+        guard !isBusy else { return (nil, "正在处理，请稍后再试。") }
         guard let url = URL(string: version.downloadURL),
               let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https" else {
             return (nil, "下载链接无效。")
         }
         isBusy = true
-        busyText = "正在下载 \(app.name) \(version.version)…"
+        busyText = "下载 \(app.name) \(version.version)…"
         errorMessage = nil
         defer {
             isBusy = false
@@ -1556,10 +1556,10 @@ final class SideloadManager: ObservableObject {
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                 return (nil, "下载失败：HTTP \(http.statusCode)")
             }
-            busyText = "正在校验 IPA…"
+            busyText = "校验 IPA…"
             let info = try SideloadIPAInspector.inspect(tempURL)
             guard info.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame else {
-                return (nil, "IPA 包内 Bundle ID 为 \(info.bundleIdentifier)，与软件源声明的 \(app.bundleIdentifier) 不一致，已拒绝导入。")
+                return (nil, "Bundle ID 不一致（包内 \(info.bundleIdentifier) / 源 \(app.bundleIdentifier)），已拒绝。")
             }
             let item = try SideloadStore.importIPA(from: tempURL, info: info)
             library.insert(item, at: 0)
@@ -1569,10 +1569,10 @@ final class SideloadManager: ObservableObject {
             }).value {
                 AppIconStore.shared.storeIconData(iconData, for: item.bundleIdentifier)
             }
-            statusMessage = "已从 \(source.name) 下载 \(item.name) \(item.version)，请选择安装方式"
+            statusMessage = "已下载 \(item.name)，请选择安装方式"
             return (item.id, nil)
         } catch {
-            return (nil, "IPA 下载或读取失败：\(error.localizedDescription)")
+            return (nil, "IPA 无效：\(error.localizedDescription)")
         }
     }
 
@@ -1610,7 +1610,7 @@ final class SideloadManager: ObservableObject {
         if let item = libraryItem(matching: trimmed) {
             return await renewItem(id: item.id, silent: silent)
         }
-        let message = "未找到应用：\(appID)"
+        let message = "未找到：\(appID)"
         if !silent { errorMessage = message }
         appendRenewalLog(appName: appID, bundleIdentifier: appID, action: "指定续签",
                          success: false, message: message, silent: silent)
@@ -1627,11 +1627,11 @@ final class SideloadManager: ObservableObject {
     /// SideStore Refresh 等价：只下载并安装新的描述文件（misagent），不重签也不重装应用。
     func renewInstalledApp(_ app: InstalledDeviceApp, silent: Bool = false) async -> Bool {
         guard !isBusy else {
-            if !silent { errorMessage = "正在处理中，请稍后再试。" }
+            if !silent { errorMessage = "正在处理，请稍后再试。" }
             return false
         }
         isBusy = true
-        busyText = silent ? "正在自动续签…" : "正在更新描述文件…"
+        busyText = silent ? "自动续签…" : "更新描述文件…"
         if !silent { errorMessage = nil }
         defer {
             isBusy = false
@@ -1670,11 +1670,11 @@ final class SideloadManager: ObservableObject {
 
     func refreshSelfProfile(silent: Bool = false) async -> Bool {
         guard !isBusy else {
-            if !silent { errorMessage = "正在处理中，请稍后再试。" }
+            if !silent { errorMessage = "正在处理，请稍后再试。" }
             return false
         }
         isBusy = true
-        busyText = silent ? "正在自动续签…" : "正在更新描述文件…"
+        busyText = silent ? "自动续签…" : "更新描述文件…"
         if !silent { errorMessage = nil }
         defer {
             isBusy = false
@@ -1689,11 +1689,11 @@ final class SideloadManager: ObservableObject {
             return await renewSelf(silent: silent)
         }
         guard !isBusy else {
-            if !silent { errorMessage = "正在处理中，请稍后再试。" }
+            if !silent { errorMessage = "正在处理，请稍后再试。" }
             return false
         }
         isBusy = true
-        busyText = silent ? "正在自动续签…" : "正在重签名并安装…"
+        busyText = silent ? "自动续签…" : "重签并安装…"
         if !silent { errorMessage = nil }
         defer {
             isBusy = false
@@ -1708,7 +1708,7 @@ final class SideloadManager: ObservableObject {
             return await renewSelf(silent: false)
         }
         guard !isBusy else {
-            errorMessage = "正在处理中，请稍后再试。"
+            errorMessage = "正在处理，请稍后再试。"
             return false
         }
         if let item = library.first(where: { item in
@@ -1727,13 +1727,13 @@ final class SideloadManager: ObservableObject {
         let logAction = isSelfInstalledApp(app) ? "本机续签" : "更新描述文件"
         do {
             guard let account = accountForInstalledApp(app) else {
-                throw SideloadUserError("请先登录签名该应用的 Apple ID。")
+                throw SideloadUserError("请先登录签名账号。")
             }
             guard PairingStore.hasClassicPairing else {
-                throw SideloadUserError("免 VPN 直连需要经典配对文件，请在设置→设备配对导入。")
+                throw SideloadUserError("请先在设置 → 设备配对导入经典配对。")
             }
             guard let auth = await freshAuthSession(for: account) else {
-                throw SideloadUserError("Apple ID 会话无效，请重新登录。")
+                throw SideloadUserError("会话已失效，请重新登录。")
             }
             let portal = DeveloperPortal()
             var team = Team(identifier: account.teamIdentifier,
@@ -1775,10 +1775,10 @@ final class SideloadManager: ObservableObject {
                 session: auth.session,
                 portal: portal,
                 progress: { [weak self] text in
-                    Task { @MainActor in self?.busyText = "正在更新 \(app.name)：\(text)" }
+                    Task { @MainActor in self?.busyText = "\(app.name)：\(text)" }
                 }
             )
-            busyText = "正在安装新的描述文件…"
+            busyText = "安装描述文件…"
             try await SideloadDeviceEngine.installProvisioningProfiles(
                 refreshed.profiles.map(\.data),
                 pairingPath: pairingPath
@@ -1813,13 +1813,13 @@ final class SideloadManager: ObservableObject {
                 accounts[accountIndex].lastError = nil
                 try? SideloadStore.saveAccounts(accounts)
             }
-            statusMessage = "已续签 \(app.name)（仅更新描述文件）"
+            statusMessage = "已更新 \(app.name) 描述文件"
             appendRenewalLog(
                 appName: app.name,
                 bundleIdentifier: app.bundleIdentifier,
                 action: logAction,
                 success: true,
-                message: "仅更新描述文件，有效期至 \(renewalDateText(refreshed.main.expirationDate))",
+                message: "已更新描述文件，有效期至 \(renewalDateText(refreshed.main.expirationDate))",
                 silent: silent
             )
             rescheduleNotifications()
@@ -1851,16 +1851,16 @@ final class SideloadManager: ObservableObject {
         let logAction = "重签并安装"
         do {
             guard let account = accountForInstalledApp(app) else {
-                throw SideloadUserError("请先登录签名该应用的 Apple ID。")
+                throw SideloadUserError("请先登录签名账号。")
             }
             guard PairingStore.hasClassicPairing else {
-                throw SideloadUserError("免 VPN 直连需要经典配对文件，请在设置→设备配对导入。")
+                throw SideloadUserError("请先在设置 → 设备配对导入经典配对。")
             }
             guard let sourceURL = renewSourceURL(for: app) else {
-                throw SideloadUserError("未找到可用于续签的应用副本。请重新导入一次该应用的 IPA，之后可直接续签，无需再次提供安装包。")
+                throw SideloadUserError("未找到应用副本，请重新导入 IPA。")
             }
             guard let auth = await freshAuthSession(for: account) else {
-                throw SideloadUserError("Apple ID 会话无效，请重新登录。")
+                throw SideloadUserError("会话已失效，请重新登录。")
             }
             let portal = DeveloperPortal()
             var team = Team(identifier: account.teamIdentifier,
@@ -1926,7 +1926,7 @@ final class SideloadManager: ObservableObject {
                 explicitInstallChoice: true,
                 preserveBundleIdentifiers: true,
                 progress: { [weak self] text in
-                    Task { @MainActor in self?.busyText = "正在续签 \(app.name)：\(text)" }
+                    Task { @MainActor in self?.busyText = "\(app.name)：\(text)" }
                 }
             )
             if let idx = installedApps.firstIndex(where: {
@@ -2072,11 +2072,11 @@ final class SideloadManager: ObservableObject {
 
     func renewItem(id: UUID, silent: Bool = false) async -> Bool {
         guard !isBusy else {
-            if !silent { errorMessage = "正在处理中，请稍后再试。" }
+            if !silent { errorMessage = "正在处理，请稍后再试。" }
             return false
         }
         isBusy = true
-        busyText = silent ? "正在自动续签…" : "正在重签名并安装…"
+        busyText = silent ? "自动续签…" : "重签并安装…"
         if !silent { errorMessage = nil }
         defer {
             isBusy = false
@@ -2098,7 +2098,7 @@ final class SideloadManager: ObservableObject {
     @discardableResult
     func renewAll(force: Bool, silent: Bool) async -> Bool {
         guard !isBusy else {
-            if !silent { errorMessage = "正在处理中，请稍后再试。" }
+            if !silent { errorMessage = "正在处理，请稍后再试。" }
             return false
         }
         let ids = force
@@ -2112,7 +2112,7 @@ final class SideloadManager: ObservableObject {
         }
         let total = ids.count + extras.count + (includeSelf ? 1 : 0)
         isBusy = true
-        busyText = silent ? "正在自动续签 \(total) 个应用…" : "正在续签 \(total) 个应用…"
+        busyText = silent ? "后台续签 \(total) 个…" : "续签 \(total) 个应用…"
         if !silent { errorMessage = nil }
         defer {
             isBusy = false
@@ -2137,7 +2137,7 @@ final class SideloadManager: ObservableObject {
         }
         if silent && failed > 0, notificationsEnabled {
             postLocalNotification(title: "自动续签未完成",
-                                  body: "\(failed) 个应用续签失败，请打开侧载查看。",
+                                  body: "\(failed) 个续签失败，请打开 GT Go。",
                                   identifier: "sideload.auto.fail.\(UUID().uuidString)",
                                   userInfo: [:])
         }
@@ -2158,7 +2158,7 @@ final class SideloadManager: ObservableObject {
         var failed = 0
         if !ids.isEmpty || !extras.isEmpty {
             isBusy = true
-            busyText = "正在定时续签 \(ids.count + extras.count) 个应用…"
+            busyText = "后台续签 \(ids.count + extras.count) 个…"
             defer {
                 isBusy = false
                 busyText = nil
@@ -2181,7 +2181,7 @@ final class SideloadManager: ObservableObject {
         }
         if failed > 0, notificationsEnabled {
             postLocalNotification(title: "定时续签未完成",
-                                  body: "\(failed) 个应用续签失败，请打开侧载查看。",
+                                  body: "\(failed) 个续签失败，请打开 GT Go。",
                                   identifier: "sideload.scheduled.fail.\(UUID().uuidString)",
                                   userInfo: [:])
         }
@@ -2197,7 +2197,7 @@ final class SideloadManager: ObservableObject {
             if ok { success += 1 } else { failed += 1 }
         }
         if success > 0, !silent {
-            statusMessage = "已续签 \(success) 个应用" + (failed > 0 ? "，\(failed) 个失败" : "")
+            statusMessage = "已续签 \(success) 个" + (failed > 0 ? "，\(failed) 个失败" : "")
         }
         return (success, failed)
     }
@@ -2223,7 +2223,7 @@ final class SideloadManager: ObservableObject {
                 bundleIdentifier: item.bundleIdentifier,
                 action: "书库续签",
                 success: true,
-                message: "演示模式：已更新描述文件，有效期至 \(renewalDateText(item.expirationDate))",
+                message: "演示：已更新描述，有效期至 \(renewalDateText(item.expirationDate))",
                 silent: silent
             )
             rescheduleNotifications()
@@ -2244,7 +2244,7 @@ final class SideloadManager: ObservableObject {
                 throw SideloadUserError("请先登录 Apple ID。")
             }
             guard PairingStore.hasClassicPairing else {
-                throw SideloadUserError("免 VPN 直连需要经典配对文件，请在设置→设备配对导入。")
+                throw SideloadUserError("请先在设置 → 设备配对导入经典配对。")
             }
             return await tryRenewUsingDevice(item: item, index: index, account: account, silent: silent)
         } catch {
@@ -2275,7 +2275,7 @@ final class SideloadManager: ObservableObject {
         defer { SideloadDeviceEngine.closeCachedTunnel() }
         do {
             guard let auth = await freshAuthSession(for: account) else {
-                throw SideloadUserError("Apple ID 会话无效，请重新登录。")
+                throw SideloadUserError("会话已失效，请重新登录。")
             }
             let portal = DeveloperPortal()
             var team = Team(identifier: account.teamIdentifier,
@@ -2359,7 +2359,7 @@ final class SideloadManager: ObservableObject {
             let udid = try await SideloadDeviceEngine.fetchUDID(pairingPath: pairingPath)
             let ipaURL = try SideloadStore.ipaURL(for: item)
             guard FileManager.default.fileExists(atPath: ipaURL.path) else {
-                throw SideloadUserError("原始 IPA 文件已丢失，请重新导入。")
+                throw SideloadUserError("原始 IPA 已丢失，请重新导入。")
             }
             let result = try await SideloadSigningService.resignAndInstall(
                 item: item,
@@ -2379,7 +2379,7 @@ final class SideloadManager: ObservableObject {
                 preserveBundleIdentifiers: preservingInstalledBundleID,
                 progress: { text in
                     Task { @MainActor [weak self] in
-                        self?.busyText = "正在安装 \(item.name)：\(text)"
+                        self?.busyText = "\(item.name)：\(text)"
                     }
                 }
             )
@@ -2411,7 +2411,7 @@ final class SideloadManager: ObservableObject {
             }
             var doneMessage = silent ? "已自动续签 \(item.name)" : "已续签并安装 \(item.name)"
             if result.didRenameBundleIdentifier {
-                doneMessage += "（原包名被占用，已改用 \(result.signedBundleIdentifier)）"
+                doneMessage += "（原包名被占，已改用 \(result.signedBundleIdentifier)）"
             }
             statusMessage = doneMessage
             appendRenewalLog(
@@ -2967,7 +2967,7 @@ final class SideloadManager: ObservableObject {
         }
         apps.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         let error: String? = (entries.isEmpty && !lsAvailable)
-            ? "未检测到可读取的应用容器，请确认 hotd0g 载体与权限后重试"
+            ? "未找到可读容器，请检查 hotd0g 载体与权限。"
             : nil
         return (apps, error)
     }
@@ -4083,7 +4083,7 @@ final class SideloadManager: ObservableObject {
         }
         if !installed.isEmpty {
             guard PairingStore.hasClassicPairing else {
-                errorMessage = "卸载已安装应用需要经典配对文件，请先在设置→设备配对导入。"
+                errorMessage = "卸载需经典配对，请先在设置 → 设备配对导入。"
                 failed.append(contentsOf: installed.map(\.name))
                 return (removed, failed)
             }
@@ -4112,7 +4112,7 @@ final class SideloadManager: ObservableObject {
         guard app.isLeftoverData, !app.container.isEmpty else { return false }
         let sandbox = SandboxEscape.shared()
         guard sandbox.grantAccess(app.container) else {
-            errorMessage = "无法访问残留数据文件夹：\(sandbox.statusDescription)"
+            errorMessage = "无法访问残留数据：\(sandbox.statusDescription)"
             return false
         }
         let path = app.container
@@ -4241,7 +4241,7 @@ final class SideloadManager: ObservableObject {
             return false
         }
         guard !isBusy else {
-            errorMessage = "正在处理中，请稍后再试。"
+            errorMessage = "正在处理，请稍后再试。"
             return false
         }
         errorMessage = nil
@@ -4377,14 +4377,14 @@ final class SideloadManager: ObservableObject {
             return false
         }
         guard PairingStore.hasClassicPairing else {
-            let message = "自续签需要经典配对文件，请在设备配对中导入。"
+            let message = "请先在设备配对导入经典配对文件。"
             if !silent { errorMessage = message }
             appendRenewalLog(appName: "通广铁", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
                              success: false, message: message, silent: silent)
             return false
         }
         isBusy = true
-        busyText = "正在准备本机续签…"
+        busyText = "准备续签…"
         errorMessage = nil
         defer {
             isBusy = false
@@ -4393,7 +4393,7 @@ final class SideloadManager: ObservableObject {
         }
         do {
             guard let auth = await freshAuthSession(for: account) else {
-                throw SideloadUserError("Apple ID 会话无效，请重新登录。")
+                throw SideloadUserError("会话已失效，请重新登录。")
             }
             let portal = DeveloperPortal()
             var team = Team(identifier: account.teamIdentifier,
@@ -4426,7 +4426,7 @@ final class SideloadManager: ObservableObject {
             pruneDuplicateCertificates(keepingFileName: p12Name,
                                        serial: ensured.keyStore.certificate.serialNumberHex)
 
-            busyText = "正在获取 GT Go 安装包…"
+            busyText = "获取安装包…"
             guard let info = await AppUpdateService.shared.infoForSelfRenew(),
                   let rawURL = info.url, !rawURL.isEmpty,
                   let downloadURL = URL(string: AppUpdateService.shared.proxiedDownloadURL(rawURL)) else {
@@ -4440,7 +4440,7 @@ final class SideloadManager: ObservableObject {
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                 throw SideloadUserError("下载 GT Go 失败：HTTP \(http.statusCode)")
             }
-            busyText = "正在解析 GT Go 安装包…"
+            busyText = "解析安装包…"
             let ipaInfo = try SideloadIPAInspector.inspect(tempURL)
             guard ipaInfo.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame else {
                 throw SideloadUserError("下载的安装包不是通广铁（\(ipaInfo.bundleIdentifier)）。")
@@ -4460,7 +4460,7 @@ final class SideloadManager: ObservableObject {
                                      profileName: nil)
             let pairingPath = try PairingStore.fileURL().path
             let udid = try await SideloadDeviceEngine.fetchUDID(pairingPath: pairingPath)
-            busyText = "正在安装续签后的 GT Go（安装完成后会自动退出，重新打开桌面图标即可）…"
+            busyText = "安装中…"
             defaults.set(Date(), forKey: SideloadSettingsKeys.lastScheduledRun)
             SideloadRenewScheduler.scheduleIfNeeded()
             let result = try await SideloadSigningService.resignAndInstall(
@@ -4479,7 +4479,7 @@ final class SideloadManager: ObservableObject {
                 explicitInstallChoice: false,
                 preserveBundleIdentifiers: true,
                 progress: { [weak self] text in
-                    Task { @MainActor in self?.busyText = "正在续签本机 GT Go：\(text)" }
+                    Task { @MainActor in self?.busyText = text }
                 }
             )
             if let appIndex = installedApps.firstIndex(where: {
@@ -4488,13 +4488,13 @@ final class SideloadManager: ObservableObject {
                 installedApps[appIndex].profileExpiration = result.profile.expirationDate
                 try? SideloadStore.saveInstalledAppsCache(installedApps)
             }
-            statusMessage = "本机 GT Go 已续签，重新打开应用后生效。"
+            statusMessage = "已续签，重新打开生效。"
             appendRenewalLog(
                 appName: "通广铁",
                 bundleIdentifier: "com.ddh.GTGo",
                 action: "自续签",
                 success: true,
-                message: "已续签并安装，有效期至 \(renewalDateText(result.profile.expirationDate))，重新打开应用后生效",
+                message: "已续签并安装，有效期至 \(renewalDateText(result.profile.expirationDate))，重开生效",
                 silent: silent
             )
             return true
@@ -4786,7 +4786,7 @@ final class SideloadManager: ObservableObject {
                 action: "自动续签",
                 trigger: "自动续签",
                 success: false,
-                message: "免 VPN 直连需要经典配对文件，请在设置→设备配对导入。"
+                message: "请先在设置 → 设备配对导入经典配对。"
             )
         ]
         let demoAccount = SideloadAccount(

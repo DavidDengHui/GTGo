@@ -327,10 +327,10 @@ struct MapScreen: View {
     private var manualCellularBanner: some View {
         if NetworkStatus.cellularDataOn {
             bannerLine(model.isNavigating
-                       ? "数据开：暂停下发，关数据后恢复"
-                       : "数据开：暂停下发，关数据后恢复", color: BlinkTheme.danger)
+                       ? "数据开：暂停；关闭后恢复"
+                       : "数据开：暂停；关闭后恢复", color: BlinkTheme.danger)
         } else if model.isSimulating {
-            bannerLine("数据关：可连续改点，点恢复退出", color: BlinkTheme.warning)
+            bannerLine("数据关：可改点，点恢复退出", color: BlinkTheme.warning)
         }
     }
 
@@ -362,7 +362,7 @@ struct MapScreen: View {
                 .foregroundStyle(BlinkTheme.danger)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("下拉控制中心点按蜂窝数据图标")
+            Text("控制中心点按蜂窝数据图标")
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(.primary)
                 .multilineTextAlignment(.center)
@@ -429,9 +429,9 @@ struct MapScreen: View {
     }
 
     private var bannerSubtitle: String {
-        guard model.pairing.supportsDirectLink else { return "点按导入或本机配对（免 VPN）" }
+        guard model.pairing.supportsDirectLink else { return "点按配对（免 VPN）" }
         if !LocalLoopback.hasUsableInterface {
-            return "需连接 Wi-Fi 或开启个人热点"
+            return "需 Wi-Fi 或热点"
         }
         return "点按检测直连"
     }
@@ -703,12 +703,12 @@ struct MapScreen: View {
                 let response = try await MKLocalSearch(request: request).start()
                 guard !Task.isCancelled else { return }
                 results = Array(response.mapItems.prefix(8))
-                if results.isEmpty { searchMessage = "未找到地点，试试城市或坐标。" }
+                if results.isEmpty { searchMessage = "未找到，试试城市或坐标。" }
             } catch is CancellationError {
                 return
             } catch {
                 guard !Task.isCancelled else { return }
-                searchMessage = "搜索暂时不可用，请稍后重试。"
+                searchMessage = "搜索暂不可用。"
             }
             isSearching = false
         }
@@ -773,7 +773,7 @@ struct MapScreen: View {
         Task { @MainActor in
             let coordinate = await LocationRequester().locate()
             guard let coordinate else {
-                model.errorMessage = "无法定位，请允许通广铁使用定位。"
+                model.errorMessage = "请允许通广铁使用定位。"
                 return
             }
             select(coordinate, name: nil, focus: true)

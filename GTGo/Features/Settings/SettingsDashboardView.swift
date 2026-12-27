@@ -186,7 +186,7 @@ struct SettingsDashboardView: View {
         )) {
             Button("好", role: .cancel) {}
         } message: {
-            Text("请先卸载通过 GT Go 侧载的应用：\(blockedSideloadApps.joined(separator: "、"))。")
+            Text("请先卸载 GT Go 侧载的应用：\(blockedSideloadApps.joined(separator: "、"))。")
         }
     }
 
@@ -218,7 +218,7 @@ struct SettingsDashboardView: View {
         } header: {
             Text("设备")
         } footer: {
-            Text("位置与侧载共用经典配对，免 VPN 本机直连。")
+            Text("位置与侧载共用经典配对，直连不占 VPN。")
         }
     }
 
@@ -229,7 +229,7 @@ struct SettingsDashboardView: View {
             Button {
                 confirmRestart = true
             } label: {
-                Label("功能设置已修改，点击重启应用", systemImage: "exclamationmark.arrow.triangle.2.circlepath")
+                Label("设置已变更，需重启", systemImage: "exclamationmark.arrow.triangle.2.circlepath")
             }
         }
     }
@@ -315,7 +315,7 @@ struct SettingsDashboardView: View {
         } header: {
             Text("功能")
         } footer: {
-            Text("点箭头置顶，点击已启用行进入设置，修改后需重启。")
+            Text("点箭头置顶，点行进入设置；修改后重启。")
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

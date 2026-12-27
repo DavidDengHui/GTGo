@@ -9,7 +9,7 @@ struct SavedPlacesView: View {
         CompatNavigationStack {
             List {
                 if model.favorites.isEmpty {
-                    EmptyHint(symbol: "star", title: "还没有收藏", message: "在主界面点星标即可收藏地点。")
+                    EmptyHint(symbol: "star", title: "还没有收藏", message: "在主界面点星标收藏地点。")
                 } else {
                     ForEach(model.favorites) { place in
                         Button {

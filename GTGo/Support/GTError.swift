@@ -18,11 +18,11 @@ enum GTError: LocalizedError {
         case .noAccess:
             return "尚未授权访问广铁通文件。"
         case .resourceMissing:
-            return "未找到 Resource，请重新选择目录。"
+            return "未找到 Resource，请重选目录。"
         case .chatFolderMissing:
             return "未找到聊天文件夹。"
         case .emptyChatFolder(let name):
-            return "“\(name)”中没有可分享文件。"
+            return "“\(name)”无可分享文件。"
         case .noProcessFile:
             return "未找到流程附件。"
         case .noImage:

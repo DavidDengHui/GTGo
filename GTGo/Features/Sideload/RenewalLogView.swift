@@ -13,7 +13,7 @@ struct RenewalLogView: View {
             if entries.isEmpty {
                 EmptyHint(symbol: "doc.text.magnifyingglass",
                           title: "暂无续签日志",
-                          message: "手动、自动或定时续签后会在这里记录结果。")
+                          message: "记录手动、自动与定时续签结果。")
             } else {
                 List {
                     Section {
@@ -23,7 +23,7 @@ struct RenewalLogView: View {
                     } header: {
                         Text("续签记录（\(entries.count)）")
                     } footer: {
-                        Text("最多保留 300 条；自动与定时续签也会记录。")
+                        Text("最多 300 条，含自动与定时续签。")
                     }
                 }
                 .listStyle(.insetGrouped)
@@ -46,7 +46,7 @@ struct RenewalLogView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("将删除全部 \(entries.count) 条续签记录，且无法恢复。")
+            Text("删除全部 \(entries.count) 条记录，无法恢复。")
         }
     }
 

@@ -20,24 +20,24 @@ enum DeviceLinkError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .pairingMissing:
-            return "请先导入经典配对文件或完成本机配对。"
+            return "请先导入经典配对或完成本机配对。"
         case .classicPairingRequired:
-            return "当前配对文件只有 RPPairing 记录；免 VPN 直连需要经典配对文件（.mobiledevicepairing 或 .plist）。"
+            return "仅有 RPPairing；直连需经典配对文件。"
         case .noLocalInterface:
-            return "本机直连需要连接 Wi-Fi 或开启个人热点。"
+            return "请连接 Wi-Fi 或热点。"
         case .step(let operation, let error):
             let message = error.message
             if message.contains("InvalidHostID") {
-                return "配对记录未被本机信任，请重新导入经典配对文件。"
+                return "配对未被信任，请重新导入经典配对。"
             }
             if message.contains("GetProhibited") {
-                return "本机系统禁止直接生成经典配对，请导入电脑或侧载工具生成的经典配对文件。"
+                return "本机无法生成经典配对，请从电脑或侧载工具导入。"
             }
             if message.contains("UserDeniedPairing") {
                 return "已在设备上取消配对。"
             }
             if message.contains("PairingDialogResponsePending") {
-                return "请在设备上确认信任并保持解锁。"
+                return "请在设备上信任并保持解锁。"
             }
             if message.contains("PasswordProtected") || message.contains("DeviceLocked") {
                 return "设备已锁定，请解锁后重试。"
@@ -161,14 +161,14 @@ final class DirectDeviceTunnel {
         var serviceTLS = false
         try "com.apple.internal.devicecompute.CoreDeviceProxy".withCString { identifier in
             try DirectFFI.check(lockdownd_start_service(client, identifier, &servicePort, &serviceTLS),
-                                "启动 CoreDeviceProxy 服务")
+                                "启动 CoreDeviceProxy")
         }
-        let proxyFd = try openLoopback(port: servicePort, operation: "连接 CoreDeviceProxy 服务")
+        let proxyFd = try openLoopback(port: servicePort, operation: "连接 CoreDeviceProxy")
         let proxyDevice = try makeIdevice(fd: proxyFd, label: "\(label)-proxy")
         if serviceTLS {
             do {
                 try DirectFFI.check(idevice_start_session(proxyDevice, pairingFile, false),
-                                    "建立 CoreDeviceProxy 加密会话")
+                                    "建立加密会话")
             } catch {
                 idevice_free(proxyDevice)
                 throw error
@@ -176,9 +176,9 @@ final class DirectDeviceTunnel {
         }
 
         var proxy: OpaquePointer?
-        try DirectFFI.check(core_device_proxy_new(proxyDevice, &proxy), "建立 CoreDeviceProxy 通道")
+        try DirectFFI.check(core_device_proxy_new(proxyDevice, &proxy), "建立通道")
         guard let proxy else {
-            throw DeviceLinkError.failed("CoreDeviceProxy 未返回通道。")
+            throw DeviceLinkError.failed("未返回通道。")
         }
         var proxyOwned = true
         defer { if proxyOwned { core_device_proxy_free(proxy) } }
@@ -192,7 +192,7 @@ final class DirectDeviceTunnel {
         try DirectFFI.check(core_device_proxy_create_tcp_adapter(proxy, &adapter),
                             "创建开发者服务适配器")
         guard let adapter else {
-            throw DeviceLinkError.failed("CoreDeviceProxy 未返回适配器。")
+            throw DeviceLinkError.failed("未返回适配器。")
         }
         var adapterOwned = true
         defer { if adapterOwned { adapter_free(adapter) } }
@@ -240,7 +240,7 @@ final class DirectDeviceTunnel {
         }
         try DirectFFI.check(pairError, "发起本机经典配对")
         guard let pairingFile else {
-            throw DeviceLinkError.failed("本机经典配对未返回配对记录。")
+            throw DeviceLinkError.failed("未返回配对记录。")
         }
         defer { idevice_pairing_file_free(pairingFile) }
         return try PairingStore.serializeClassic(pairingFile)

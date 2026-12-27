@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.22.1-beta.225",
+              "buildVersion": "225",
+              "date": "2026-12-27T15:05:00Z",
+              "size": 7186926,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.22.1-beta.225/GTGo-beta-6.22.1-225.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.22.1-beta.225/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 精简全应用界面说明、设置页脚、快捷指令与续签/安装提示。\n- 软件更新不再重复显示同一进度，仅保留遮罩与「安装中…」。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.22.0-beta.224",
               "buildVersion": "224",
               "date": "2026-12-27T14:18:00Z",

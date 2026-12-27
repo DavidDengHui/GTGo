@@ -27,9 +27,9 @@ enum HotdogSupport {
     static func probeText(code: Int, detail: String?) -> String {
         switch code {
         case 0: return "Siri 快捷指令服务正常"
-        case 1: return "服务未运行：请重启设备后再试"
-        case 2: return "服务无响应：请重启设备后再试"
-        case 3: return "连接被拒绝，请重启设备后重试"
+        case 1: return "服务未运行，请重启设备"
+        case 2: return "服务无响应，请重启设备"
+        case 3: return "连接被拒，请重启设备"
         default: return "未知状态" + (detail.map { "（\($0)）" } ?? "")
         }
     }

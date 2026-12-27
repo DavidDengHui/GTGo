@@ -67,17 +67,17 @@ final class PairingService: ObservableObject {
             return
         }
         guard !AppEnvironment.isLiveContainer, UIApplication.shared.canOpenURL(Self.sideStorePairingURL) else {
-            status = "未检测到 SideStore；可使用本机自动配对或导入配对文件。"
+            status = "未检测到 SideStore，可本机配对或导入文件。"
             return
         }
         awaitingSideStore = true
         sideStoreRequestedAt = Date()
-        status = "正在从 SideStore 获取配对…"
+        status = "从 SideStore 获取配对…"
         UIApplication.shared.open(Self.sideStorePairingURL) { [weak self] opened in
             Task { @MainActor in
                 guard let self, !opened else { return }
                 self.awaitingSideStore = false
-                self.status = "无法打开 SideStore；可使用本机自动配对或导入配对文件。"
+                self.status = "无法打开 SideStore，可本机配对或导入文件。"
             }
         }
         Task { @MainActor [weak self] in
@@ -86,7 +86,7 @@ final class PairingService: ObservableObject {
                   let at = self.sideStoreRequestedAt,
                   Date().timeIntervalSince(at) >= 14 else { return }
             self.awaitingSideStore = false
-            self.status = "未收到 SideStore 配对文件；可重试或使用本机自动配对。"
+            self.status = "未收到配对文件，可重试或本机配对。"
         }
     }
 
@@ -106,7 +106,7 @@ final class PairingService: ObservableObject {
     func startLocalRPPairing() {
         guard !isBusy else { return }
         guard #available(iOS 27.0, *) else {
-            status = "本机系统配对需 iOS 27（仅生成 RPPairing）；免 VPN 直连请从 SideStore 获取或导入经典配对文件。"
+            status = "本机配对仅生成 RPPairing；直连请用 SideStore 或导入经典配对。"
             return
         }
         guard NetworkStatus.hasWiFiAddress else {
@@ -141,7 +141,7 @@ final class PairingService: ObservableObject {
     func startClassicPairing() {
         guard !isBusy else { return }
         guard LocalLoopback.hasUsableInterface else {
-            status = "本机配对需要连接 Wi-Fi 或开启个人热点。"
+            status = "本机配对需 Wi-Fi 或热点。"
             return
         }
         do { _ = try PairingStore.fileURL() } catch {
@@ -151,7 +151,7 @@ final class PairingService: ObservableObject {
         isBusy = true
         mode = .classicPairing
         cancelled = false
-        status = "请解锁设备并确认系统配对信任"
+        status = "请解锁并确认系统配对信任"
         UIApplication.shared.isIdleTimerDisabled = true
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "GTGo classic pairing") { [weak self] in
             self?.cancel()
@@ -278,7 +278,7 @@ final class PairingService: ObservableObject {
         if pairingKind.hasLockdown {
             status = "已从\(source)导入经典配对"
         } else {
-            status = "已保存 RPPairing；免 VPN 直连需从 SideStore 获取或导入经典配对"
+            status = "已保存 RPPairing；直连需经典配对"
         }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         return true
@@ -291,14 +291,14 @@ final class PairingService: ObservableObject {
             authTag: authTag, version: version, minimumVersion: minimumVersion) { [weak self] in
                 guard let self else { return }
                 self.cancel()
-                self.status = "广播失败，请允许本地网络权限。"
+                self.status = "广播失败，请允许本地网络。"
             }
         status = "请在系统配对页选择通广铁"
     }
 
     fileprivate func connected() {
         guard isBusy, !cancelled, mode == .localRPPairing else { return }
-        status = "设备已连接，请先输入设备锁屏密码"
+        status = "设备已连接，请输入锁屏密码"
     }
 
     fileprivate func showPIN(_ value: String) {
@@ -331,8 +331,8 @@ final class PairingService: ObservableObject {
                 pairingKind = PairingStore.kind()
                 hasPairing = pairingKind.isUsable
                 status = pairingKind.hasLockdown
-                    ? "经典配对已完成，请检测直连。"
-                    : "本机配对已完成（RPPairing）；免 VPN 直连请从 SideStore 获取经典配对"
+                    ? "经典配对完成，请检测直连。"
+                    : "已生成 RPPairing；直连请获取经典配对"
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } catch {
                 status = FakeLocationError.pairingSaveFailed.localizedDescription
@@ -359,7 +359,7 @@ final class PairingService: ObservableObject {
                 pairingKind = PairingStore.kind()
                 hasPairing = pairingKind.hasLockdown
                 status = pairingKind.hasLockdown
-                    ? "经典配对已完成，请检测直连。"
+                    ? "经典配对完成，请检测直连。"
                     : "配对文件已保存。"
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } catch {

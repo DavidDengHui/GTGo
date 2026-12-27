@@ -28,7 +28,7 @@ struct FileSettingsView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("只删除收藏记录，不影响文件。")
+            Text("仅删除记录，不影响文件。")
         }
     }
 }

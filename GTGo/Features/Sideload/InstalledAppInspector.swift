@@ -374,7 +374,7 @@ struct InstalledAppBundleBrowserView: View {
                     Image(systemName: "folder.badge.questionmark")
                         .font(.system(size: 34, weight: .semibold))
                         .foregroundStyle(.secondary)
-                    Text("无法访问应用包内容：\(SandboxEscape.shared().statusDescription)")
+                    Text("无法访问应用包：\(SandboxEscape.shared().statusDescription)")
                         .font(.subheadline)
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)

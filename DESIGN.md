@@ -106,6 +106,12 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.22.1 全应用文案精简与自更新提示去重
+
+- 软件更新：`UpdateSheetView` 安装中移除卡片内的重复状态行，按钮改为「安装中…」，详细阶段只保留全局 `UpdateInstallingOverlay`；`AppUpdateService` 同步精简准备更新、打开安装器与安装器选择提示。
+- 本机续签：`SideloadManager.renewSelf` 阶段提示压缩为「准备续签 / 获取安装包 / 解析安装包 / 安装中」，`SideloadSigningService`、`SideloadDeviceEngine` 与续签状态/日志文案统一缩短。
+- 全应用：精简侧载、子应用、位置、设置、存储、浏览器、人资、快捷指令与错误提示中冗长说明，保留必要操作信息与 UI 测试依赖文案。
+
 ### 6.22.0 目录入口合并、应用组访问、商店字段清理与列表性能
 
 - 浏览文件入口：`DeviceFilesRootView` 将四个核心容器、异步检测可访问的系统目录（设备媒体 Media、系统与用户数据 Library、用户数据 mobile、应用与共享容器 Containers、应用包 Bundle/Application、系统数据 Data/System、系统应用组 Shared/SystemGroup、应用包与系统容器 containers）与「整机根目录（/）」合并在同一「目录」分组，整机根目录固定最后；`DeviceStorageService.canBrowseDirectory` 用 `wq_list`/LaunchServices 应用组检测，访问不到的目录不显示，页脚不再显示原始 hotd0g 错误日志。

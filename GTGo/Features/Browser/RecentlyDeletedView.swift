@@ -10,7 +10,7 @@ struct RecentlyDeletedView: View {
     var body: some View {
         Group {
             if model.backups.items.isEmpty {
-                EmptyHint(symbol: "trash", title: "最近删除为空", message: "删除的文件会先保存在这里，可随时恢复。")
+                EmptyHint(symbol: "trash", title: "最近删除为空", message: "删除的文件保存在这里，可恢复。")
             } else {
                 List {
                     Section {
@@ -18,7 +18,7 @@ struct RecentlyDeletedView: View {
                             row(record)
                         }
                     } footer: {
-                        Text("删除和覆盖前的备份会保留，恢复后可继续使用；彻底删除后无法恢复。")
+                        Text("备份保留至彻底删除；彻底删除不可恢复。")
                     }
                 }
                 .listStyle(.insetGrouped)
@@ -61,7 +61,7 @@ struct RecentlyDeletedView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("所有备份将被永久删除，无法恢复。")
+            Text("所有备份将永久删除。")
         }
         .task {
             model.backups.reload()

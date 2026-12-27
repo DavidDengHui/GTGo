@@ -43,7 +43,7 @@ struct BundleIDConfirmationView: View {
                 Text("「\(appName)」")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Text("可编辑 Bundle ID；也可以勾选下方快捷尾缀，把带团队尾缀的包名填入输入框，再手动点「确认安装」。")
+                Text("可编辑 Bundle ID，或勾选快捷尾缀填入输入框。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -77,7 +77,7 @@ struct BundleIDConfirmationView: View {
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
-                            Text("勾选后仅更新输入框，不会自动开始安装。")
+                            Text("勾选仅更新输入框，仍需手动确认。")
                                 .font(.caption2)
                                 .foregroundStyle(.tertiary)
                         }

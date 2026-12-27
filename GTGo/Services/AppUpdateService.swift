@@ -132,7 +132,7 @@ final class AppUpdateService: ObservableObject {
     @Published var state: CheckState = .idle
     @Published var updatePrompt: UpdatePrompt?
     @Published private(set) var isInstalling = false
-    @Published private(set) var installStatusText = "正在更新中…"
+    @Published private(set) var installStatusText = "更新中…"
     private(set) var latestUpdate: UpdateInfo?
     /// AltStore 源中的最新正式版与测试版候选，按「采用测试版本」开关选择最新展示。
     private var latestFormalUpdate: UpdateInfo?
@@ -676,7 +676,7 @@ final class AppUpdateService: ObservableObject {
     /// 使用 GT Go 内置侧载能力下载 appcast IPA、重签并覆盖安装自身。
     @MainActor
     private func runSelfUpdate(rawURL: String, downloadURLString: String) {
-        beginInstall("正在准备 GT Go 自更新…")
+        beginInstall("准备更新…")
         Task { @MainActor in
             let progressTask = Task { @MainActor in
                 while !Task.isCancelled {
@@ -690,16 +690,16 @@ final class AppUpdateService: ObservableObject {
             progressTask.cancel()
             endInstall()
             if ok {
-                let message = SideloadManager.shared.statusMessage ?? "已安装新版本，请重新打开应用后生效。"
-                let alert = UIAlertController(title: "更新完成", message: message, preferredStyle: .alert)
+                let message = SideloadManager.shared.statusMessage ?? "已更新，重新打开生效。"
+                let alert = UIAlertController(title: "已更新", message: message, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: "好", style: .default))
                 if let top = Self.topViewController() {
                     top.present(alert, animated: true)
                 }
             } else {
-                let message = SideloadManager.shared.errorMessage ?? "GT Go 自更新失败。"
+                let message = SideloadManager.shared.errorMessage ?? "更新失败。"
                 SideloadManager.shared.errorMessage = nil
-                self.failInstall(title: "GT Go 自更新失败",
+                self.failInstall(title: "更新失败",
                                  message: message,
                                  downloadURL: downloadURLString,
                                  retry: { [weak self] in self?.install(ipaURLString: rawURL) })
@@ -711,7 +711,7 @@ final class AppUpdateService: ObservableObject {
     private func performInstall(channel: (title: String, url: URL, kind: InstallKind, ipa: String), ipaURLString: String) {
         switch channel.kind {
         case .direct:
-            beginInstall("正在打开安装器…")
+            beginInstall("打开安装器…")
             UIApplication.shared.open(channel.url, options: [:]) { [weak self] opened in
                 Task { @MainActor in
                     guard let self else { return }
@@ -719,7 +719,7 @@ final class AppUpdateService: ObservableObject {
                     if !opened {
                         self.failInstall(
                             title: "无法打开安装器",
-                            message: "请确认已安装 \(channel.title)。",
+                            message: "请先安装 \(channel.title)。",
                             downloadURL: ipaURLString,
                             retry: { [weak self] in self?.performInstall(channel: channel, ipaURLString: ipaURLString) }
                         )
@@ -738,10 +738,10 @@ final class AppUpdateService: ObservableObject {
             return
         }
         let alert = UIAlertController(title: "选择安装方式",
-                                      message: "检测到 \(channels.count) 个侧载工具，请选择用哪个安装新版本",
+                                      message: "选择安装工具（共 \(channels.count) 个）",
                                       preferredStyle: .actionSheet)
         for channel in channels {
-            alert.addAction(UIAlertAction(title: "使用 \(channel.title) 安装", style: .default) { _ in
+            alert.addAction(UIAlertAction(title: "\(channel.title)", style: .default) { _ in
                 Task { @MainActor in self.performInstall(channel: channel, ipaURLString: ipaURLString) }
             })
         }
@@ -779,7 +779,7 @@ final class AppUpdateService: ObservableObject {
     @MainActor
     private func endInstall() {
         isInstalling = false
-        installStatusText = "正在更新中…"
+        installStatusText = "更新中…"
         UpdateInstallingOverlay.shared.hide()
     }
 

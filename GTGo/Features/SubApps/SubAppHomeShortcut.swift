@@ -117,7 +117,7 @@ final class SubAppShortcutPresenter: NSObject, SFSafariViewControllerDelegate {
     static func presentModeChooser(for app: SubAppRecord) {
         guard let top = topViewController() else { return }
         let alert = UIAlertController(title: "添加到主屏幕",
-                                      message: "为「\(app.name)」选择桌面图标的启动方式",
+                                      message: "选择启动方式",
                                       preferredStyle: .alert)
         for mode in [SubAppLaunchMode.window, .fullscreen] {
             alert.addAction(UIAlertAction(title: mode.title, style: .default, handler: { _ in
@@ -126,7 +126,7 @@ final class SubAppShortcutPresenter: NSObject, SFSafariViewControllerDelegate {
                     if let url = SubAppHomeShortcut.makeProfile(for: app, mode: mode) {
                         present(url)
                     } else {
-                        SubAppShortcutPresenter.showError("无法生成桌面快捷方式描述文件。")
+                        SubAppShortcutPresenter.showError("无法生成描述文件。")
                     }
                 }
             }))
@@ -236,7 +236,7 @@ enum SubAppHomeShortcut {
         ]
         guard let launchURL = components.string else { return nil }
 
-        let description = "在桌面添加「\(app.name)」图标，点击后由 GT Go 以\(mode.title)启动子应用。"
+        let description = "桌面图标由 GT Go 以\(mode.title)启动「\(app.name)」。"
         var webClip: [String: Any] = [
             "PayloadType": "com.apple.webClip.managed",
             "PayloadIdentifier": app.bundleIdentifier,

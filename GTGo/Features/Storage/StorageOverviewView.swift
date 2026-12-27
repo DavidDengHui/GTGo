@@ -42,7 +42,7 @@ struct StorageOverviewView: View {
                             .multilineTextAlignment(.center)
                             .lineLimit(2)
                     } else {
-                        Text("扫描所有应用与扩展的 Library/Caches 和 tmp")
+                        Text("扫描应用与扩展的 Caches 和 tmp")
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                     }
@@ -86,7 +86,7 @@ struct StorageOverviewView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("将清理 \(selectedItems.count) 个应用的缓存，预计释放 \(Format.bytes(selectedBytes))。只删除 Library/Caches 与 tmp 中的内容，不影响应用数据与文稿。")
+            Text("清理 \(selectedItems.count) 个应用缓存，预计释放 \(Format.bytes(selectedBytes))；不影响数据。")
         }
         .alert("清理完成", isPresented: Binding(
             get: { cleanResult != nil },
@@ -109,7 +109,7 @@ struct StorageOverviewView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
-                    Text("已扫描 \(scannedContainers) 个应用/扩展容器" + (failedContainers > 0 ? " · \(failedContainers) 个部分受限" : ""))
+                    Text("已扫描 \(scannedContainers) 个容器" + (failedContainers > 0 ? " · \(failedContainers) 个受限" : ""))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     HStack(spacing: 10) {
@@ -133,7 +133,7 @@ struct StorageOverviewView: View {
             } header: {
                 Text("整机应用缓存")
             } footer: {
-                Text("统一扫描所有应用与扩展的 Library/Caches 与 tmp；GT Go 自身缓存已自动保护。")
+                Text("扫描 Caches 与 tmp，自动跳过 GT Go。")
             }
 
             Section {
@@ -229,7 +229,7 @@ struct StorageOverviewView: View {
                 }
                 .disabled(selected.isEmpty || isCleaning)
             } footer: {
-                Text("清理时只删除缓存目录内的内容，保留目录本身；正在运行的应用可能拒绝部分文件，将在结果中提示。")
+                Text("仅清空内容，保留目录；运行中应用可能部分失败。")
             }
 
             Section("广铁通文件") {
@@ -297,9 +297,9 @@ struct StorageOverviewView: View {
         }.value
         isCleaning = false
         await load()
-        var text = "已清理 \(result.removedItems) 项缓存，释放 \(Format.bytes(result.freedBytes))。"
+        var text = "已清理 \(result.removedItems) 项，释放 \(Format.bytes(result.freedBytes))。"
         if result.failedDirectories > 0 {
-            text += " 有 \(result.failedDirectories) 个缓存目录的部分文件无法删除。"
+            text += " \(result.failedDirectories) 个目录部分文件无法删除。"
         }
         cleanResult = text
     }

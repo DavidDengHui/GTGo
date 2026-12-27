@@ -468,7 +468,7 @@ final class AppModel: ObservableObject {
             dataVersion += 1
             alert = AlertPayload(
                 title: "清理完成",
-                message: "已清理下载缓存，释放 \(Format.bytes(result.removedBytes))。"
+                message: "已清下载缓存，释放 \(Format.bytes(result.removedBytes))。"
             )
             return result
         } catch {
@@ -488,7 +488,7 @@ final class AppModel: ObservableObject {
             dataVersion += 1
             alert = AlertPayload(
                 title: "清理完成",
-                message: "已清空运行缓存，释放 \(Format.bytes(result.removedBytes))。"
+                message: "已清运行缓存，释放 \(Format.bytes(result.removedBytes))。"
             )
             return result
         } catch {

@@ -121,7 +121,7 @@ enum SideloadDeviceEngine {
             guard let client else { throw SideloadDeviceError.serviceFailed("连接描述文件服务", "未返回客户端") }
             defer { misagent_client_free(client) }
             for (index, data) in profiles.enumerated() {
-                progress?("正在更新描述文件 \(index + 1)/\(profiles.count)…")
+                progress?("更新描述文件 \(index + 1)/\(profiles.count)…")
                 try data.withUnsafeBytes { raw in
                     let base = raw.bindMemory(to: UInt8.self).baseAddress
                     try check(misagent_install(client, base, data.count), "安装描述文件")
@@ -147,7 +147,7 @@ enum SideloadDeviceEngine {
             guard let client else { throw SideloadDeviceError.serviceFailed("连接安装服务", "未返回客户端") }
             defer { installation_proxy_client_free(client) }
             for (index, bundleID) in bundleIDs.enumerated() {
-                progress?("正在卸载 \(index + 1)/\(bundleIDs.count)…")
+                progress?("卸载 \(index + 1)/\(bundleIDs.count)…")
                 try bundleID.withCString { pointer in
                     try check(installation_proxy_uninstall(client, pointer, nil), "卸载应用")
                 }
@@ -240,7 +240,7 @@ enum SideloadDeviceEngine {
             let uploadedMB = Double(uploadedBytes) / 1_048_576
             let totalMB = Double(totalBytes) / 1_048_576
             lock.unlock()
-            let text = String(format: "正在上传安装包… %d%%（%.1f / %.1f MB）", percent, uploadedMB, totalMB)
+            let text = String(format: "上传 %d%%（%.1f/%.1f MB）", percent, uploadedMB, totalMB)
             progress?(text)
         }
 
@@ -272,8 +272,8 @@ enum SideloadDeviceEngine {
         let files = entries.filter { !$0.isDirectory }
         let totalBytes = files.reduce(Int64(0)) { $0 + $1.size }
         let totalMB = Double(max(1, totalBytes)) / 1_048_576
-        progress?("正在准备安装包…")
-        progress?(String(format: "正在上传安装包… 0%%（0.0 / %.1f MB）", totalMB))
+        progress?("准备安装…")
+        progress?(String(format: "上传 0%%（0.0/%.1f MB）", totalMB))
 
         // 与 siboot 一致：单条 AFC 连接顺序上传，减少同时多流写入的变量；
         // 安装/续签流程内隧道与心跳持久复用（见 acquireTunnel），不会再反复重启心跳。
@@ -305,7 +305,7 @@ enum SideloadDeviceEngine {
             let remotePath = "\(remoteRoot)/\(entry.relative)"
             let remoteSize = try remoteFileSize(client: client, remotePath: remotePath)
             guard remoteSize == entry.size else {
-                throw SideloadDeviceError.serviceFailed("上传安装包", "文件校验不一致：\(entry.relative)（设备 \(remoteSize)/\(entry.size) 字节）")
+                throw SideloadDeviceError.serviceFailed("上传安装包", "校验不一致：\(entry.relative)（远端/本地 \(remoteSize)/\(entry.size)）")
             }
         }
     }
@@ -360,9 +360,9 @@ enum SideloadDeviceEngine {
         }
         defer { if let options { plist_free(options) } }
 
-        progress?("正在安装应用…")
+        progress?("安装中…")
         let box = InstallProgressBox { percent in
-            progress?("正在安装应用… \(min(100, max(0, percent)))%")
+            progress?("安装中 \(min(100, max(0, percent)))%")
         }
         let context = Unmanaged.passUnretained(box).toOpaque()
         do {
@@ -376,10 +376,10 @@ enum SideloadDeviceEngine {
         } catch let error as SideloadDeviceError {
             let text = error.localizedDescription.lowercased()
             if text.contains("maximum number of installed apps") || text.contains("maximum number of apps for free development profiles") {
-                throw SideloadUserError("该设备已安装 3 个免费账号签名的应用，请先删除一个后重试。")
+                throw SideloadUserError("免费签名应用已满 3 个，请先删除一个。")
             }
             if text.contains("0xe8008015") || text.contains("provisioning") {
-                throw SideloadUserError("设备拒绝了描述文件，请确认设备已注册到描述文件并重试。")
+                throw SideloadUserError("设备拒绝描述文件，请确认设备已注册后重试。")
             }
             throw error
         }

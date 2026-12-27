@@ -64,7 +64,7 @@ struct WiFiShareView: View {
                     } else {
                         EmptyHint(symbol: "wifi",
                                   title: server.statusText,
-                                  message: "请确认设备已连接 Wi-Fi，且允许访问本地网络。")
+                                  message: "请连接 Wi-Fi 并允许本地网络。")
                     }
                 } header: {
                     Text("共享地址")
@@ -89,7 +89,7 @@ struct WiFiShareView: View {
                 } header: {
                     Text("操作")
                 } footer: {
-                    Text("同一 Wi-Fi 下的设备可用浏览器访问、下载文件并上传到当前文件夹。连接未加密，仅在可信网络使用。")
+                    Text("同一 Wi-Fi 可浏览、下载和上传文件；连接未加密，仅用于可信网络。")
                 }
 
                 Section("共享文件夹") {

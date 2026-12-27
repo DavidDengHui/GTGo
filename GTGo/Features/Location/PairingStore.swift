@@ -15,8 +15,8 @@ struct PairingFileKind: Equatable, Sendable {
 
     var summary: String {
         if hasLockdown && hasRemotePairing { return "经典 + RPPairing 配对" }
-        if hasLockdown { return "经典配对（免 VPN 直连）" }
-        if hasRemotePairing { return "仅 RPPairing（需导入经典配对）" }
+        if hasLockdown { return "经典配对（免 VPN）" }
+        if hasRemotePairing { return "仅 RPPairing（需经典配对）" }
         return "尚未配对"
     }
 

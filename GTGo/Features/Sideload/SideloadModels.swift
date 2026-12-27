@@ -235,10 +235,10 @@ enum SideloadAnisetteMode: String, CaseIterable, Identifiable, Sendable {
 
     var footer: String {
         switch self {
-        case .automatic: return "自动拉取服务器列表并故障转移。"
-        case .manual: return "从推荐列表中选择一个 Anisette 服务器。"
-        case .custom: return "填写自定义 HTTP(S) Anisette 服务器地址。"
-        case .local: return "仅使用本机 ADI 组件（首次需联网下载组件），不请求远程 Anisette 服务器。"
+        case .automatic: return "自动拉取并故障转移。"
+        case .manual: return "从推荐列表选择服务器。"
+        case .custom: return "填写自定义 Anisette 地址。"
+        case .local: return "仅用本机 ADI（首次需联网），不请求远程。"
         }
     }
 }
@@ -276,9 +276,9 @@ enum SideloadDeviceError: LocalizedError, Sendable {
         case .simulatorUnsupported:
             return "模拟器不支持设备侧载操作。"
         case .pairingMissing:
-            return "请先在设置→设备配对导入经典配对文件。"
+            return "请先在设置 → 设备配对导入经典配对。"
         case .pairedHostUnavailable:
-            return "本机回环不可用，请连接 Wi-Fi 或开启个人热点。"
+            return "回环不可用，请连接 Wi-Fi 或热点。"
         case .serviceFailed(let operation, let detail):
             return "\(operation)失败：\(detail)"
         }
