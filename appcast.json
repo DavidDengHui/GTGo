@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.17.11-beta.215",
+              "buildVersion": "215",
+              "date": "2026-12-27T02:10:00Z",
+              "size": 7070302,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.17.11-beta.215/GTGo-beta-6.17.11-215.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.17.11-beta.215/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 按 SideStore 真实逻辑：续签仅更新描述文件（misagent 安装，不重签不重装）。\n- 重新签名使用本地副本重签安装；重新安装优先原始 IPA。\n- 刷新后的描述文件参与有效期显示。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.17.10-beta.214",
               "buildVersion": "214",
               "date": "2026-12-27T01:10:00Z",
