@@ -47,6 +47,29 @@ struct SideloadedIPA: Codable, Identifiable, Equatable, Sendable {
     var ipaRelativePath: String { "IPAs/\(fileName)" }
 }
 
+struct SideloadRenewalLogEntry: Codable, Identifiable, Equatable, Sendable {
+    let id: UUID
+    let date: Date
+    let appName: String
+    let bundleIdentifier: String
+    let action: String
+    let trigger: String
+    let success: Bool
+    let message: String
+
+    init(id: UUID = UUID(), date: Date = Date(), appName: String, bundleIdentifier: String,
+         action: String, trigger: String, success: Bool, message: String) {
+        self.id = id
+        self.date = date
+        self.appName = appName
+        self.bundleIdentifier = bundleIdentifier
+        self.action = action
+        self.trigger = trigger
+        self.success = success
+        self.message = message
+    }
+}
+
 struct SideloadCertificateInfo: Identifiable, Hashable, Sendable {
     let id: String
     let fileName: String

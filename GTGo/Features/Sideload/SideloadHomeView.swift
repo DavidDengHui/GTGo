@@ -897,9 +897,9 @@ struct SideloadSettingsSection: View {
                 Spacer()
                 Menu {
                     Button("全部应用") { manager.quickActionBundleID = "" }
-                    ForEach(manager.library) { item in
-                        Button("\(item.name) (\(item.bundleIdentifier))") {
-                            manager.quickActionBundleID = item.bundleIdentifier
+                    ForEach(manager.quickRenewTargets) { app in
+                        Button("\(app.name) (\(app.bundleIdentifier))") {
+                            manager.quickActionBundleID = app.bundleIdentifier
                         }
                     }
                 } label: {
@@ -910,6 +910,7 @@ struct SideloadSettingsSection: View {
                     }
                     .foregroundStyle(Theme.accent)
                 }
+                .accessibilityIdentifier("quick-renew-target-menu")
             }
         } header: {
             Text("续签设置")
@@ -1067,6 +1068,23 @@ struct SideloadSettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             SideloadSettingsSection(manager: manager)
+            Section {
+                NavigationLink {
+                    RenewalLogView(manager: manager)
+                } label: {
+                    HStack(spacing: 12) {
+                        Label("续签日志", systemImage: "list.bullet.rectangle")
+                        Spacer(minLength: 8)
+                        Text(manager.renewalLogs.isEmpty ? "暂无" : "\(manager.renewalLogs.count) 条")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } header: {
+                Text("诊断")
+            } footer: {
+                Text("查看手动、自动与定时续签结果；进入后可清空日志。")
+            }
             SideloadAnisetteSection(manager: manager)
         }
         .listStyle(.insetGrouped)
@@ -1075,7 +1093,8 @@ struct SideloadSettingsView: View {
         .onAppear {
             manager.reloadLocalCertificates()
             #if DEBUG
-            if ProcessInfo.processInfo.environment["GT_SHOW_SIDELOAD_SETTINGS_LOGIN"] != nil {
+            let env = ProcessInfo.processInfo.environment
+            if env["GT_SHOW_SIDELOAD_SETTINGS_LOGIN"] != nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showLogin = true }
             }
             #endif
@@ -2179,6 +2198,7 @@ struct InstalledSideloadAppDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showUninstallConfirm = false
     @State private var showDataBrowser = false
+    @State private var showBundleBrowser = false
     @State private var bundleURL: URL?
     @State private var infoPlist: [String: Any]?
     @State private var profile: InstalledAppProfileDetails?
@@ -2330,9 +2350,9 @@ struct InstalledSideloadAppDetailView: View {
                     }
 
                     Section {
-                        if let bundleURL {
-                            NavigationLink {
-                                InstalledAppBundleBrowserView(bundleURL: bundleURL, title: app.name)
+                        if bundleURL != nil {
+                            Button {
+                                showBundleBrowser = true
                             } label: {
                                 Label("浏览应用包内容", systemImage: "folder")
                             }
@@ -2427,6 +2447,11 @@ struct InstalledSideloadAppDetailView: View {
         .sheet(isPresented: $showDataBrowser) {
             if let app {
                 AppDataBrowserView(app: app)
+            }
+        }
+        .sheet(isPresented: $showBundleBrowser) {
+            if let bundleURL, let app {
+                InstalledAppBundleBrowserView(bundleURL: bundleURL, title: app.name)
             }
         }
         .confirmationDialog("卸载「\(app?.name ?? "")」？",

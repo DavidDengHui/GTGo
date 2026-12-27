@@ -358,12 +358,31 @@ struct InstalledAppBundleBrowserView: View {
     let bundleURL: URL
     let title: String
     @Environment(\.dismiss) private var dismiss
-    @State private var model: AppModel?
+    @StateObject private var model: AppModel
     @State private var path: [Route] = []
+
+    init(bundleURL: URL, title: String) {
+        self.bundleURL = bundleURL
+        self.title = title
+        _model = StateObject(wrappedValue: AppModel(externalContainerURL: bundleURL, title: title))
+    }
 
     var body: some View {
         Group {
-            if let model, let root = model.baseURL {
+            if model.mode == .unavailable {
+                VStack(spacing: 14) {
+                    Image(systemName: "folder.badge.questionmark")
+                        .font(.system(size: 34, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Text("无法访问应用包内容：\(SandboxEscape.shared().statusDescription)")
+                        .font(.subheadline)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                    Button("关闭") { dismiss() }
+                        .buttonStyle(.borderedProminent)
+                }
+                .padding(28)
+            } else if let root = model.baseURL {
                 CompatRouteNavigationStack(path: $path) {
                     BrowserView(url: root, onOpenRoute: { path.append($0) })
                         .environmentObject(model)
@@ -378,11 +397,6 @@ struct InstalledAppBundleBrowserView: View {
                 }
             } else {
                 ProgressView("正在读取应用包…")
-            }
-        }
-        .task(id: bundleURL.path) {
-            if model == nil {
-                model = AppModel(externalContainerURL: bundleURL, title: title)
             }
         }
     }

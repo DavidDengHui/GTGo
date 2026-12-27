@@ -51,6 +51,10 @@ enum SideloadStore {
         try rootDirectory().appendingPathComponent("installed-apps-cache.json")
     }
 
+    private static func renewalLogURL() throws -> URL {
+        try rootDirectory().appendingPathComponent("renewal-log.json")
+    }
+
     private static func sourceFilesDirectory() throws -> URL {
         let url = try rootDirectory().appendingPathComponent("SourceFiles", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
@@ -77,6 +81,16 @@ enum SideloadStore {
     static func saveLibrary(_ library: [SideloadedIPA]) throws {
         let data = try encoder.encode(library)
         try LocalStore.write(data, to: libraryURL())
+    }
+
+    static func loadRenewalLogs() -> [SideloadRenewalLogEntry] {
+        guard let url = try? renewalLogURL(), let data = try? Data(contentsOf: url) else { return [] }
+        return (try? decoder.decode([SideloadRenewalLogEntry].self, from: data)) ?? []
+    }
+
+    static func saveRenewalLogs(_ entries: [SideloadRenewalLogEntry]) {
+        guard let url = try? renewalLogURL(), let data = try? encoder.encode(entries) else { return }
+        try? data.write(to: url, options: [.atomic])
     }
 
     static func loadSources() -> [SideloadSource] {

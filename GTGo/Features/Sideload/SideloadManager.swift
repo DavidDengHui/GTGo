@@ -94,6 +94,7 @@ final class SideloadManager: ObservableObject {
     @Published private(set) var activeAccountID: UUID?
     @Published private(set) var bundleOwners: [String: String] = [:]
     @Published private(set) var library: [SideloadedIPA] = []
+    @Published private(set) var renewalLogs: [SideloadRenewalLogEntry] = SideloadStore.loadRenewalLogs()
     @Published private(set) var sources: [SideloadSource] = []
     @Published private(set) var sourceFeeds: [UUID: AltStoreFeed] = [:]
     @Published private(set) var sourceLoadingIDs: Set<UUID> = []
@@ -319,6 +320,22 @@ final class SideloadManager: ObservableObject {
         UserDefaults.standard.set(account.id.uuidString, forKey: Self.activeAccountIDKey)
         accountApps = []
         Task { await refreshAccountApps() }
+    }
+
+    /// 与实际「独立应用」列表一致的快捷续签目标：书库已安装项 + 当前账号签名的已安装侧载应用。
+    var quickRenewTargets: [InstalledDeviceApp] {
+        var result: [InstalledDeviceApp] = []
+        var seen = Set<String>()
+        for item in library {
+            guard let app = installedApp(matching: item), !app.isLeftoverData else { continue }
+            let key = app.bundleIdentifier.lowercased()
+            if seen.insert(key).inserted { result.append(app) }
+        }
+        for app in managedInstalledSideloadApps where !app.isLeftoverData {
+            let key = app.bundleIdentifier.lowercased()
+            if seen.insert(key).inserted { result.append(app) }
+        }
+        return result
     }
 
     /// 本机已安装、由当前账号/团队签名的侧载应用，且不在 IPA 书库中（避免重复显示）。
@@ -624,8 +641,42 @@ final class SideloadManager: ObservableObject {
     var quickActionTargetTitle: String {
         let target = quickActionBundleID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !target.isEmpty else { return "全部应用" }
+        if let app = quickRenewTargets.first(where: {
+            $0.bundleIdentifier.caseInsensitiveCompare(target) == .orderedSame
+        }) {
+            return app.name
+        }
         if let item = libraryItem(matching: target) { return item.name }
         return target
+    }
+
+    private static let renewalLogLimit = 300
+
+    private func appendRenewalLog(appName: String, bundleIdentifier: String, action: String,
+                                  success: Bool, message: String, silent: Bool) {
+        let entry = SideloadRenewalLogEntry(
+            appName: appName,
+            bundleIdentifier: bundleIdentifier,
+            action: action,
+            trigger: silent ? "自动续签" : "手动续签",
+            success: success,
+            message: message
+        )
+        renewalLogs.insert(entry, at: 0)
+        if renewalLogs.count > Self.renewalLogLimit {
+            renewalLogs.removeLast(renewalLogs.count - Self.renewalLogLimit)
+        }
+        SideloadStore.saveRenewalLogs(renewalLogs)
+    }
+
+    func clearRenewalLogs() {
+        renewalLogs = []
+        SideloadStore.saveRenewalLogs([])
+    }
+
+    private func renewalDateText(_ date: Date?) -> String {
+        guard let date else { return "未知" }
+        return date.formatted(date: .abbreviated, time: .shortened)
     }
 
     var manualServerTitle: String {
@@ -640,6 +691,7 @@ final class SideloadManager: ObservableObject {
     func reloadFromDisk() {
         accounts = SideloadStore.loadAccounts()
         library = SideloadStore.loadLibrary()
+        renewalLogs = SideloadStore.loadRenewalLogs()
         sources = SideloadStore.loadSources()
         seedDefaultSourcesIfNeeded()
         if installedAppManagementEnabled, let cache = SideloadStore.loadInstalledAppsCache() {
@@ -1557,7 +1609,10 @@ final class SideloadManager: ObservableObject {
         if let item = libraryItem(matching: trimmed) {
             return await renewItem(id: item.id, silent: silent)
         }
-        if !silent { errorMessage = "未找到应用：\(appID)" }
+        let message = "未找到应用：\(appID)"
+        if !silent { errorMessage = message }
+        appendRenewalLog(appName: appID, bundleIdentifier: appID, action: "指定续签",
+                         success: false, message: message, silent: silent)
         return false
     }
 
@@ -1668,6 +1723,7 @@ final class SideloadManager: ObservableObject {
     private func refreshInstalledAppProfileUnlocked(_ app: InstalledDeviceApp, silent: Bool) async -> Bool {
         activeRenewBundleID = app.bundleIdentifier
         defer { if activeRenewBundleID == app.bundleIdentifier { activeRenewBundleID = nil } }
+        let logAction = isSelfInstalledApp(app) ? "本机续签" : "更新描述文件"
         do {
             guard let account = accountForInstalledApp(app) else {
                 throw SideloadUserError("请先登录签名该应用的 Apple ID。")
@@ -1757,10 +1813,26 @@ final class SideloadManager: ObservableObject {
                 try? SideloadStore.saveAccounts(accounts)
             }
             statusMessage = "已续签 \(app.name)（仅更新描述文件）"
+            appendRenewalLog(
+                appName: app.name,
+                bundleIdentifier: app.bundleIdentifier,
+                action: logAction,
+                success: true,
+                message: "仅更新描述文件，有效期至 \(renewalDateText(refreshed.main.expirationDate))",
+                silent: silent
+            )
             rescheduleNotifications()
             return true
         } catch {
             let message = friendly(error)
+            appendRenewalLog(
+                appName: app.name,
+                bundleIdentifier: app.bundleIdentifier,
+                action: logAction,
+                success: false,
+                message: message,
+                silent: silent
+            )
             if !silent { errorMessage = message }
             else if notificationsEnabled {
                 postLocalNotification(title: "自动续签失败",
@@ -1775,6 +1847,7 @@ final class SideloadManager: ObservableObject {
     private func renewInstalledAppUnlocked(_ app: InstalledDeviceApp, silent: Bool) async -> Bool {
         activeRenewBundleID = app.bundleIdentifier
         defer { if activeRenewBundleID == app.bundleIdentifier { activeRenewBundleID = nil } }
+        let logAction = "重签并安装"
         do {
             guard let account = accountForInstalledApp(app) else {
                 throw SideloadUserError("请先登录签名该应用的 Apple ID。")
@@ -1867,6 +1940,14 @@ final class SideloadManager: ObservableObject {
                 try? SideloadStore.saveAccounts(accounts)
             }
             statusMessage = (silent ? "已自动续签 " : "已续签并安装 ") + app.name
+            appendRenewalLog(
+                appName: app.name,
+                bundleIdentifier: app.bundleIdentifier,
+                action: logAction,
+                success: true,
+                message: "已重签并安装，有效期至 \(renewalDateText(result.profile.expirationDate))",
+                silent: silent
+            )
             rescheduleNotifications()
             if !silent {
                 presentTrustGuideIfNeeded(account: account, appName: app.name)
@@ -1874,6 +1955,14 @@ final class SideloadManager: ObservableObject {
             return true
         } catch {
             let message = friendly(error)
+            appendRenewalLog(
+                appName: app.name,
+                bundleIdentifier: app.bundleIdentifier,
+                action: logAction,
+                success: false,
+                message: message,
+                silent: silent
+            )
             if !silent { errorMessage = message }
             else if notificationsEnabled {
                 postLocalNotification(title: "自动续签失败",
@@ -2128,6 +2217,14 @@ final class SideloadManager: ObservableObject {
             library[index] = item
             try? SideloadStore.saveLibrary(library)
             if silent { statusMessage = "已自动续签 \(item.name)" }
+            appendRenewalLog(
+                appName: item.name,
+                bundleIdentifier: item.bundleIdentifier,
+                action: "书库续签",
+                success: true,
+                message: "演示模式：已更新描述文件，有效期至 \(renewalDateText(item.expirationDate))",
+                silent: silent
+            )
             rescheduleNotifications()
             return true
         }
@@ -2153,6 +2250,14 @@ final class SideloadManager: ObservableObject {
             item.lastError = friendly(error)
             library[index] = item
             try? SideloadStore.saveLibrary(library)
+            appendRenewalLog(
+                appName: item.name,
+                bundleIdentifier: item.bundleIdentifier,
+                action: "书库续签",
+                success: false,
+                message: item.lastError ?? "未知错误",
+                silent: silent
+            )
             if !silent { errorMessage = item.lastError }
             else if notificationsEnabled {
                 postLocalNotification(title: "自动续签失败",
@@ -2217,6 +2322,9 @@ final class SideloadManager: ObservableObject {
                                                          installed: targetMatch,
                                                          matchCount: matches.count) else {
                     statusMessage = "已取消安装 \(item.name)"
+                    appendRenewalLog(appName: item.name, bundleIdentifier: item.bundleIdentifier,
+                                     action: "书库续签", success: false, message: "用户取消续签",
+                                     silent: silent)
                     return false
                 }
                 installMode = choice
@@ -2240,6 +2348,9 @@ final class SideloadManager: ObservableObject {
                                                                  originalID: item.bundleIdentifier,
                                                                  teamIdentifier: team.identifier) else {
                     statusMessage = "已取消安装 \(item.name)"
+                    appendRenewalLog(appName: item.name, bundleIdentifier: item.bundleIdentifier,
+                                     action: "书库续签", success: false, message: "用户取消包名确认",
+                                     silent: silent)
                     return false
                 }
                 bundleIDOverride = chosen
@@ -2302,6 +2413,14 @@ final class SideloadManager: ObservableObject {
                 doneMessage += "（原包名被占用，已改用 \(result.signedBundleIdentifier)）"
             }
             statusMessage = doneMessage
+            appendRenewalLog(
+                appName: updated.name,
+                bundleIdentifier: updated.bundleIdentifier,
+                action: "书库续签",
+                success: true,
+                message: "\(doneMessage)，有效期至 \(renewalDateText(result.profile.expirationDate))",
+                silent: silent
+            )
             rescheduleNotifications()
             if !silent {
                 presentTrustGuideIfNeeded(account: account, appName: updated.name)
@@ -2315,6 +2434,14 @@ final class SideloadManager: ObservableObject {
                 accounts[accountIndex].lastError = updated.lastError
                 try? SideloadStore.saveAccounts(accounts)
             }
+            appendRenewalLog(
+                appName: updated.name,
+                bundleIdentifier: updated.bundleIdentifier,
+                action: "书库续签",
+                success: false,
+                message: updated.lastError ?? "未知错误",
+                silent: silent
+            )
             if !silent { errorMessage = updated.lastError }
             else if notificationsEnabled {
                 postLocalNotification(title: "自动续签失败",
@@ -4211,31 +4338,48 @@ final class SideloadManager: ObservableObject {
         #if DEBUG
         if isDemoMode {
             statusMessage = "演示：已续签本机 GT Go"
+            appendRenewalLog(appName: "通广铁", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
+                             success: true, message: "演示：已续签本机 GT Go", silent: silent)
             return true
         }
         #endif
         guard !AppEnvironment.isLiveContainer else {
-            if !silent { errorMessage = "LiveContainer 内由宿主负责续签，请安装独立版 GT Go 后使用自续签。" }
+            let message = "LiveContainer 内由宿主负责续签，请安装独立版 GT Go 后使用自续签。"
+            if !silent { errorMessage = message }
+            appendRenewalLog(appName: "通广铁", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
+                             success: false, message: message, silent: silent)
             return false
         }
         let profile = SelfAppProfile.current()
         guard let baseID = profile.bundleIdentifier,
               baseID.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame,
               Bundle.main.bundleIdentifier?.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame else {
-            if !silent { errorMessage = "当前 GT Go 不是原始包名 com.ddh.GTGo，请卸载后重新安装独立版再使用自续签。" }
+            let message = "当前 GT Go 不是原始包名 com.ddh.GTGo，请卸载后重新安装独立版再使用自续签。"
+            if !silent { errorMessage = message }
+            appendRenewalLog(appName: "通广铁", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
+                             success: false, message: message, silent: silent)
             return false
         }
         guard let account = activeAccount else {
-            if !silent { errorMessage = "请先在侧载设置登录 Apple ID。" }
+            let message = "请先在侧载设置登录 Apple ID。"
+            if !silent { errorMessage = message }
+            appendRenewalLog(appName: "通广铁", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
+                             success: false, message: message, silent: silent)
             return false
         }
         if let team = profile.teamIdentifier, !team.isEmpty,
            team.caseInsensitiveCompare(account.teamIdentifier) != .orderedSame {
-            if !silent { errorMessage = "当前 GT Go 由团队 \(team) 签名，请先切换到对应 Apple ID 账号。" }
+            let message = "当前 GT Go 由团队 \(team) 签名，请先切换到对应 Apple ID 账号。"
+            if !silent { errorMessage = message }
+            appendRenewalLog(appName: "通广铁", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
+                             success: false, message: message, silent: silent)
             return false
         }
         guard PairingStore.hasClassicPairing else {
-            if !silent { errorMessage = "自续签需要经典配对文件，请在设备配对中导入。" }
+            let message = "自续签需要经典配对文件，请在设备配对中导入。"
+            if !silent { errorMessage = message }
+            appendRenewalLog(appName: "通广铁", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
+                             success: false, message: message, silent: silent)
             return false
         }
         isBusy = true
@@ -4344,9 +4488,20 @@ final class SideloadManager: ObservableObject {
                 try? SideloadStore.saveInstalledAppsCache(installedApps)
             }
             statusMessage = "本机 GT Go 已续签，重新打开应用后生效。"
+            appendRenewalLog(
+                appName: "通广铁",
+                bundleIdentifier: "com.ddh.GTGo",
+                action: "自续签",
+                success: true,
+                message: "已续签并安装，有效期至 \(renewalDateText(result.profile.expirationDate))，重新打开应用后生效",
+                silent: silent
+            )
             return true
         } catch {
-            if !silent { errorMessage = friendly(error) }
+            let message = friendly(error)
+            if !silent { errorMessage = message }
+            appendRenewalLog(appName: "通广铁", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
+                             success: false, message: message, silent: silent)
             return false
         }
     }
@@ -4493,6 +4648,10 @@ final class SideloadManager: ObservableObject {
         return updated
     }
 
+    private static func renewalDemoDateText(_ date: Date) -> String {
+        date.formatted(date: .abbreviated, time: .shortened)
+    }
+
     private func friendly(_ error: Error) -> String {
         if let localized = error as? LocalizedError, let description = localized.errorDescription {
             return description
@@ -4503,6 +4662,8 @@ final class SideloadManager: ObservableObject {
     #if DEBUG
     private static let demoInstalledApps: [InstalledDeviceApp] = {
         let now = Date()
+        let demoBundlePath = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GTDemoInstalledApp.app", isDirectory: true).path
         return [
             InstalledDeviceApp(bundleIdentifier: "com.example.demoapp",
                                name: "示例应用",
@@ -4532,7 +4693,7 @@ final class SideloadManager: ObservableObject {
                                name: "已安装示例",
                                version: "31",
                                shortVersion: "3.1",
-                               path: "/private/var/containers/Bundle/Application/DemoInstalled/DemoInstalled.app",
+                               path: demoBundlePath,
                                container: "",
                                applicationType: "User",
                                channel: .sideload,
@@ -4582,8 +4743,51 @@ final class SideloadManager: ObservableObject {
         ]
     }()
 
+    private static func prepareDemoInstalledBundle() {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("GTDemoInstalledApp.app", isDirectory: true)
+        try? fm.createDirectory(at: dir.appendingPathComponent("PlugIns/DemoExtension.appex", isDirectory: true),
+                                withIntermediateDirectories: true)
+        let plist: [String: Any] = [
+            "CFBundleIdentifier": "com.example.installed.sideload",
+            "CFBundleName": "已安装示例",
+            "CFBundleDisplayName": "已安装示例",
+            "CFBundleShortVersionString": "3.1",
+            "CFBundleVersion": "31",
+            "CFBundleExecutable": "DemoInstalled"
+        ]
+        if let data = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0) {
+            try? data.write(to: dir.appendingPathComponent("Info.plist"), options: .atomic)
+        }
+        let payload = dir.appendingPathComponent("DemoPayload.txt")
+        if !fm.fileExists(atPath: payload.path) {
+            try? Data("应用包内容示例\n".utf8).write(to: payload)
+        }
+    }
+
     private func installDemoData() {
         let now = Date()
+        Self.prepareDemoInstalledBundle()
+        renewalLogs = [
+            SideloadRenewalLogEntry(
+                date: now.addingTimeInterval(-600),
+                appName: "示例应用",
+                bundleIdentifier: "com.example.demoapp",
+                action: "更新描述文件",
+                trigger: "手动续签",
+                success: true,
+                message: "仅更新描述文件，有效期至 \(Self.renewalDemoDateText(now.addingTimeInterval(18 * 3600)))"
+            ),
+            SideloadRenewalLogEntry(
+                date: now.addingTimeInterval(-1800),
+                appName: "已安装示例",
+                bundleIdentifier: "com.example.installed.sideload",
+                action: "自动续签",
+                trigger: "自动续签",
+                success: false,
+                message: "免 VPN 直连需要经典配对文件，请在设置→设备配对导入。"
+            )
+        ]
         let demoAccount = SideloadAccount(
             id: UUID(),
             appleID: "demo@example.com",

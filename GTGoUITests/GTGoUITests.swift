@@ -429,6 +429,76 @@ final class GTGoUITests: XCTestCase {
         attach("sharedFilesHubBottom")
     }
 
+    func testRenewalLogViewAndClear() throws {
+        app.launchEnvironment["GT_SIDELOAD_DEMO"] = "1"
+        app.launchEnvironment["GT_DEMO_SCREEN"] = "settings"
+        app.launchEnvironment["GT_OPEN_SIDELOAD_SETTINGS"] = "1"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["侧载设置"].waitForExistence(timeout: 25))
+        let logRow = app.staticTexts["续签日志"]
+        for _ in 0..<8 where !logRow.exists {
+            app.swipeUp()
+            sleep(1)
+        }
+        XCTAssertTrue(logRow.waitForExistence(timeout: 5), "侧载设置应提供续签日志入口")
+        logRow.tap()
+        XCTAssertTrue(app.navigationBars["续签日志"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["示例应用"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["已安装示例"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["更新描述文件 · 成功"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["自动续签 · 失败"].exists)
+        attach("renewalLogList")
+        let clear = app.buttons["renewal-log-clear"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 5))
+        clear.tap()
+        let alert = app.alerts["清空续签日志？"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["清空"].tap()
+        XCTAssertTrue(app.staticTexts["暂无续签日志"].waitForExistence(timeout: 5), "清空后应显示空状态")
+        attach("renewalLogCleared")
+    }
+
+    func testQuickRenewTargetsMatchInstalledApps() throws {
+        app.launchEnvironment["GT_SIDELOAD_DEMO"] = "1"
+        app.launchEnvironment["GT_DEMO_SCREEN"] = "settings"
+        app.launchEnvironment["GT_OPEN_SIDELOAD_SETTINGS"] = "1"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["侧载设置"].waitForExistence(timeout: 25))
+        let menu = app.buttons["quick-renew-target-menu"]
+        for _ in 0..<6 where !menu.exists {
+            app.swipeUp()
+            sleep(1)
+        }
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "应显示快捷续签目标")
+        menu.tap()
+        XCTAssertTrue(app.buttons["示例应用 (com.example.demoapp)"].waitForExistence(timeout: 5), "应包含书库已安装应用")
+        XCTAssertTrue(app.buttons["SideStore (com.example.sidestore)"].exists, "应包含书库已安装应用 SideStore")
+        XCTAssertTrue(app.buttons["已安装示例 (com.example.installed.sideload)"].exists,
+                      "应包含不在书库中的已安装侧载应用")
+        attach("quickRenewTargets")
+    }
+
+    func testAppDetailBundleBrowserOpensDirectly() throws {
+        app.launchEnvironment["GT_SIDELOAD_DEMO"] = "1"
+        app.launchEnvironment["GT_DEMO_SCREEN"] = "sideload"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["侧载"].waitForExistence(timeout: 25))
+        let installed = app.staticTexts["已安装示例"]
+        XCTAssertTrue(installed.waitForExistence(timeout: 8))
+        installed.tap()
+        XCTAssertTrue(app.navigationBars["应用详情"].waitForExistence(timeout: 10))
+        let browse = app.staticTexts["浏览应用包内容"]
+        for _ in 0..<8 where !browse.exists {
+            app.swipeUp()
+            sleep(1)
+        }
+        XCTAssertTrue(browse.waitForExistence(timeout: 5), "详情页应提供浏览应用包内容")
+        browse.tap()
+        XCTAssertTrue(app.staticTexts["Info.plist"].waitForExistence(timeout: 8), "首次点击应直接显示应用包内容")
+        XCTAssertTrue(app.staticTexts["DemoPayload.txt"].exists)
+        attach("appDetailBundleBrowser")
+    }
+
     func testPreviewDragDismissAndInfo() throws {
         launch(screen: "gallery")
         let tiles = elements("tile-")

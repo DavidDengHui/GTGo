@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.20.0-beta.221",
+              "buildVersion": "221",
+              "date": "2026-12-27T10:40:00Z",
+              "size": 7176408,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.20.0-beta.221/GTGo-beta-6.20.0-221.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.20.0-beta.221/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 侧载设置新增「续签日志」：查看手动/自动/定时续签结果、有效期与错误，支持清空日志。\n- 修复快捷续签目标只显示 IPA 书库应用：现在与实际独立应用列表一致（含当前账号签名的已安装侧载应用）。\n- 修复独立应用详情「浏览应用包内容」首次点击黑屏，现在首次点击即可直接查看应用包内容。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.19.0-beta.220",
               "buildVersion": "220",
               "date": "2026-12-27T10:00:00Z",
