@@ -55,6 +55,7 @@ enum SideloadSettingsKeys {
     static let customWindowEnd = "sideload.customWindowEnd"
     static let confirmBundleIDOnInstall = "sideload.confirmBundleIDOnInstall"
     static let installedAppManagementEnabled = "sideload.installedAppManagementEnabled"
+    static let windowCornerRadiusEnabled = "sideload.windowCornerRadiusEnabled"
 }
 
 enum SideloadScheduleConfig {
@@ -251,6 +252,14 @@ final class SideloadManager: ObservableObject {
         didSet {
             guard oldValue != confirmBundleIDOnInstall else { return }
             defaults.set(confirmBundleIDOnInstall, forKey: SideloadSettingsKeys.confirmBundleIDOnInstall)
+        }
+    }
+
+    @Published var windowRoundedCornersEnabled: Bool = UserDefaults.standard.object(forKey: SideloadSettingsKeys.windowCornerRadiusEnabled) as? Bool ?? true {
+        didSet {
+            guard oldValue != windowRoundedCornersEnabled else { return }
+            defaults.set(windowRoundedCornersEnabled, forKey: SideloadSettingsKeys.windowCornerRadiusEnabled)
+            NotificationCenter.default.post(name: Notification.Name("GTGuestWindowAppearanceDidChange"), object: nil)
         }
     }
 
@@ -4083,6 +4092,58 @@ final class SideloadManager: ObservableObject {
             }
         } catch {
             errorMessage = friendly(error)
+        }
+    }
+
+    /// 注销 Apple Developer 账户下未安装的 App ID；删除后其相关描述文件失效。
+    func deleteAccountApp(_ app: SideloadAccountApp) async -> Bool {
+        #if DEBUG
+        if isDemoMode {
+            accountApps.removeAll { $0.id == app.id }
+            statusMessage = "已注销 App ID：\(app.bundleIdentifier)"
+            return true
+        }
+        #endif
+        guard let account = activeAccount else {
+            errorMessage = "请先登录 Apple ID。"
+            return false
+        }
+        guard !app.isInstalled else {
+            errorMessage = "该 App ID 当前已安装，请先卸载对应应用后再注销。"
+            return false
+        }
+        guard !isBusy else {
+            errorMessage = "正在处理中，请稍后再试。"
+            return false
+        }
+        errorMessage = nil
+        isBusy = true
+        busyText = "正在注销 App ID…"
+        defer {
+            isBusy = false
+            busyText = nil
+        }
+        guard let auth = await freshAuthSession(for: account) else {
+            errorMessage = "登录状态已失效，请重新登录 Apple ID 后重试。"
+            return false
+        }
+        let portal = DeveloperPortal()
+        var team = Team(identifier: account.teamIdentifier,
+                        name: account.teamName,
+                        type: TeamType(rawValue: account.teamTypeRaw) ?? .free,
+                        account: auth.account)
+        team.account = auth.account
+        let target = AppID(identifier: app.id,
+                           name: app.name,
+                           bundleIdentifier: app.bundleIdentifier)
+        do {
+            _ = try await portal.deleteAppID(target, for: team, session: auth.session)
+            accountApps.removeAll { $0.id == app.id }
+            statusMessage = "已注销 App ID：\(app.bundleIdentifier)"
+            return true
+        } catch {
+            errorMessage = "注销 App ID 失败：\(friendly(error))"
+            return false
         }
     }
 

@@ -106,6 +106,14 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.18.0 窗口布局菜单、LC 显示比例与 App ID 注销
+
+- 标题布局菜单：`GTGuestWindowController` 为标题增加点击手势与辅助功能按钮语义，弹出 `GTGuestLayoutMenuController`；菜单含半屏（左/右/上/下）与 1/4 屏（左上/右上/左下/右下）八种填充按钮、`UISlider` 显示比例（50%–200%，1% 步进显示）、「还原窗口」「隐藏标题栏」按钮；窄窗口（<320pt）隐藏标题栏六个操作按钮并把它们按原从左到右顺序（关闭/最小化/最大化/独占/伪独占/画中画）加入菜单「窗口操作」行。`applyTileLayout:` 按窗口 bounds 计算半屏/四分之一屏 frame，`layoutContentFrames` 对贴顶布局叠加安全区顶栏，`updateSceneFrameIfNeeded` 让 guest 场景铺满选定区域；标题栏高度压缩为 36pt（`GTGuestHeaderHeight`），按钮保持 28pt 与足够间距。
+- 显示比例：沿用 LC 逻辑，`AppSceneViewController.scaleRatio`（0.5–2.0）参与 `updateFrameWithSettingsBlock` 场景逻辑 frame 除法，`applyScaleRatioTransform` 在 hosting API 下以中心锚点/缩放变换将逻辑内容铺满物理窗口（旧路径使用 `sublayerTransform`）；`GTGuestWindowController.setGuestScaleRatio:` 持久化 `GTGuestWindowScale.<identity>` 并触发 `shouldSkipDebounceOnce` 实时刷新；拖动时应用布局随逻辑尺寸自适应重排且视觉填满窗口，不改变窗口 frame。
+- 标题栏与 Dock：`titleBarHidden` 独立于 `pseudoExclusive`，隐藏后内容铺满当前窗口；标题菜单「隐藏标题栏」与 Dock 长按「显示窗口标题栏」/「还原到中心小窗」/「还原窗口」互通，`resetToCenterSmallWindow` 恢复标题栏并回到默认中心小窗；Dock 长按操作表在任何状态下都包含切换、还原中心小窗、独占、伪独占、画中画、最小化、最大化/还原、关闭及（隐藏时）显示标题栏。
+- 窗口圆角：`SideloadSettingsKeys.windowCornerRadiusEnabled`（UserDefaults `sideload.windowCornerRadiusEnabled`，默认 true）与 `SideloadManager.windowRoundedCornersEnabled`；侧载设置「子应用」新增「窗口圆角」开关，变更后发出 `GTGuestWindowAppearanceDidChange`；`GTGuestWindowController.normalWindowCornerRadius` 返回 14 或 0，`applyNormalWindowChrome` / `refreshWindowCornerStyle` / 伪独占还原统一应用，关闭时四角纯直角。
+- App ID 注销：`AccountAppsSheet` 行支持长按上下文菜单，已安装项仅提示需先卸载，未安装项提供「注销 App ID」并经确认对话框二次确认；`SideloadManager.deleteAccountApp(_:)` 用当前账号会话调用 `DeveloperPortal.deleteAppID`，成功后移除列表项并显示提示，失败写入中文错误。
+
 ### 6.17.13 闪退修复、窗口状态记忆与书库整理
 
 - 应用信息/描述文件闪退：`InstalledAppInspector.localizedFieldName` 的字段映射字典移除重复的 `CFBundleLocalizations` 键；`InstalledAppPlistView` 与 `InstalledAppProfileDetailView` 在真机 Info.plist/描述文件数据下正常渲染（已通过模拟器 UI 回归测试）。

@@ -3,6 +3,22 @@
 #import "GTGuestRuntime.h"
 #import "LiveContainer/MultitaskSupport/AppSceneViewController.h"
 
+typedef NS_ENUM(NSInteger, GTGuestTileLayout) {
+    GTGuestTileLayoutNone = 0,
+    GTGuestTileLayoutLeft,
+    GTGuestTileLayoutRight,
+    GTGuestTileLayoutTop,
+    GTGuestTileLayoutBottom,
+    GTGuestTileLayoutTopLeft,
+    GTGuestTileLayoutTopRight,
+    GTGuestTileLayoutBottomLeft,
+    GTGuestTileLayoutBottomRight
+};
+
+static const CGFloat GTGuestHeaderCompactWidth = 320.0;
+static const CGFloat GTGuestHeaderHeight = 36.0;
+static const CGFloat GTGuestHeaderButtonSize = 28.0;
+
 @class GTGuestWindowController;
 
 @interface GTGuestWindowController : UIViewController <AppSceneViewControllerDelegate, UIGestureRecognizerDelegate>
@@ -26,6 +42,9 @@
 @property (nonatomic, assign) BOOL maximized;
 @property (nonatomic, assign) BOOL pipMode;
 @property (nonatomic, assign) BOOL pseudoExclusive;
+@property (nonatomic, assign) BOOL titleBarHidden;
+@property (nonatomic, assign) GTGuestTileLayout tiledLayout;
+@property (nonatomic, assign) CGFloat scaleRatio;
 @property (nonatomic, assign) BOOL prePseudoMaximized;
 @property (nonatomic, assign) BOOL prePseudoPiP;
 @property (nonatomic, assign) CGRect restoredFrame;
@@ -50,6 +69,16 @@
 - (void)togglePseudoExclusive;
 - (BOOL)isPseudoExclusiveMode;
 - (void)setPseudoExclusiveMode:(BOOL)exclusive;
+- (void)refreshWindowCornerStyle;
+- (void)switchToFullscreen;
+- (void)toggleMaximize;
+- (void)minimizeWindow;
+- (void)closeWindow;
+- (BOOL)isPiPModeActive;
+- (CGFloat)guestScaleRatio;
+- (void)setGuestScaleRatio:(CGFloat)ratio;
+- (void)applyTileLayout:(GTGuestTileLayout)layout;
+- (void)resetToCenterSmallWindow;
 @end
 
 @class GTGuestPiPManager;
@@ -90,6 +119,320 @@
     [[UIColor.labelColor colorWithAlphaComponent:0.38] setStroke];
     [arc stroke];
 }
+@end
+
+@interface GTGuestLayoutMenuController : UIViewController <UIPopoverPresentationControllerDelegate>
+@property (nonatomic, weak) GTGuestWindowController *target;
+@property (nonatomic, assign) GTGuestTileLayout selectedLayout;
+@property (nonatomic, assign) CGFloat initialScaleRatio;
+@property (nonatomic, assign) BOOL showsWindowActions;
+@property (nonatomic, strong) UILabel *scaleValueLabel;
+@end
+
+@implementation GTGuestLayoutMenuController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.clearColor;
+
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 10.0;
+    stack.alignment = UIStackViewAlignmentFill;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:14.0],
+        [stack.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14.0],
+        [stack.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:12.0],
+        [stack.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor constant:-12.0]
+    ]];
+
+    [stack addArrangedSubview:[self groupWithTitle:@"半屏填充"
+                                             row:[self presetRowWithLayouts:@[
+                                                 @(GTGuestTileLayoutLeft),
+                                                 @(GTGuestTileLayoutRight),
+                                                 @(GTGuestTileLayoutTop),
+                                                 @(GTGuestTileLayoutBottom)
+                                             ]]]];
+    [stack addArrangedSubview:[self groupWithTitle:@"1/4 屏填充"
+                                             row:[self presetRowWithLayouts:@[
+                                                 @(GTGuestTileLayoutTopLeft),
+                                                 @(GTGuestTileLayoutTopRight),
+                                                 @(GTGuestTileLayoutBottomLeft),
+                                                 @(GTGuestTileLayoutBottomRight)
+                                             ]]]];
+
+    UILabel *scaleTitle = [[UILabel alloc] init];
+    scaleTitle.text = @"显示比例";
+    scaleTitle.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium];
+    scaleTitle.textColor = UIColor.secondaryLabelColor;
+    [scaleTitle setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
+    UISlider *slider = [[UISlider alloc] init];
+    slider.minimumValue = 0.5;
+    slider.maximumValue = 2.0;
+    slider.continuous = YES;
+    slider.value = MAX(0.5, MIN(2.0, self.initialScaleRatio));
+    slider.minimumTrackTintColor = UIColor.systemBlueColor;
+    slider.accessibilityLabel = @"应用显示比例";
+    [slider addTarget:self action:@selector(scaleChanged:) forControlEvents:UIControlEventValueChanged];
+
+    self.scaleValueLabel = [[UILabel alloc] init];
+    self.scaleValueLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 weight:UIFontWeightMedium];
+    self.scaleValueLabel.textAlignment = NSTextAlignmentRight;
+    self.scaleValueLabel.textColor = UIColor.secondaryLabelColor;
+    self.scaleValueLabel.text = [NSString stringWithFormat:@"%ld%%", (long)lroundf(slider.value * 100.0f)];
+    [self.scaleValueLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [self.scaleValueLabel.widthAnchor constraintEqualToConstant:42.0].active = YES;
+    slider.accessibilityValue = self.scaleValueLabel.text;
+
+    UIStackView *scaleRow = [[UIStackView alloc] initWithArrangedSubviews:@[scaleTitle, slider, self.scaleValueLabel]];
+    scaleRow.axis = UILayoutConstraintAxisHorizontal;
+    scaleRow.spacing = 8.0;
+    scaleRow.alignment = UIStackViewAlignmentCenter;
+    [scaleRow.heightAnchor constraintEqualToConstant:32.0].active = YES;
+    [stack addArrangedSubview:scaleRow];
+
+    UIButton *restoreButton = [self menuButtonWithTitle:@"还原窗口" symbol:@"arrow.down.right.and.arrow.up.left" identifier:@"gtGuestRestoreWindow"];
+    [restoreButton addTarget:self action:@selector(restoreWindowTapped) forControlEvents:UIControlEventTouchUpInside];
+    UIButton *hideBarButton = [self menuButtonWithTitle:@"隐藏标题栏" symbol:@"eye.slash" identifier:@"gtGuestHideTitleBar"];
+    [hideBarButton addTarget:self action:@selector(hideTitleBarTapped) forControlEvents:UIControlEventTouchUpInside];
+    UIStackView *barRow = [[UIStackView alloc] initWithArrangedSubviews:@[restoreButton, hideBarButton]];
+    barRow.axis = UILayoutConstraintAxisHorizontal;
+    barRow.spacing = 8.0;
+    barRow.distribution = UIStackViewDistributionFillEqually;
+    barRow.alignment = UIStackViewAlignmentFill;
+    [barRow.heightAnchor constraintEqualToConstant:42.0].active = YES;
+    [stack addArrangedSubview:barRow];
+
+    if (self.showsWindowActions) {
+        [stack addArrangedSubview:[self windowActionsGroup]];
+    }
+
+    self.preferredContentSize = CGSizeMake(296.0, self.showsWindowActions ? 330.0 : 258.0);
+}
+
+- (UIStackView *)windowActionsGroup {
+    UIStackView *row = [[UIStackView alloc] init];
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.spacing = 3.0;
+    row.distribution = UIStackViewDistributionFillEqually;
+    row.alignment = UIStackViewAlignmentFill;
+    GTGuestWindowController *target = self.target;
+    BOOL pseudo = [target isPseudoExclusiveMode];
+    BOOL pip = [target isPiPModeActive];
+    BOOL maximized = target.maximized;
+    NSArray<NSDictionary<NSString *, id> *> *items = @[
+        @{@"symbol": @"xmark", @"color": UIColor.systemRedColor, @"title": @"关闭窗口", @"action": @(6)},
+        @{@"symbol": @"minus", @"color": UIColor.systemYellowColor, @"title": @"最小化", @"action": @(4)},
+        @{@"symbol": (maximized ? @"arrow.down.right.and.arrow.up.left" : @"arrow.up.left.and.arrow.down.right"), @"color": UIColor.systemGreenColor, @"title": (maximized ? @"还原窗口" : @"最大化"), @"action": @(5)},
+        @{@"symbol": @"viewfinder", @"color": UIColor.systemBlueColor, @"title": @"独占模式", @"action": @(1)},
+        @{@"symbol": (pseudo ? @"arrow.down.right.and.arrow.up.left" : @"rectangle.inset.filled"), @"color": UIColor.systemIndigoColor, @"title": (pseudo ? @"退出伪独占模式" : @"进入伪独占模式"), @"action": @(2)},
+        @{@"symbol": (pip ? @"pip.exit" : @"pip.enter"), @"color": UIColor.systemGrayColor, @"title": (pip ? @"退出画中画" : @"启用画中画"), @"action": @(3)}
+    ];
+    for (NSDictionary<NSString *, id> *item in items) {
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+        UIImageConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:15.0 weight:UIImageSymbolWeightSemibold];
+        [button setImage:[UIImage systemImageNamed:item[@"symbol"] withConfiguration:config] forState:UIControlStateNormal];
+        button.tintColor = UIColor.whiteColor;
+        button.backgroundColor = item[@"color"];
+        button.layer.cornerRadius = 21.0;
+        button.tag = [item[@"action"] integerValue];
+        button.accessibilityLabel = item[@"title"];
+        button.accessibilityIdentifier = [NSString stringWithFormat:@"gtGuestWindowAction%ld", (long)button.tag];
+        [button.heightAnchor constraintEqualToConstant:42.0].active = YES;
+        [button addTarget:self action:@selector(windowActionTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [row addArrangedSubview:button];
+    }
+    UILabel *label = [[UILabel alloc] init];
+    label.text = @"窗口操作";
+    label.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
+    label.textColor = UIColor.secondaryLabelColor;
+    UIStackView *group = [[UIStackView alloc] initWithArrangedSubviews:@[label, row]];
+    group.axis = UILayoutConstraintAxisVertical;
+    group.spacing = 6.0;
+    group.alignment = UIStackViewAlignmentFill;
+    return group;
+}
+
+- (UIButton *)menuButtonWithTitle:(NSString *)title symbol:(NSString *)symbol identifier:(NSString *)identifier {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    [button setTitle:title forState:UIControlStateNormal];
+    [button setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
+    button.tintColor = UIColor.labelColor;
+    button.titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightMedium];
+    button.titleLabel.adjustsFontSizeToFitWidth = YES;
+    button.titleLabel.minimumScaleFactor = 0.8;
+    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
+    button.backgroundColor = UIColor.tertiarySystemFillColor;
+    button.layer.cornerRadius = 10.0;
+    button.contentEdgeInsets = UIEdgeInsetsMake(0, 8.0, 0, 8.0);
+    button.imageEdgeInsets = UIEdgeInsetsMake(0, 0, 0, 5.0);
+    button.accessibilityIdentifier = identifier;
+    return button;
+}
+
+- (void)restoreWindowTapped {
+    GTGuestWindowController *target = self.target;
+    [self dismissViewControllerAnimated:NO completion:^{
+        [target resetToCenterSmallWindow];
+    }];
+}
+
+- (void)hideTitleBarTapped {
+    GTGuestWindowController *target = self.target;
+    [self dismissViewControllerAnimated:NO completion:^{
+        [target setTitleBarHidden:YES];
+    }];
+}
+
+- (void)windowActionTapped:(UIButton *)sender {
+    GTGuestWindowController *target = self.target;
+    NSInteger action = sender.tag;
+    [self dismissViewControllerAnimated:NO completion:^{
+        switch (action) {
+            case 1: [target switchToFullscreen]; break;
+            case 2: [target togglePseudoExclusive]; break;
+            case 3: [target togglePiPMode]; break;
+            case 4: [target minimizeWindow]; break;
+            case 5: [target toggleMaximize]; break;
+            case 6: [target closeWindow]; break;
+            default: break;
+        }
+    }];
+}
+
+- (UIStackView *)groupWithTitle:(NSString *)title row:(UIView *)row {
+    UILabel *label = [[UILabel alloc] init];
+    label.text = title;
+    label.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
+    label.textColor = UIColor.secondaryLabelColor;
+    UIStackView *group = [[UIStackView alloc] initWithArrangedSubviews:@[label, row]];
+    group.axis = UILayoutConstraintAxisVertical;
+    group.spacing = 6.0;
+    group.alignment = UIStackViewAlignmentFill;
+    return group;
+}
+
+- (UIStackView *)presetRowWithLayouts:(NSArray<NSNumber *> *)layouts {
+    UIStackView *row = [[UIStackView alloc] init];
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.spacing = 8.0;
+    row.distribution = UIStackViewDistributionFillEqually;
+    row.alignment = UIStackViewAlignmentFill;
+    for (NSNumber *number in layouts) {
+        GTGuestTileLayout layout = (GTGuestTileLayout)number.integerValue;
+        BOOL selected = layout == self.selectedLayout;
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+        button.tag = layout;
+        [button setImage:[self iconForLayout:layout] forState:UIControlStateNormal];
+        button.tintColor = selected ? UIColor.systemBlueColor : UIColor.labelColor;
+        button.backgroundColor = selected ? [UIColor.systemBlueColor colorWithAlphaComponent:0.14] : UIColor.clearColor;
+        button.layer.cornerRadius = 8.0;
+        button.imageView.contentMode = UIViewContentModeCenter;
+        button.accessibilityLabel = [self titleForLayout:layout];
+        button.accessibilityTraits = selected ? (UIAccessibilityTraitButton | UIAccessibilityTraitSelected) : UIAccessibilityTraitButton;
+        button.accessibilityIdentifier = [NSString stringWithFormat:@"gtGuestLayout%ld", (long)layout];
+        [button.heightAnchor constraintEqualToConstant:42.0].active = YES;
+        [button addTarget:self action:@selector(presetTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [row addArrangedSubview:button];
+    }
+    return row;
+}
+
+- (NSString *)titleForLayout:(GTGuestTileLayout)layout {
+    switch (layout) {
+        case GTGuestTileLayoutLeft: return @"左半屏";
+        case GTGuestTileLayoutRight: return @"右半屏";
+        case GTGuestTileLayoutTop: return @"上半屏";
+        case GTGuestTileLayoutBottom: return @"下半屏";
+        case GTGuestTileLayoutTopLeft: return @"左上四分之一屏";
+        case GTGuestTileLayoutTopRight: return @"右上四分之一屏";
+        case GTGuestTileLayoutBottomLeft: return @"左下四分之一屏";
+        case GTGuestTileLayoutBottomRight: return @"右下四分之一屏";
+        default: return @"窗口布局";
+    }
+}
+
+- (UIImage *)iconForLayout:(GTGuestTileLayout)layout {
+    CGSize size = CGSizeMake(34.0, 26.0);
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
+    format.opaque = NO;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
+    UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext * _Nonnull context) {
+        CGRect outer = CGRectInset(context.format.bounds, 2.0, 2.0);
+        UIBezierPath *frame = [UIBezierPath bezierPathWithRoundedRect:outer cornerRadius:4.5];
+        frame.lineWidth = 1.5;
+        [[UIColor colorWithWhite:1.0 alpha:1.0] setStroke];
+        [frame stroke];
+        CGRect inner = CGRectInset(outer, 4.0, 4.0);
+        CGFloat halfW = inner.size.width * 0.46;
+        CGFloat halfH = inner.size.height * 0.46;
+        CGRect fill = CGRectZero;
+        switch (layout) {
+            case GTGuestTileLayoutLeft:
+                fill = CGRectMake(inner.origin.x, inner.origin.y, halfW, inner.size.height);
+                break;
+            case GTGuestTileLayoutRight:
+                fill = CGRectMake(CGRectGetMaxX(inner) - halfW, inner.origin.y, halfW, inner.size.height);
+                break;
+            case GTGuestTileLayoutTop:
+                fill = CGRectMake(inner.origin.x, inner.origin.y, inner.size.width, halfH);
+                break;
+            case GTGuestTileLayoutBottom:
+                fill = CGRectMake(inner.origin.x, CGRectGetMaxY(inner) - halfH, inner.size.width, halfH);
+                break;
+            case GTGuestTileLayoutTopLeft:
+                fill = CGRectMake(inner.origin.x, inner.origin.y, halfW, halfH);
+                break;
+            case GTGuestTileLayoutTopRight:
+                fill = CGRectMake(CGRectGetMaxX(inner) - halfW, inner.origin.y, halfW, halfH);
+                break;
+            case GTGuestTileLayoutBottomLeft:
+                fill = CGRectMake(inner.origin.x, CGRectGetMaxY(inner) - halfH, halfW, halfH);
+                break;
+            case GTGuestTileLayoutBottomRight:
+                fill = CGRectMake(CGRectGetMaxX(inner) - halfW, CGRectGetMaxY(inner) - halfH, halfW, halfH);
+                break;
+            default:
+                break;
+        }
+        if (!CGRectIsEmpty(fill)) {
+            [[UIColor colorWithWhite:1.0 alpha:1.0] setFill];
+            [[UIBezierPath bezierPathWithRoundedRect:fill cornerRadius:1.5] fill];
+        }
+    }];
+    return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+}
+
+- (void)presetTapped:(UIButton *)sender {
+    GTGuestTileLayout layout = (GTGuestTileLayout)sender.tag;
+    GTGuestWindowController *target = self.target;
+    [self dismissViewControllerAnimated:NO completion:^{
+        [target applyTileLayout:layout];
+    }];
+}
+
+- (void)scaleChanged:(UISlider *)slider {
+    CGFloat rounded = roundf(slider.value * 100.0f) / 100.0f;
+    if (fabs(slider.value - rounded) > 0.0001) {
+        slider.value = rounded;
+    }
+    NSString *text = [NSString stringWithFormat:@"%ld%%", (long)lroundf(rounded * 100.0f)];
+    self.scaleValueLabel.text = text;
+    slider.accessibilityValue = text;
+    [self.target setGuestScaleRatio:rounded];
+}
+
+- (UIModalPresentationStyle)adaptivePresentationStyleForPresentationController:(UIPresentationController *)controller {
+    return UIModalPresentationNone;
+}
+
+- (UIModalPresentationStyle)adaptivePresentationStyleForPresentationController:(UIPresentationController *)controller traitCollection:(UITraitCollection *)traitCollection {
+    return UIModalPresentationNone;
+}
+
 @end
 
 
@@ -178,7 +521,10 @@
 
 - (void)layoutContent {
     self.discLayer.frame = self.bounds;
-    self.discLayer.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(3.0, 3.0, 22.0, 22.0)].CGPath;
+    CGFloat side = MIN(self.bounds.size.width, self.bounds.size.height);
+    CGFloat inset = MAX(1.5, side * 0.11);
+    CGFloat disc = MAX(0.0, side - inset * 2.0);
+    self.discLayer.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(inset, inset, disc, disc)].CGPath;
     self.iconView.frame = self.bounds;
 }
 
@@ -312,8 +658,20 @@
         _dockSide = 1;
         _dockCenterY = 0;
         _dockExpandedHeight = 147.0;
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(handleWindowAppearanceChanged:)
+                                                     name:@"GTGuestWindowAppearanceDidChange"
+                                                   object:nil];
     }
     return self;
+}
+
+- (void)handleWindowAppearanceChanged:(NSNotification *)notification {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        for (GTGuestWindowController *controller in self.controllers.allValues) {
+            [controller refreshWindowCornerStyle];
+        }
+    });
 }
 
 - (BOOL)hasActiveWindowForContainer:(NSString *)containerFolderName {
@@ -791,17 +1149,48 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
     GTGuestWindowController *controller = container.length ? self.controllers[container] : nil;
     if (!controller) return;
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:controller.displayTitle
-                                                                   message:@"切换或关闭这个子应用窗口"
+                                                                   message:@"窗口操作与快捷布局"
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
     [alert addAction:[UIAlertAction actionWithTitle:@"切换到该窗口" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-        [self bringWindowToFrontForContainer:container];
+        [weakSelf bringWindowToFrontForContainer:container];
     }]];
-    if ([controller isPseudoExclusiveMode]) {
-        __weak typeof(self) weakSelf = self;
-        [alert addAction:[UIAlertAction actionWithTitle:@"退出伪独占模式" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+    [alert addAction:[UIAlertAction actionWithTitle:@"还原到中心小窗" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        [controller resetToCenterSmallWindow];
+        [weakSelf bringWindowToFrontForContainer:container];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"独占模式" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        [controller switchToFullscreen];
+    }]];
+    BOOL pseudo = [controller isPseudoExclusiveMode];
+    [alert addAction:[UIAlertAction actionWithTitle:(pseudo ? @"退出伪独占模式" : @"进入伪独占模式")
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction * _Nonnull action) {
+        [controller togglePseudoExclusive];
+    }]];
+    BOOL pip = [controller isPiPModeActive];
+    [alert addAction:[UIAlertAction actionWithTitle:(pip ? @"退出画中画" : @"启用画中画")
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction * _Nonnull action) {
+        [controller togglePiPMode];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"最小化" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        [controller minimizeWindow];
+    }]];
+    BOOL maximized = controller.maximized;
+    [alert addAction:[UIAlertAction actionWithTitle:(maximized ? @"还原窗口" : @"最大化")
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction * _Nonnull action) {
+        if ([controller isPseudoExclusiveMode]) {
             [controller setPseudoExclusiveMode:NO];
-            [weakSelf focusWindowController:controller];
-            [weakSelf refreshDock];
+        }
+        [weakSelf bringWindowToFrontForContainer:container];
+        [controller toggleMaximize];
+    }]];
+    if (controller.titleBarHidden) {
+        [alert addAction:[UIAlertAction actionWithTitle:@"显示窗口标题栏" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+            [weakSelf bringWindowToFrontForContainer:container];
+            [controller setTitleBarHidden:NO];
         }]];
     }
     [alert addAction:[UIAlertAction actionWithTitle:@"关闭窗口" style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
@@ -1015,6 +1404,12 @@ API_AVAILABLE(ios(16.0))
         _homePath = [homePath copy];
         _maximized = NO;
         _pseudoExclusive = NO;
+        _titleBarHidden = NO;
+        _tiledLayout = GTGuestTileLayoutNone;
+        NSString *identity = _containerFolderName.length ? _containerFolderName : _bundleFolderName;
+        NSString *scaleKey = [NSString stringWithFormat:@"GTGuestWindowScale.%@", identity ?: @"default"];
+        double storedScale = [NSUserDefaults.standardUserDefaults doubleForKey:scaleKey];
+        _scaleRatio = storedScale > 0.0 ? MAX(0.5, MIN(2.0, storedScale)) : 1.0;
         _completed = NO;
         _closing = NO;
     }
@@ -1040,7 +1435,7 @@ API_AVAILABLE(ios(16.0))
     _windowView.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
                                    UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
     _windowView.backgroundColor = UIColor.clearColor;
-    _windowView.layer.cornerRadius = 14.0;
+    _windowView.layer.cornerRadius = [self normalWindowCornerRadius];
     _windowView.layer.masksToBounds = NO;
     _windowView.layer.shadowColor = UIColor.blackColor.CGColor;
     _windowView.layer.shadowOpacity = 0.22;
@@ -1058,23 +1453,30 @@ API_AVAILABLE(ios(16.0))
     }
     [self.view addSubview:_windowView];
 
-    _headerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, initial.size.width, 44.0)];
+    _headerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, initial.size.width, GTGuestHeaderHeight)];
     _headerView.backgroundColor = UIColor.secondarySystemBackgroundColor;
     _headerView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleBottomMargin;
-    _headerView.layer.cornerRadius = 14.0;
+    _headerView.layer.cornerRadius = [self normalWindowCornerRadius];
     if (@available(iOS 11.0, *)) {
         _headerView.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
     }
     _headerView.clipsToBounds = YES;
     [_windowView addSubview:_headerView];
 
-    _titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(70, 0, initial.size.width - 180, 44)];
+    _titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(70, 0, initial.size.width - 180, GTGuestHeaderHeight)];
     _titleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     _titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
     _titleLabel.textColor = UIColor.labelColor;
     _titleLabel.text = _displayTitle;
     _titleLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
     _titleLabel.textAlignment = NSTextAlignmentCenter;
+    _titleLabel.userInteractionEnabled = YES;
+    _titleLabel.accessibilityTraits = UIAccessibilityTraitButton;
+    _titleLabel.accessibilityLabel = [NSString stringWithFormat:@"%@，窗口布局菜单", _displayTitle];
+    _titleLabel.accessibilityHint = @"点按打开布局与显示比例菜单";
+    UITapGestureRecognizer *titleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(titleTapped)];
+    titleTap.numberOfTapsRequired = 1;
+    [_titleLabel addGestureRecognizer:titleTap];
     [_headerView addSubview:_titleLabel];
 
     _fullscreenButton = [[GTGuestCircleActionButton alloc] initWithDiscColor:UIColor.systemBlueColor
@@ -1107,16 +1509,22 @@ API_AVAILABLE(ios(16.0))
     _minimizeButton.accessibilityLabel = @"最小化";
     _maximizeButton.accessibilityLabel = @"最大化";
     _closeButton.accessibilityLabel = @"关闭窗口";
+    _closeButton.accessibilityIdentifier = @"gtGuestHeaderClose";
+    _minimizeButton.accessibilityIdentifier = @"gtGuestHeaderMinimize";
+    _maximizeButton.accessibilityIdentifier = @"gtGuestHeaderMaximize";
+    _fullscreenButton.accessibilityIdentifier = @"gtGuestHeaderFullscreen";
+    _pseudoButton.accessibilityIdentifier = @"gtGuestHeaderPseudo";
+    _menuButton.accessibilityIdentifier = @"gtGuestHeaderPiP";
     [self layoutHeaderButtons];
 
     UIPanGestureRecognizer *move = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleMove:)];
     [_headerView addGestureRecognizer:move];
 
-    _contentContainer = [[UIView alloc] initWithFrame:CGRectMake(0, 44.0, initial.size.width, initial.size.height - 44.0)];
+    _contentContainer = [[UIView alloc] initWithFrame:CGRectMake(0, GTGuestHeaderHeight, initial.size.width, initial.size.height - GTGuestHeaderHeight)];
     _contentContainer.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _contentContainer.backgroundColor = UIColor.blackColor;
     _contentContainer.clipsToBounds = YES;
-    _contentContainer.layer.cornerRadius = 14.0;
+    _contentContainer.layer.cornerRadius = [self normalWindowCornerRadius];
     if (@available(iOS 11.0, *)) {
         _contentContainer.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner |
                                                 kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
@@ -1163,6 +1571,41 @@ API_AVAILABLE(ios(16.0))
     }
 }
 
+- (BOOL)windowRoundCornersEnabled {
+    id value = [NSUserDefaults.standardUserDefaults objectForKey:@"sideload.windowCornerRadiusEnabled"];
+    if ([value isKindOfClass:NSNumber.class]) return [value boolValue];
+    return YES;
+}
+
+- (CGFloat)normalWindowCornerRadius {
+    return [self windowRoundCornersEnabled] ? 14.0 : 0.0;
+}
+
+- (void)applyCornerRadius:(CGFloat)radius {
+    _windowView.layer.cornerRadius = radius;
+    _headerView.layer.cornerRadius = radius;
+    _contentContainer.layer.cornerRadius = radius;
+}
+
+- (void)refreshWindowCornerStyle {
+    CGFloat radius = (_pseudoExclusive || _maximized) ? 0.0 : [self normalWindowCornerRadius];
+    [self applyCornerRadius:radius];
+    [self.view setNeedsLayout];
+    [self.view layoutIfNeeded];
+}
+
+- (void)applyNormalWindowChrome {
+    self.view.backgroundColor = UIColor.clearColor;
+    CGFloat radius = [self normalWindowCornerRadius];
+    [self applyCornerRadius:radius];
+    _windowView.layer.shadowOpacity = 0.22;
+    _windowView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
+    _headerView.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    _resizeHandle.hidden = NO;
+    _maximized = NO;
+    [_maximizeButton setImage:[UIImage systemImageNamed:@"arrow.up.left.and.arrow.down.right.circle.fill"] forState:UIControlStateNormal];
+}
+
 - (void)applyMaximizedState:(BOOL)maximized {
     if (maximized) {
         if (!_maximized) _restoredFrame = _windowView.frame;
@@ -1181,19 +1624,147 @@ API_AVAILABLE(ios(16.0))
         if (_restoredFrame.size.width > 0 && _restoredFrame.size.height > 0) {
             _windowView.frame = _restoredFrame;
         }
-        self.view.backgroundColor = UIColor.clearColor;
-        _windowView.layer.cornerRadius = 14.0;
-        _windowView.layer.shadowOpacity = 0.22;
-        _windowView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
-        _headerView.layer.cornerRadius = 14.0;
-        _headerView.backgroundColor = UIColor.secondarySystemBackgroundColor;
-        _contentContainer.layer.cornerRadius = 14.0;
-        _resizeHandle.hidden = NO;
-        _maximized = NO;
-        [_maximizeButton setImage:[UIImage systemImageNamed:@"arrow.up.left.and.arrow.down.right.circle.fill"] forState:UIControlStateNormal];
+        [self applyNormalWindowChrome];
     }
     [self.view setNeedsLayout];
     [self.view layoutIfNeeded];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self updateSceneFrameIfNeeded];
+    });
+}
+
+- (CGRect)defaultCenterFrame {
+    CGRect bounds = self.view.bounds;
+    CGFloat width = MIN(340.0, MAX(240.0, bounds.size.width - 32.0));
+    CGFloat height = MIN(520.0, MAX(300.0, bounds.size.height - 120.0));
+    return CGRectMake((bounds.size.width - width) / 2.0,
+                      MAX(60.0, (bounds.size.height - height) / 2.0),
+                      width,
+                      height);
+}
+
+- (CGRect)frameForTileLayout:(GTGuestTileLayout)layout {
+    CGRect bounds = self.view.bounds;
+    CGFloat width = bounds.size.width;
+    CGFloat height = bounds.size.height;
+    CGFloat halfW = width / 2.0;
+    CGFloat halfH = height / 2.0;
+    switch (layout) {
+        case GTGuestTileLayoutLeft:
+            return CGRectMake(0, 0, halfW, height);
+        case GTGuestTileLayoutRight:
+            return CGRectMake(halfW, 0, width - halfW, height);
+        case GTGuestTileLayoutTop:
+            return CGRectMake(0, 0, width, halfH);
+        case GTGuestTileLayoutBottom:
+            return CGRectMake(0, halfH, width, height - halfH);
+        case GTGuestTileLayoutTopLeft:
+            return CGRectMake(0, 0, halfW, halfH);
+        case GTGuestTileLayoutTopRight:
+            return CGRectMake(halfW, 0, width - halfW, halfH);
+        case GTGuestTileLayoutBottomLeft:
+            return CGRectMake(0, halfH, halfW, height - halfH);
+        case GTGuestTileLayoutBottomRight:
+            return CGRectMake(halfW, halfH, width - halfW, height - halfH);
+        default:
+            return [self defaultCenterFrame];
+    }
+}
+
+- (void)applyTileLayout:(GTGuestTileLayout)layout {
+    if (layout == GTGuestTileLayoutNone || _pipMode) return;
+    [self focusSelf];
+    if (_pseudoExclusive) {
+        [self setPseudoExclusiveMode:NO];
+    } else if (_maximized) {
+        [self applyMaximizedState:NO];
+    }
+    _tiledLayout = layout;
+    [self applyNormalWindowChrome];
+    _windowView.frame = [self frameForTileLayout:layout];
+    [self persistWindowState:@"small"];
+    [self.view setNeedsLayout];
+    [self.view layoutIfNeeded];
+    if (self.appSceneVC) self.appSceneVC.shouldSkipDebounceOnce = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self updateSceneFrameIfNeeded];
+    });
+}
+
+- (void)resetToCenterSmallWindow {
+    [self focusSelf];
+    _titleBarHidden = NO;
+    if (@available(iOS 16.0, *)) {
+        if ([GTGuestPiPManager.shared isPiPWithController:self]) {
+            [GTGuestPiPManager.shared stopPiP];
+        }
+    }
+    if (_pipMode) [self unminimizeWindowPiP];
+    _tiledLayout = GTGuestTileLayoutNone;
+    if (_pseudoExclusive) {
+        [self setPseudoExclusiveMode:NO];
+    } else if (_maximized) {
+        [self applyMaximizedState:NO];
+    }
+    self.view.hidden = NO;
+    _windowView.alpha = 1.0;
+    [self applyNormalWindowChrome];
+    _windowView.frame = [self defaultCenterFrame];
+    [self persistWindowState:@"small"];
+    [self.view setNeedsLayout];
+    [self.view layoutIfNeeded];
+    if (self.appSceneVC) self.appSceneVC.shouldSkipDebounceOnce = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self updateSceneFrameIfNeeded];
+    });
+}
+
+- (void)titleTapped {
+    [self focusSelf];
+    if (_pipMode) return;
+    GTGuestLayoutMenuController *menu = [[GTGuestLayoutMenuController alloc] initWithNibName:nil bundle:nil];
+    menu.target = self;
+    menu.selectedLayout = _maximized ? GTGuestTileLayoutNone : _tiledLayout;
+    menu.initialScaleRatio = [self guestScaleRatio];
+    menu.showsWindowActions = [self isHeaderCompact];
+    menu.modalPresentationStyle = UIModalPresentationPopover;
+    UIPopoverPresentationController *popover = menu.popoverPresentationController;
+    popover.sourceView = _titleLabel;
+    popover.sourceRect = _titleLabel.bounds;
+    popover.permittedArrowDirections = UIPopoverArrowDirectionUp | UIPopoverArrowDirectionDown;
+    popover.delegate = menu;
+    [self presentViewController:menu animated:YES completion:nil];
+}
+
+- (CGFloat)guestScaleRatio {
+    if (self.appSceneVC) return MAX(0.5, MIN(2.0, self.appSceneVC.scaleRatio));
+    return MAX(0.5, MIN(2.0, _scaleRatio));
+}
+
+- (void)setGuestScaleRatio:(CGFloat)ratio {
+    CGFloat clamped = MAX(0.5, MIN(2.0, ratio));
+    if (fabs(_scaleRatio - clamped) < 0.0001) return;
+    _scaleRatio = clamped;
+    NSString *identity = _containerFolderName.length ? _containerFolderName : _bundleFolderName;
+    NSString *scaleKey = [NSString stringWithFormat:@"GTGuestWindowScale.%@", identity ?: @"default"];
+    [NSUserDefaults.standardUserDefaults setDouble:clamped forKey:scaleKey];
+    [NSUserDefaults.standardUserDefaults synchronize];
+    if (self.appSceneVC) {
+        self.appSceneVC.scaleRatio = clamped;
+    }
+}
+
+- (GTGuestTileLayout)tiledLayout {
+    return _tiledLayout;
+}
+
+- (void)setTitleBarHidden:(BOOL)titleBarHidden {
+    if (_titleBarHidden == titleBarHidden) return;
+    _titleBarHidden = titleBarHidden;
+    [self focusSelf];
+    [self.view setNeedsLayout];
+    [self.view layoutIfNeeded];
+    if (self.appSceneVC) self.appSceneVC.shouldSkipDebounceOnce = YES;
     dispatch_async(dispatch_get_main_queue(), ^{
         [self updateSceneFrameIfNeeded];
     });
@@ -1205,57 +1776,89 @@ API_AVAILABLE(ios(16.0))
         [button setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
     }
     button.tintColor = tint;
+    button.imageView.contentMode = UIViewContentModeScaleAspectFit;
     button.frame = CGRectMake(0, 8, 28, 28);
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     [_headerView addSubview:button];
     return button;
 }
 
+- (BOOL)usesTopSafeAreaForHeader {
+    if (_pseudoExclusive || _titleBarHidden) return NO;
+    if (_maximized) return YES;
+    switch (_tiledLayout) {
+        case GTGuestTileLayoutLeft:
+        case GTGuestTileLayoutRight:
+        case GTGuestTileLayoutTop:
+        case GTGuestTileLayoutTopLeft:
+        case GTGuestTileLayoutTopRight:
+            return YES;
+        default:
+            return NO;
+    }
+}
+
+- (BOOL)isHeaderCompact {
+    return _headerView.bounds.size.width < GTGuestHeaderCompactWidth;
+}
+
 - (void)layoutHeaderButtons {
-    CGFloat width = _headerView.bounds.size.width;
-    CGFloat topInset = (_maximized && !_pseudoExclusive) ? MAX(0.0, self.view.safeAreaInsets.top) : 0.0;
-    CGFloat buttonY = topInset + 8.0;
+    CGFloat width = _windowView ? _windowView.bounds.size.width : _headerView.bounds.size.width;
+    BOOL compact = width < GTGuestHeaderCompactWidth;
+    CGFloat topInset = [self usesTopSafeAreaForHeader] ? MAX(0.0, self.view.safeAreaInsets.top) : 0.0;
+    CGFloat buttonSize = GTGuestHeaderButtonSize;
+    CGFloat buttonY = topInset + (GTGuestHeaderHeight - buttonSize) / 2.0;
+    _closeButton.hidden = compact;
+    _minimizeButton.hidden = compact;
+    _maximizeButton.hidden = compact;
+    _fullscreenButton.hidden = compact;
+    _pseudoButton.hidden = compact;
+    _menuButton.hidden = compact;
+    if (compact) return;
     // 仿 macOS 窗口：左侧红/黄/绿三个操作按钮，右侧独占、画中画与伪独占三个圆形按钮。
-    _closeButton.frame = CGRectMake(10.0, buttonY, 28, 28);
-    _minimizeButton.frame = CGRectMake(40.0, buttonY, 28, 28);
-    _maximizeButton.frame = CGRectMake(70.0, buttonY, 28, 28);
-    _fullscreenButton.frame = CGRectMake(width - 102.0, buttonY, 28, 28);
-    _pseudoButton.frame = CGRectMake(width - 70.0, buttonY, 28, 28);
-    _menuButton.frame = CGRectMake(width - 38.0, buttonY, 28, 28);
+    _closeButton.frame = CGRectMake(10.0, buttonY, buttonSize, buttonSize);
+    _minimizeButton.frame = CGRectMake(40.0, buttonY, buttonSize, buttonSize);
+    _maximizeButton.frame = CGRectMake(70.0, buttonY, buttonSize, buttonSize);
+    _fullscreenButton.frame = CGRectMake(width - 102.0, buttonY, buttonSize, buttonSize);
+    _pseudoButton.frame = CGRectMake(width - 70.0, buttonY, buttonSize, buttonSize);
+    _menuButton.frame = CGRectMake(width - 38.0, buttonY, buttonSize, buttonSize);
 }
 
 - (void)layoutContentFrames {
     CGFloat width = _windowView.bounds.size.width;
     CGFloat height = _windowView.bounds.size.height;
     CGFloat topInset = 0.0;
-    if (_pseudoExclusive) {
+    if (_pseudoExclusive || _titleBarHidden) {
         _headerView.hidden = YES;
         _headerView.frame = CGRectMake(0, 0, width, 0);
         _contentContainer.frame = CGRectMake(0, 0, width, height);
     } else {
-        topInset = _maximized ? MAX(0.0, self.view.safeAreaInsets.top) : 0.0;
-        CGFloat headerHeight = 44.0 + topInset;
+        _headerView.hidden = NO;
+        topInset = [self usesTopSafeAreaForHeader] ? MAX(0.0, self.view.safeAreaInsets.top) : 0.0;
+        CGFloat headerHeight = GTGuestHeaderHeight + topInset;
         _headerView.frame = CGRectMake(0, 0, width, headerHeight);
         _contentContainer.frame = CGRectMake(0, headerHeight, width, MAX(0, height - headerHeight));
     }
     CGFloat headerWidth = _headerView.bounds.size.width;
-    CGFloat titleWidth = MAX(48.0, headerWidth - 220.0);
-    _titleLabel.frame = CGRectMake((headerWidth - titleWidth) / 2.0, topInset, titleWidth, 44.0);
+    BOOL compact = headerWidth < GTGuestHeaderCompactWidth;
+    CGFloat titleWidth = compact ? MAX(48.0, headerWidth - 24.0) : MAX(48.0, headerWidth - 220.0);
+    _titleLabel.font = [UIFont systemFontOfSize:(compact ? 14.0 : 15.0) weight:UIFontWeightSemibold];
+    _titleLabel.frame = CGRectMake((headerWidth - titleWidth) / 2.0, topInset, titleWidth, GTGuestHeaderHeight);
     _resizeHandle.frame = CGRectMake(width - 34.0, height - 34.0, 34.0, 34.0);
     [_resizeHandle setNeedsDisplay];
 }
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    [self layoutHeaderButtons];
     [self layoutContentFrames];
+    [self layoutHeaderButtons];
     [self updateSceneFrameIfNeeded];
 }
 
 - (void)viewSafeAreaInsetsDidChange {
     [super viewSafeAreaInsetsDidChange];
-    [self layoutHeaderButtons];
     [self layoutContentFrames];
+    [self layoutHeaderButtons];
     [self updateSceneFrameIfNeeded];
 }
 
@@ -1281,6 +1884,7 @@ API_AVAILABLE(ios(16.0))
         [self closeWindow];
         return;
     }
+    self.appSceneVC.scaleRatio = _scaleRatio;
     self.appSceneVC.view.frame = _contentContainer.bounds;
     self.appSceneVC.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self addChildViewController:self.appSceneVC];
@@ -1306,7 +1910,13 @@ API_AVAILABLE(ios(16.0))
 }
 
 - (void)handleMove:(UIPanGestureRecognizer *)gesture {
-    if (_maximized) return;
+    if (_maximized || _pipMode) return;
+    if (gesture.state == UIGestureRecognizerStateBegan && _tiledLayout != GTGuestTileLayoutNone) {
+        _tiledLayout = GTGuestTileLayoutNone;
+        [self layoutContentFrames];
+        [self layoutHeaderButtons];
+        [self updateSceneFrameIfNeeded];
+    }
     UIView *superview = self.view;
     CGPoint translation = [gesture translationInView:superview];
     CGRect frame = _windowView.frame;
@@ -1320,6 +1930,12 @@ API_AVAILABLE(ios(16.0))
 
 - (void)handleResize:(UIPanGestureRecognizer *)gesture {
     if (_maximized || _pipMode) return;
+    if (gesture.state == UIGestureRecognizerStateBegan && _tiledLayout != GTGuestTileLayoutNone) {
+        _tiledLayout = GTGuestTileLayoutNone;
+        [self layoutContentFrames];
+        [self layoutHeaderButtons];
+        [self updateSceneFrameIfNeeded];
+    }
     UIView *superview = self.view;
     CGPoint translation = [gesture translationInView:superview];
     CGRect frame = _windowView.frame;
@@ -1480,11 +2096,10 @@ API_AVAILABLE(ios(16.0))
         _pseudoExclusive = NO;
         _headerView.hidden = NO;
         _windowView.frame = CGRectIsEmpty(_prePseudoFrame) ? _restoredFrame : _prePseudoFrame;
-        _windowView.layer.cornerRadius = _prePseudoMaximized ? 0 : 14.0;
+        CGFloat radius = _prePseudoMaximized ? 0.0 : [self normalWindowCornerRadius];
+        [self applyCornerRadius:radius];
         _windowView.layer.shadowOpacity = _prePseudoMaximized ? 0 : 0.22;
         _windowView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
-        _headerView.layer.cornerRadius = _prePseudoMaximized ? 0 : 14.0;
-        _contentContainer.layer.cornerRadius = _prePseudoMaximized ? 0 : 14.0;
         _maximized = _prePseudoMaximized;
         _resizeHandle.hidden = _maximized;
         _maximizeButton.enabled = YES;
@@ -1496,8 +2111,8 @@ API_AVAILABLE(ios(16.0))
     [self persistWindowState:_pseudoExclusive ? @"pseudo" : (_prePseudoMaximized ? @"maximized" : @"small")];
     [self updatePseudoButton];
     [self updatePiPButton];
-    [self layoutHeaderButtons];
     [self layoutContentFrames];
+    [self layoutHeaderButtons];
     [self.view setNeedsLayout];
     [self.view layoutIfNeeded];
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -1582,7 +2197,7 @@ API_AVAILABLE(ios(16.0))
             NSDictionary<NSString *, NSString *> *env = NSProcessInfo.processInfo.environment;
             NSString *scale = env[@"GT_GUEST_WINDOW_SCALE"];
             if (scale.doubleValue > 0) {
-                self.appSceneVC.scaleRatio = MAX(0.6, MIN(1.4, scale.doubleValue));
+                self.appSceneVC.scaleRatio = MAX(0.5, MIN(2.0, scale.doubleValue));
                 [self.view setNeedsLayout];
                 [self.view layoutIfNeeded];
                 [self updateSceneFrameIfNeeded];

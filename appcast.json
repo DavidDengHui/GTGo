@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.18.0-beta.218",
+              "buildVersion": "218",
+              "date": "2026-12-27T07:00:00Z",
+              "size": 7093395,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.18.0-beta.218/GTGo-beta-6.18.0-218.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.18.0-beta.218/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 点击子应用标题打开布局菜单：半屏（左/右/上/下）与 1/4 屏四角快捷填充，在选定区域全屏填充。\n- 恢复应用显示比例 50%–200%：按 LC 方案场景逻辑缩放并填满窗口，应用布局自适应重排且不改变窗口大小；新增还原窗口与隐藏标题栏。\n- 窄窗口将六项操作按原从左到右顺序放入标题菜单；Dock 长按提供完整六项窗口操作、还原中心小窗与显示标题栏；标题栏高度压缩至 36pt。\n- 侧载设置新增默认开启的窗口圆角开关，关闭后四角直角；账户应用长按未安装 App ID 可注销删除。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.17.13-beta.217",
               "buildVersion": "217",
               "date": "2026-12-27T05:20:00Z",

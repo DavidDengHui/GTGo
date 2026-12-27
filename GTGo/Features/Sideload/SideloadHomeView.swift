@@ -1051,10 +1051,11 @@ struct SideloadSettingsView: View {
                         Text(mode.title).tag(mode)
                     }
                 }
+                Toggle("窗口圆角", isOn: $manager.windowRoundedCornersEnabled)
             } header: {
                 Text("子应用")
             } footer: {
-                Text("点按子应用时的默认启动方式。")
+                Text("点按子应用的默认启动方式；关闭窗口圆角后四角为直角。")
                     .fixedSize(horizontal: false, vertical: true)
             }
             Section {
@@ -2513,6 +2514,8 @@ struct InstalledSideloadAppDetailView: View {
 struct AccountAppsSheet: View {
     @ObservedObject var manager: SideloadManager
     @Environment(\.dismiss) private var dismiss
+    @State private var pendingDeleteAccountApp: SideloadAccountApp?
+    @State private var accountNotice: String?
 
     private static let expiryFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -2524,6 +2527,13 @@ struct AccountAppsSheet: View {
     var body: some View {
         CompatNavigationStack {
             List {
+                if let accountNotice {
+                    Section {
+                        Text(accountNotice)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 Section {
                     if manager.activeAccount == nil {
                         Text("请先登录 Apple ID")
@@ -2562,15 +2572,53 @@ struct AccountAppsSheet: View {
                                     .font(.caption)
                                     .foregroundStyle(app.isInstalled ? BlinkTheme.success : .secondary)
                             }
+                            .contentShape(Rectangle())
+                            .contextMenu {
+                                if app.isInstalled {
+                                    Button {} label: {
+                                        Label("已安装，需先卸载应用", systemImage: "lock.fill")
+                                    }
+                                    .disabled(true)
+                                } else {
+                                    Button(role: .destructive) {
+                                        pendingDeleteAccountApp = app
+                                    } label: {
+                                        Label("注销 App ID", systemImage: "trash")
+                                    }
+                                }
+                            }
                         }
                     }
                 } header: {
                     Text("账户应用（\(manager.accountApps.count)）")
                 } footer: {
-                    Text("免费账号最多 10 个 App ID，约 7 天过期；同包名会复用。")
+                    Text("长按未安装项可注销 App ID；免费账号最多 10 个 App ID，约 7 天过期。")
                 }
             }
             .listStyle(.insetGrouped)
+            .confirmationDialog(
+                pendingDeleteAccountApp.map { "注销 App ID「\($0.bundleIdentifier)」？" } ?? "注销 App ID？",
+                isPresented: Binding(
+                    get: { pendingDeleteAccountApp != nil },
+                    set: { if !$0 { pendingDeleteAccountApp = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("注销 App ID", role: .destructive) {
+                    guard let target = pendingDeleteAccountApp else { return }
+                    pendingDeleteAccountApp = nil
+                    Task {
+                        if await manager.deleteAccountApp(target) {
+                            accountNotice = "已注销 App ID：\(target.bundleIdentifier)"
+                        }
+                    }
+                }
+                Button("取消", role: .cancel) { pendingDeleteAccountApp = nil }
+            } message: {
+                if let target = pendingDeleteAccountApp {
+                    Text("将从 Apple 开发者账户移除「\(target.bundleIdentifier)」，相关描述文件会失效；已安装到本机的应用请先卸载。")
+                }
+            }
             .navigationTitle("账户应用")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

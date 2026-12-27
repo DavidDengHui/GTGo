@@ -286,11 +286,10 @@
         [self updateSettingsWithBlock:^(UIMutableApplicationSceneSettings *settings) {
             settings.deviceOrientation = UIDevice.currentDevice.orientation;
             settings.interfaceOrientation = self.view.window.windowScene.interfaceOrientation;
-            CGRect frame = self.view.frame;
-            if(!self.usesHostingControllerAPI) {
-                frame.size.width /= self.scaleRatio;
-                frame.size.height /= self.scaleRatio;
-            }
+            CGRect frame = self.view.bounds;
+            CGFloat scale = MAX(0.5, MIN(2.0, self.scaleRatio));
+            frame.size.width /= scale;
+            frame.size.height /= scale;
             if(UIInterfaceOrientationIsLandscape(settings.interfaceOrientation)) {
                 CGSize size = frame.size;
                 frame.size.width = size.height;
@@ -319,6 +318,7 @@
     if(!_hostingController && self.contentView) {
         // Legacy path
         [self.presenter.scene updateSettingsWithBlock:updateSettingsBlock];
+        [self applyScaleRatioTransform];
         return;
     }
     
@@ -432,28 +432,36 @@
 }
 
 - (void)setScaleRatio:(CGFloat)scaleRatio {
-    CGFloat clamped = MAX(0.5, MIN(1.5, scaleRatio));
+    CGFloat clamped = MAX(0.5, MIN(2.0, scaleRatio));
     if (fabs(_scaleRatio - clamped) < 0.0001) return;
     _scaleRatio = clamped;
-    [self applyScaleRatioTransform];
-    if (!self.usesHostingControllerAPI) {
-        [self updateFrameWithSettingsBlock:nil];
-    }
+    if (!self.contentView) return;
+    self.shouldSkipDebounceOnce = YES;
+    [self updateFrameWithSettingsBlock:nil];
 }
 
 - (void)applyScaleRatioTransform {
-    if (!self.contentView || !self.usesHostingControllerAPI) return;
+    if (!self.contentView) return;
+    CGFloat scale = MAX(0.5, MIN(2.0, self.scaleRatio));
+    if (!self.usesHostingControllerAPI) {
+        CATransform3D transform = fabs(scale - 1.0) > 0.001
+            ? CATransform3DMakeScale(scale, scale, 1.0) : CATransform3DIdentity;
+        self.contentView.layer.sublayerTransform = transform;
+        return;
+    }
     CGRect bounds = self.view.bounds;
-    if (bounds.size.width <= 0 || bounds.size.height <= 0) return;
+    CGSize logical = self.contentView.bounds.size;
+    if (bounds.size.width <= 0 || bounds.size.height <= 0 ||
+        logical.width <= 0 || logical.height <= 0) return;
     CALayer *layer = self.contentView.layer;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     layer.transform = CATransform3DIdentity;
     layer.anchorPoint = CGPointMake(0.5, 0.5);
-    layer.bounds = CGRectMake(0, 0, bounds.size.width, bounds.size.height);
+    layer.bounds = CGRectMake(0, 0, logical.width, logical.height);
     layer.position = CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds));
-    if (fabs(self.scaleRatio - 1.0) > 0.001) {
-        layer.transform = CATransform3DMakeScale(self.scaleRatio, self.scaleRatio, 1.0);
+    if (fabs(scale - 1.0) > 0.001) {
+        layer.transform = CATransform3DMakeScale(scale, scale, 1.0);
     }
     [CATransaction commit];
 }
