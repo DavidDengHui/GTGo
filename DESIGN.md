@@ -106,6 +106,15 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.17.12 IPA 书库分离与快速刷新信息补全
+
+- 导入 IPA 图标：`extractIconData(fromIPAAt:)` 先通过 `iconImageFromBundle`（Bundle/Assets.car）提取并输出 PNG，再回退 APK 内松散 PNG；`importIPA`、`importIPAFromLink` 入库后调用 `cacheIconFromStoredIPA` 写入 `AppIconStore`，安装后独立应用立即显示图标。
+- 已安装书库行统一：`librarySection` 对已安装书库条目改用 `installedRow`（显示已安装/有效期并复用完整长按菜单），未安装条目留在「IPA 书库」；`installedRow` 长按菜单补充重新签名、重新安装与从 IPA 书库删除。
+
+- 列表拆分：`SideloadHomeView.installedLibraryItems` 仅保留 `manager.installedApp(matching:) != nil` 的书库条目并显示「已安装」行；`uninstalledLibraryItems` 独立渲染为「IPA 书库」Section；`libraryRow` 未安装时固定显示「安装」并调用 `requestInstallChoice`，不再因残留 `expirationDate` 显示续签；长按菜单对未安装项提供安装与从书库删除。
+- 全部续签筛选：`SideloadManager.libraryItemIsInstalled` 按书库条目 bundleIdentifier/signedBundleIdentifier 与 installedApps 匹配；`renewAll(force:)`、`dueItemIDs`、`scheduledItemIDs` 均只处理已安装书库条目，避免把未安装 IPA 一起续签/安装。
+- 快速刷新信息补全：`SideloadStore.appBackupURL` 增加目录大小写不敏感回退；`scanManagedSideloadAppsFast` 汇总安装路径、`wq_bundle_path_for_id`、已签副本与 SideStore 缓存 App.app，读取 Info.plist 的名称/版本作为代理回退，并对全部候选路径及 RefreshedProfiles 读取描述文件取最新到期时间；修复 LiveContainer 名称显示为完整 Bundle ID、版本「—」、到期缺失。
+
 ### 6.17.11 对齐 SideStore 真实 Refresh / Resign / Reinstall
 
 - SideStore 源码核对：`RefreshAppOperation` 仅 `installProvisioningProfiles`（minimuxer misagent）并更新数据库/缓存描述，不重签也不上传应用包；`Resign` 流水线为 stageApp（本地缓存）→更新证书→fetchProvisioningProfiles→resignApp→sendApp/installApp；`Reinstall` 使用 install 流水线（downloadApp/原始 IPA→完整签装）。

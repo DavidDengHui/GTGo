@@ -8,18 +8,18 @@ scope:
 source_files: []
 depends_on: []
 related_to:
+    - path: guest_runtime
+      reason: GTGoApp 调用 GTGuestWindowManager.shared().minimizeAllWindows() 并监听 GTGuestDockShowAppListNotification，桥接内置运行时窗口管理。
     - path: support
-      reason: GTGo/Intents/GTIntents.swift 各 AppIntent 均调用 AppRouter.shared.enqueue(...) 投递路由（如 .browse/.searchQuery/.sideload），由 app_core 的 AppRouter 消费。
-    - path: data_services
-      reason: AppModel 持有 data_services 的 FavoritesStore 实例并在打包时调用 ZipWriter.zip(directory:to:forceZIP64:)。
+      reason: GTIntents 各 AppIntent 调用 AppRouter.shared.enqueue 投递路由，且 AppDelegate 安装 CrashReporter，均由 app_core 消费。
     - path: location_features
       reason: GTGoApp.swift 创建 BlinkModel 并在 AppRouter .simulateLocation 回调中调用 blinkModel.performLocationSimulation 下发位置。
     - path: share_extension
-      reason: ShareViewController 通过 GTShareLauncher 打开 gtgo://shared，由 GTGoApp.swift 的 onOpenURL 处理并触发 processSharedInboxIfNeeded 读取 App Group 收件箱。
+      reason: ShareViewController 经 GTShareLauncher 打开 gtgo://shared，由 GTGoApp 的 onOpenURL 处理并触发 processSharedInboxIfNeeded 读取 App Group 收件箱。
     - path: attendance_features
-      reason: GTGoApp.swift 直接承载 HCMWebViewPage 并经 AppRouter .openHCMPage 与 HCMWebViewPage.openRequestKey 驱动人资页面落页。
+      reason: GTGoApp.swift 直接承载 HCMWebViewPage，并经 HCMWebViewPage.openRequestKey 与 AppRouter .openHCMPage 驱动人资页落页。
     - path: sandbox
-      reason: GTGo/App/AppModel.swift 多处通过 FileService(access:) 执行列举、搜索、传输等文件操作，FileService 属于 sandbox 模块。
+      reason: GTGo/App/AppModel.swift 多处通过 FileService(access:) 列举、搜索、传输文件，FileService 位于 sandbox 模块。
 kk_module_id: 04b2f4bc-374d-4d36-916a-b9c70a9c6ef3
 kk_cards:
     architecture_design:

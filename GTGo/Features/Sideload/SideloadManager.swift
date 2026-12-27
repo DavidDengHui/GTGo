@@ -1221,6 +1221,18 @@ final class SideloadManager: ObservableObject {
 
     // MARK: - IPA 书库
 
+    private func cacheIconFromStoredIPA(_ item: SideloadedIPA) async {
+        guard let ipaURL = try? SideloadStore.ipaURL(for: item) else { return }
+        if let iconData = await Task.detached(priority: .utility, operation: {
+            Self.extractIconData(fromIPAAt: ipaURL)
+        }).value {
+            AppIconStore.shared.storeIconData(iconData, for: item.bundleIdentifier)
+            if let signed = item.signedBundleIdentifier, !signed.isEmpty {
+                AppIconStore.shared.storeIconData(iconData, for: signed)
+            }
+        }
+    }
+
     func importIPA(from source: URL, autoInstall: Bool = true) async -> Bool {
         guard !isBusy else { return false }
         isBusy = true
@@ -1237,6 +1249,7 @@ final class SideloadManager: ObservableObject {
             let item = try SideloadStore.importIPA(from: source, info: info)
             library.insert(item, at: 0)
             try SideloadStore.saveLibrary(library)
+            await cacheIconFromStoredIPA(item)
             statusMessage = "已导入 \(item.name)（\(item.bundleIdentifier)）"
             if autoInstall { scheduleAutoInstall(for: [item.id]) }
             return true
@@ -1276,6 +1289,7 @@ final class SideloadManager: ObservableObject {
             let item = try SideloadStore.importIPA(from: tempURL, info: info)
             library.insert(item, at: 0)
             try SideloadStore.saveLibrary(library)
+            await cacheIconFromStoredIPA(item)
             statusMessage = "已导入 \(item.name)（\(item.bundleIdentifier)）"
             if autoInstall { scheduleAutoInstall(for: [item.id]) }
             return nil
@@ -1426,6 +1440,10 @@ final class SideloadManager: ObservableObject {
             try fm.createDirectory(at: temp, withIntermediateDirectories: true)
             defer { try? fm.removeItem(at: temp) }
             let appURL = try fm.unzipAppBundle(at: ipaURL, to: temp)
+            if let image = iconImageFromBundle(at: appURL.path, preferredName: nil),
+               let data = image.pngData(), data.count <= 2 * 1024 * 1024 {
+                return data
+            }
             let info = embeddedIconInfo(bundlePath: appURL.path)
             var candidates: [URL] = []
             if let path = info.path { candidates.append(URL(fileURLWithPath: path)) }
@@ -1984,7 +2002,9 @@ final class SideloadManager: ObservableObject {
             if !silent { errorMessage = "正在处理中，请稍后再试。" }
             return false
         }
-        let ids = force ? library.map(\.id) : dueItemIDs()
+        let ids = force
+            ? library.filter { libraryItemIsInstalled($0) }.map(\.id)
+            : dueItemIDs()
         let extras = dueInstalledExtras(force: force)
         let includeSelf = selfRenewDue(force: force)
         guard !ids.isEmpty || !extras.isEmpty || includeSelf else {
@@ -2381,23 +2401,38 @@ final class SideloadManager: ObservableObject {
             let previousApp = previous[lowerID]
             let isSelf = lowerID == ownID.lowercased()
             var installedPath = cleanProxyString(proxy?["bundlePath"]) ?? previousApp?.path ?? ""
+            if installedPath.isEmpty {
+                installedPath = wq_bundle_path_for_id(canonicalID) ?? ""
+            }
             if isSelf && installedPath.isEmpty { installedPath = Bundle.main.bundlePath }
-            guard isSelf || proxy != nil || !installedPath.isEmpty else { continue }
             let storeEntry = storeEntries[lowerID]
+            let backupURL = SideloadStore.appBackupURL(for: canonicalID)
+            let bundlePaths = [installedPath, backupURL?.path ?? "", storeEntry?.appURL.path ?? ""]
+                .filter { !$0.isEmpty }
+            guard isSelf || proxy != nil || !bundlePaths.isEmpty else { continue }
+            func infoValue(_ key: String) -> Any? {
+                for path in bundlePaths {
+                    if let value = infoPlistValue(at: URL(fileURLWithPath: path, isDirectory: true), key: key),
+                       let string = value as? String, !string.isEmpty {
+                        return string
+                    }
+                }
+                return nil
+            }
             var name = cleanProxyString(proxy?["localizedName"])
+                ?? (infoValue("CFBundleDisplayName") as? String)
+                ?? (infoValue("CFBundleName") as? String)
                 ?? previousApp?.name
-                ?? storeEntry.flatMap { infoPlistValue(at: $0.appURL, key: "CFBundleDisplayName") as? String }
-                ?? storeEntry.flatMap { infoPlistValue(at: $0.appURL, key: "CFBundleName") as? String }
                 ?? canonicalID
             if isSelf, let display = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, !display.isEmpty {
                 name = display
             }
             var shortVersion = cleanProxyString(proxy?["shortVersionString"])
-                ?? storeEntry.flatMap { infoPlistValue(at: $0.appURL, key: "CFBundleShortVersionString") as? String }
+                ?? (infoValue("CFBundleShortVersionString") as? String)
                 ?? previousApp?.shortVersion
                 ?? ""
             var buildVersion = cleanProxyString(proxy?["bundleVersion"])
-                ?? storeEntry.flatMap { infoPlistValue(at: $0.appURL, key: "CFBundleVersion") as? String }
+                ?? (infoValue("CFBundleVersion") as? String)
                 ?? previousApp?.version
                 ?? shortVersion
             if isSelf, !ownShort.isEmpty {
@@ -2418,19 +2453,14 @@ final class SideloadManager: ObservableObject {
                     selectedTeam = team
                 }
             }
-            if !installedPath.isEmpty {
-                consider(embeddedProfileInfo(bundlePath: installedPath))
+            for path in bundlePaths {
+                consider(embeddedProfileInfo(bundlePath: path))
             }
             if let store = storeEntry {
-                let latestProfile = latestProvisioningProfile(inStoreDirectory: store.directory)
-                consider(latestProfile)
-                consider(embeddedProfileInfo(bundlePath: store.appURL.path))
+                consider(latestProvisioningProfile(inStoreDirectory: store.directory))
             }
             if let refreshed = SideloadStore.refreshedProfileURL(for: canonicalID) {
                 consider(profileFileInfo(at: refreshed))
-            }
-            if let backup = SideloadStore.appBackupURL(for: canonicalID) {
-                consider(embeddedProfileInfo(bundlePath: backup.path))
             }
             if let old = previousApp {
                 consider((old.profileExpiration, old.teamIdentifier))
@@ -2438,9 +2468,7 @@ final class SideloadManager: ObservableObject {
             var iconPath = previousApp?.iconPath
             var iconName = previousApp?.iconName
             if iconPath == nil || iconName == nil {
-                let candidates = [installedPath, storeEntry?.appURL.path ?? "",
-                                  SideloadStore.appBackupURL(for: canonicalID)?.path ?? ""].filter { !$0.isEmpty }
-                for path in candidates {
+                for path in bundlePaths {
                     let info = embeddedIconInfo(bundlePath: path)
                     if iconPath == nil { iconPath = info.path }
                     if iconName == nil { iconName = info.name }
@@ -4286,12 +4314,20 @@ final class SideloadManager: ObservableObject {
 
     // MARK: - 到期通知与自动续签
 
+    private func libraryItemIsInstalled(_ item: SideloadedIPA) -> Bool {
+        let target = item.signedBundleIdentifier ?? item.bundleIdentifier
+        return installedApps.contains { app in
+            !app.isLeftoverData && (app.bundleIdentifier.caseInsensitiveCompare(item.bundleIdentifier) == .orderedSame
+                || app.bundleIdentifier.caseInsensitiveCompare(target) == .orderedSame)
+        }
+    }
+
     func dueItemIDs(now: Date = Date()) -> [UUID] {
         let threshold = now.addingTimeInterval(Double(renewLeadDays) * 24 * 3600)
         return library
             .filter { item in
-                guard item.expirationDate != nil else { return false }
-                return item.expirationDate! <= threshold
+                guard libraryItemIsInstalled(item), let expiration = item.expirationDate else { return false }
+                return expiration <= threshold
             }
             .sorted { ($0.expirationDate ?? .distantFuture) < ($1.expirationDate ?? .distantFuture) }
             .map(\.id)
@@ -4302,7 +4338,7 @@ final class SideloadManager: ObservableObject {
         let interval = SideloadScheduleConfig.interval()
         return library
             .filter { item in
-                guard item.expirationDate != nil else { return false }
+                guard libraryItemIsInstalled(item), item.expirationDate != nil else { return false }
                 guard let renewed = item.lastRenewedAt else { return true }
                 return now.timeIntervalSince(renewed) >= interval
             }

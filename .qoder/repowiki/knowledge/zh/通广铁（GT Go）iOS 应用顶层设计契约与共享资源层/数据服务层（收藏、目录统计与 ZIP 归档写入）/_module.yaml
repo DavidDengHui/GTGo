@@ -9,12 +9,12 @@ source_files: []
 depends_on: []
 related_to:
     - path: file_features/home_search_favorites
-      reason: FavoritesView.swift 通过 model.favorites 读写 data_services 的 FavoritesStore 提供的 items/remove 收藏接口。
+      reason: HomeView/FavoritesView 通过 model.favorites 读写 data_services 的 FavoritesStore 提供的 items/remove/move 收藏接口。
     - path: sandbox
-      reason: GTGo/Services/FileService.swift 在打包目录时调用 data_services 的 ZipWriter.zip(directory:to:) 生成归档。
+      reason: GTGo/Services/FileService.swift 打包目录时调用 ZipWriter.zip(directory:to:)，并用 ZipReader.entries/extract 解包。
 similar_to:
     - path: vendor_sidesign/libdeflate
-      reason: 两者均为 ZIP/DEFLATE 压缩校验实现（ZipWriter 自实现 ZIP64 流式写包，libdeflate 提供缓冲态 deflate/CRC-32），但前者服务于文件归档导出，后者服务于侧载 IPA 解包。
+      reason: 两者均实现 ZIP/ZIP64 与 DEFLATE/CRC-32 压缩校验，但 ZipWriter 自实现流式写包服务文件归档导出，libdeflate 为 C 库缓冲态解压服务侧载 IPA 解包。
 kk_module_id: 20d1cab7-2a97-461e-baca-e215bf489207
 kk_ordinal: 4
 kk_cards:

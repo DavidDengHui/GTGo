@@ -24,6 +24,7 @@ struct SideloadHomeView: View {
     var body: some View {
         List {
             librarySection
+            ipaLibrarySection
             subAppsSection
             appToolsSection
             sourcesSection
@@ -299,16 +300,25 @@ struct SideloadHomeView: View {
         return nil
     }
 
+    private var installedLibraryItems: [SideloadedIPA] {
+        manager.library.filter { manager.installedApp(matching: $0) != nil }
+    }
+
+    private var uninstalledLibraryItems: [SideloadedIPA] {
+        manager.library.filter { manager.installedApp(matching: $0) == nil }
+    }
+
     private var librarySection: some View {
+        let installedItems = installedLibraryItems.compactMap { manager.installedApp(matching: $0) }
         let installedExtras = manager.managedInstalledSideloadApps
         return Section {
-            if manager.library.isEmpty && installedExtras.isEmpty {
+            if installedItems.isEmpty && installedExtras.isEmpty {
                 Text(manager.installedAppsScanning ? "正在扫描本机已安装应用…" : "暂无独立应用")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(manager.library) { item in
-                    libraryRow(item)
+                ForEach(installedItems) { app in
+                    installedRow(app)
                 }
                 ForEach(installedExtras) { app in
                     installedRow(app)
@@ -327,15 +337,28 @@ struct SideloadHomeView: View {
             }
         } header: {
             Text("独立应用")
-        } footer: {
-            Text("点右上角 + 安装 IPA，长按 + 可从 URL 安装。")
-                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder
+    private var ipaLibrarySection: some View {
+        let items = uninstalledLibraryItems
+        if !items.isEmpty {
+            Section {
+                ForEach(items) { item in
+                    libraryRow(item)
+                }
+            } header: {
+                Text("IPA 书库")
+            } footer: {
+                Text("未安装的 IPA 保存在此处，点按安装，长按可删除。")
+            }
         }
     }
 
     private func libraryRow(_ item: SideloadedIPA) -> some View {
         let installed = manager.installedApp(matching: item)
-        let expiry = item.expirationDate ?? installed.flatMap { effectiveExpiration(for: $0) }
+        let expiry = installed.flatMap { effectiveExpiration(for: $0) }
         let busy = manager.activeInstallItemID == item.id
             || (installed.map { manager.activeRenewBundleID == $0.bundleIdentifier } ?? false)
         return HStack(spacing: 10) {
@@ -351,6 +374,12 @@ struct SideloadHomeView: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                        if let installed {
+                            Text("已安装 · \(expiry.map { expiryText($0) } ?? "描述文件未知")")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer(minLength: 8)
                 }
@@ -358,9 +387,7 @@ struct SideloadHomeView: View {
             }
             .buttonStyle(.plain)
             Button {
-                if item.expirationDate != nil {
-                    Task { _ = await manager.renewItem(id: item.id) }
-                } else if let installed {
+                if let installed {
                     Task { _ = await manager.renewInstalledApp(installed) }
                 } else {
                     manager.requestInstallChoice(for: [item.id])
@@ -368,17 +395,15 @@ struct SideloadHomeView: View {
             } label: {
                 if busy {
                     busyBadge
-                } else if let expiry {
-                    expiryBadge(expiry)
-                } else if installed != nil {
-                    actionBadge("续签")
+                } else if let installed {
+                    if let expiry { expiryBadge(expiry) } else { actionBadge("续签") }
                 } else {
                     actionBadge("安装")
                 }
             }
             .buttonStyle(.plain)
             .disabled(manager.isBusy)
-            .accessibilityLabel(busy ? "正在续签 \(item.name)" : (expiry != nil ? "续签 \(item.name)，\(expiryText(expiry))" : "安装 \(item.name)"))
+            .accessibilityLabel(busy ? "正在续签 \(item.name)" : (installed != nil ? "续签 \(item.name)" : "安装 \(item.name)"))
         }
         .contextMenu {
             if let installed {
@@ -387,25 +412,28 @@ struct SideloadHomeView: View {
                 } label: {
                     Label("打开应用", systemImage: "arrow.up.forward.app")
                 }
-            }
-            Button {
-                if item.expirationDate != nil {
-                    Task { _ = await manager.renewItem(id: item.id) }
-                } else if let installed {
+                Button {
                     Task { _ = await manager.renewInstalledApp(installed) }
-                } else {
-                    manager.requestInstallChoice(for: [item.id])
+                } label: {
+                    Label("续签", systemImage: "arrow.triangle.2.circlepath")
                 }
-            } label: {
-                Label(expiry != nil || installed != nil ? "续签" : "安装",
-                      systemImage: expiry != nil || installed != nil ? "arrow.triangle.2.circlepath" : "arrow.down.circle")
-            }
-            if let installed {
                 Button(role: .destructive) {
                     pendingUninstallApp = installed
                 } label: {
                     Label("卸载", systemImage: "trash")
                 }
+            } else {
+                Button {
+                    manager.requestInstallChoice(for: [item.id])
+                } label: {
+                    Label("安装", systemImage: "arrow.down.circle")
+                }
+            }
+            Divider()
+            Button(role: .destructive) {
+                manager.deleteIPA(item)
+            } label: {
+                Label("从 IPA 书库删除", systemImage: "trash")
             }
         }
     }
@@ -482,6 +510,26 @@ struct SideloadHomeView: View {
                 Task { _ = await manager.renewInstalledApp(app) }
             } label: {
                 Label("续签", systemImage: "arrow.triangle.2.circlepath")
+            }
+            Button {
+                Task { _ = await manager.resignInstalledApp(app) }
+            } label: {
+                Label("重新签名（本地副本）", systemImage: "signature")
+            }
+            Button {
+                Task { _ = await manager.reinstallInstalledApp(app) }
+            } label: {
+                Label("重新安装（原始 IPA / 本地副本）", systemImage: "arrow.clockwise.circle")
+            }
+            if let item = manager.library.first(where: { item in
+                item.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
+                    || item.signedBundleIdentifier?.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
+            }) {
+                Button(role: .destructive) {
+                    manager.deleteIPA(item)
+                } label: {
+                    Label("从 IPA 书库删除", systemImage: "trash")
+                }
             }
             Button(role: .destructive) {
                 pendingUninstallApp = app

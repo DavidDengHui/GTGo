@@ -7,9 +7,12 @@ source_files: []
 depends_on: []
 related_to:
     - path: file_features/subapps
-      reason: SubAppRuntime 调用 GuestRuntime 的 GTGuestRuntime.prepareHostEnvironment/prepareGuestBundle/relaunchIntoGuest，并按 LC_HOME_PATH 约定共享 Documents/Applications 目录。
+      reason: SubAppRuntime 调用 GTGuestRuntime.prepareHostEnvironment/prepareGuestBundle/relaunchIntoGuest 与 GTGuestWindowManager.launchGuest 启动子应用。
     - path: build
-      reason: scripts/build_guest_runtime.sh 编译 GuestRuntime/Core 与 TweakLoader 源码并打包 GTLiveProcess.appex，build_unsigned_ipa.sh 为其签名。
+      reason: scripts/build_guest_runtime.sh 编译 GuestRuntime/Core 与 TweakLoader 生成 TweakLoader.dylib 和 GTLiveProcess.appex，build_unsigned_ipa.sh 为其重签。
+similar_to:
+    - path: vendor_sidesign/code_sign_kit
+      reason: 两者均为 Mach-O 代码签名实现：GuestRuntime/Core/codesign 的 CodeSigner.m 用 SecCodeSigner 签署子应用 bundle，CodeSignKit 纯 Swift 生成 CodeDirectory/CMS 供侧载 IPA 重签。
 kk_module_id: 14ac6d95-e4ae-4783-8544-351d55c78620
 kk_ordinal: 11
 kk_cards:

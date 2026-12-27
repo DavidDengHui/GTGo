@@ -235,10 +235,22 @@ enum SideloadStore {
 
     static func appBackupURL(for bundleID: String) -> URL? {
         guard let dir = try? appBackupsDirectory() else { return nil }
-        let app = dir.appendingPathComponent(backupComponent(for: bundleID), isDirectory: true)
+        let direct = dir.appendingPathComponent(backupComponent(for: bundleID), isDirectory: true)
             .appendingPathComponent("App.app", isDirectory: true)
-        let info = app.appendingPathComponent("Info.plist")
-        return FileManager.default.fileExists(atPath: info.path) ? app : nil
+        if FileManager.default.fileExists(atPath: direct.appendingPathComponent("Info.plist").path) {
+            return direct
+        }
+        // 大小写不一致的旧副本目录按不区分大小写匹配。
+        guard let children = try? FileManager.default.contentsOfDirectory(at: dir,
+                                                                         includingPropertiesForKeys: nil) else { return nil }
+        let target = backupComponent(for: bundleID).lowercased()
+        for child in children where child.lastPathComponent.lowercased() == target {
+            let app = child.appendingPathComponent("App.app", isDirectory: true)
+            if FileManager.default.fileExists(atPath: app.appendingPathComponent("Info.plist").path) {
+                return app
+            }
+        }
+        return nil
     }
 
     /// 安装/续签完成后保存一份已签应用包，供后续直接重签续签（与 SideStore Apps 缓存一致）。

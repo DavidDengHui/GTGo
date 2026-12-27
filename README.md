@@ -123,7 +123,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.17.11-beta.215（Build 215，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.17.12-beta.216（Build 216，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.17.12 修复与增强：独立应用与 IPA 书库拆分——已安装的独立应用留在「独立应用」并显示已安装状态/有效期与续签按钮；未安装 IPA 单独进入「IPA 书库」，按钮固定为「安装」并弹出独立应用/子应用选择，长按菜单支持从书库删除；「全部续签」以及到期/定时续签只筛选已安装的书库条目，不再误续签或安装未安装 IPA。修复快速刷新信息缺失：候选 Bundle ID 统一保留真实大小写，同时从安装路径、LaunchServices 路径、本地已签副本（目录大小写不敏感）、SideStore 缓存 App.app 的 Info.plist 回退名称/版本，并从这些路径与 RefreshedProfiles 读取最新描述到期时间，恢复 LiveContainer 等应用名称/版本/到期显示。新导入 IPA 时自动从 Asset.car/宽松图标提取并缓存应用图标（支持 Assets.car）；已安装书库应用统一使用独立应用的安装行与完整长按菜单（含重新签名/重新安装/删除书库 IPA）。
 
 6.17.11 修复与增强：按 SideStore 源码真实流程重做续签/重签/重装——SideStore Refresh 仅拉取新描述文件并通过 misagent 安装，不重签重装应用；Resign 使用本地缓存应用重新签名并发送安装；Reinstall 走完整安装流程（下载/使用原始 IPA 后重签安装）。GT Go 对应：`renewInstalledApp`/已安装书库项/自身/自动续签改为 `refreshInstalledAppProfileUnlocked`，调用 `SideloadSigningService.fetchFreshProvisioningProfilesForRefresh` + `SideloadDeviceEngine.installProvisioningProfiles`（misagent_install），保存 `Sideload/RefreshedProfiles` 并更新 UI/缓存；`resignInstalledApp` 使用当前安装包/本地已签副本重签安装；`reinstallInstalledApp` 优先书库原始 IPA 否则本地副本；详情页提供「刷新/续签（更新描述）」「重新签名（本地副本）」「重新安装（原始 IPA / 本地副本）」。修复快速刷新 canonical Bundle ID、配置页闪退、独立应用秒显缓存等一并包含。
 
