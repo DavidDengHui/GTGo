@@ -106,6 +106,12 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.20.1 无描述文件 App ID 支持注销
+
+- `SideloadAccountApp` 新增 `hasProvisioningProfile`（`profileCount > 0`）与 `canDeleteAppID`（`!isInstalled || !hasProvisioningProfile`）；账户应用长按菜单对没有关联描述文件的 App ID（即使本地检测为已安装，例如随主应用安装的历史扩展 ID）提供「注销 App ID」，仅保留对「已安装且有关联描述文件」项的禁用提示。
+- `SideloadManager.deleteAccountApp` 改用 `canDeleteAppID` 校验，不再拦截无描述文件的已安装扩展 ID；确认对话框对无描述文件项提示可直接注销，有描述文件项继续提示相关描述文件失效及需先卸载。账户应用页脚同步说明「长按无描述文件或未安装项可注销 App ID」。
+- 验证：iOS 27.2 模拟器 XCUITest `testInstalledExtensionAppIDWithoutProfileCanBeDeleted` 覆盖已安装且无描述文件 App ID 的长按注销、确认提示与列表更新，已通过并归档 2 张截图；真机真实 Developer Portal 注销扩展 App ID 待验收。
+
 ### 6.20.0 续签日志、快捷续签目标与应用包内容浏览修复
 
 - 续签日志：`SideloadRenewalLogEntry`（Codable/Identifiable）记录时间、应用名、Bundle ID、动作、触发方式（手动/自动）、成功标记与详情；`SideloadStore` 持久化 `Application Support/Sideload/renewal-log.json`（最多保留 300 条）；`SideloadManager.renewalLogs` 与 `appendRenewalLog`/`clearRenewalLogs` 统一记录 `refreshInstalledAppProfileUnlocked`（本机续签/更新描述文件）、`renewInstalledAppUnlocked`（重签并安装）、`renewItemUnlocked`/`tryRenewUsingDevice`（书库续签）、`renewSelf`（自续签）及指定续签未找到应用的成败结果；设置 → 侧载设置新增「诊断 → 续签日志」入口与 `RenewalLogView`，支持查看列表、二次确认清空与空状态。

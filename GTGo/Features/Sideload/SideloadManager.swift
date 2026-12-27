@@ -4235,8 +4235,8 @@ final class SideloadManager: ObservableObject {
             errorMessage = "请先登录 Apple ID。"
             return false
         }
-        guard !app.isInstalled else {
-            errorMessage = "该 App ID 当前已安装，请先卸载对应应用后再注销。"
+        guard app.canDeleteAppID else {
+            errorMessage = "该 App ID 当前已安装且关联描述文件，请先卸载对应应用后再注销。"
             return false
         }
         guard !isBusy else {
@@ -4928,6 +4928,11 @@ final class SideloadManager: ObservableObject {
                            profileCount: 1,
                            profileExpirations: [Date().addingTimeInterval(4 * 24 * 3600)],
                            isInstalled: true, isInLibrary: true),
+        SideloadAccountApp(id: "DEMOEXT004", name: "示例扩展（无描述文件）",
+                           bundleIdentifier: "com.example.demoapp.extension",
+                           profileCount: 0,
+                           profileExpirations: [],
+                           isInstalled: true, isInLibrary: false),
         SideloadAccountApp(id: "DEMOREMOTE3", name: "云端示例（未安装）",
                            bundleIdentifier: "com.example.remote",
                            profileCount: 1,

@@ -1,9 +1,9 @@
 # 知识卡导出索引文件
 schema_version: 1
 locale: zh-CN
-commit: aaf52338f37b61fbfdbd40a447ffe81cd4a753fa
+commit: 49ab8b50ba1dc113f48bac83410c13e89281ca10
 branch: gtgo-side
-exported_at: "2026-12-27T08:14:09Z"
+exported_at: "2026-12-27T11:11:36Z"
 modules:
     app_core:
         dir_name: GT Go 广铁通沙箱逃逸文件助手 iOS 应用
@@ -47,8 +47,8 @@ modules:
         depends_on: []
         related_to: []
     data_services:
-        dir_name: 数据服务层（收藏、目录统计与 ZIP 归档写入）
-        title: 数据服务层（收藏、目录统计与 ZIP 归档写入）
+        dir_name: 数据服务层（整机存储扫描、收藏统计与 ZIP 归档写入）
+        title: 数据服务层（整机存储扫描、收藏统计与 ZIP 归档写入）
         scope:
             - GTGo/Services/DirectoryStatsStore.swift
             - GTGo/Services/FavoritesStore.swift
@@ -74,8 +74,8 @@ modules:
         depends_on: []
         related_to: []
     file_features/access_storage_settings:
-        dir_name: 沙箱访问状态、存储概览与功能设置中心
-        title: 沙箱访问状态、存储概览与功能设置中心
+        dir_name: 沙箱访问状态、整机缓存清理与功能设置中心
+        title: 沙箱访问状态、整机缓存清理与功能设置中心
         scope:
             - GTGo/Features/Access/
             - GTGo/Features/Storage/

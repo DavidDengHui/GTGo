@@ -158,6 +158,10 @@ struct SideloadAccountApp: Identifiable, Hashable, Sendable {
     let isInLibrary: Bool
 
     var latestExpiration: Date? { profileExpirations.max() }
+
+    /// 没有关联描述文件的 App ID（例如随主应用安装的旧扩展 ID）可直接注销，即使本地检测为已安装。
+    var hasProvisioningProfile: Bool { profileCount > 0 }
+    var canDeleteAppID: Bool { !isInstalled || !hasProvisioningProfile }
 }
 
 

@@ -499,6 +499,30 @@ final class GTGoUITests: XCTestCase {
         attach("appDetailBundleBrowser")
     }
 
+    func testInstalledExtensionAppIDWithoutProfileCanBeDeleted() throws {
+        app.launchEnvironment["GT_SIDELOAD_DEMO"] = "1"
+        app.launchEnvironment["GT_SHOW_ACCOUNT_APPS"] = "1"
+        app.launchEnvironment["GT_DEMO_SCREEN"] = "sideload"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["账户应用"].waitForExistence(timeout: 25))
+        let row = app.staticTexts["示例扩展（无描述文件）"]
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["暂无有效描述文件"].exists, "扩展条目应无有效描述文件")
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.5)
+        let delete = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == '注销 App ID'")).firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 5), "无描述文件的已安装 App ID 应支持注销")
+        delete.tap()
+        let confirmButton = app.buttons["注销 App ID"]
+        XCTAssertTrue(confirmButton.waitForExistence(timeout: 5), "应弹出注销确认")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '没有关联描述文件'")).firstMatch.exists)
+        attach("accountAppDeleteNoProfileConfirm")
+        confirmButton.tap()
+        XCTAssertTrue(app.staticTexts["已注销 App ID：com.example.demoapp.extension"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["示例扩展（无描述文件）"].exists)
+        attach("accountAppDeleteNoProfileDone")
+    }
+
     func testPreviewDragDismissAndInfo() throws {
         launch(screen: "gallery")
         let tiles = elements("tile-")

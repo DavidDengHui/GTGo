@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.20.1-beta.222",
+              "buildVersion": "222",
+              "date": "2026-12-27T11:22:00Z",
+              "size": 7176149,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.20.1-beta.222/GTGo-beta-6.20.1-222.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.20.1-beta.222/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 账户应用中没有关联描述文件的 App ID（含随主应用安装的历史扩展 ID）即使显示已安装也支持长按注销。\n- 仅已安装且关联描述文件的 App ID 继续提示先卸载应用。\n- iOS 27.2 模拟器 UI 测试通过；真机真实 Developer Portal 注销扩展 App ID 待验收。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.20.0-beta.221",
               "buildVersion": "221",
               "date": "2026-12-27T10:40:00Z",

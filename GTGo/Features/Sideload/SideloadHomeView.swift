@@ -2599,17 +2599,17 @@ struct AccountAppsSheet: View {
                             }
                             .contentShape(Rectangle())
                             .contextMenu {
-                                if app.isInstalled {
-                                    Button {} label: {
-                                        Label("已安装，需先卸载应用", systemImage: "lock.fill")
-                                    }
-                                    .disabled(true)
-                                } else {
+                                if app.canDeleteAppID {
                                     Button(role: .destructive) {
                                         pendingDeleteAccountApp = app
                                     } label: {
                                         Label("注销 App ID", systemImage: "trash")
                                     }
+                                } else {
+                                    Button {} label: {
+                                        Label("已安装且关联描述文件，需先卸载应用", systemImage: "lock.fill")
+                                    }
+                                    .disabled(true)
                                 }
                             }
                         }
@@ -2617,7 +2617,7 @@ struct AccountAppsSheet: View {
                 } header: {
                     Text("账户应用（\(manager.accountApps.count)）")
                 } footer: {
-                    Text("长按未安装项可注销 App ID；免费账号最多 10 个 App ID，约 7 天过期。")
+                    Text("长按无描述文件或未安装项可注销 App ID；免费账号最多 10 个 App ID，约 7 天过期。")
                 }
             }
             .listStyle(.insetGrouped)
@@ -2641,7 +2641,11 @@ struct AccountAppsSheet: View {
                 Button("取消", role: .cancel) { pendingDeleteAccountApp = nil }
             } message: {
                 if let target = pendingDeleteAccountApp {
-                    Text("将从 Apple 开发者账户移除「\(target.bundleIdentifier)」，相关描述文件会失效；已安装到本机的应用请先卸载。")
+                    if target.hasProvisioningProfile {
+                        Text("将从 Apple 开发者账户移除「\(target.bundleIdentifier)」，相关描述文件会失效；已安装到本机的应用请先卸载。")
+                    } else {
+                        Text("将从 Apple 开发者账户移除「\(target.bundleIdentifier)」。该 App ID 没有关联描述文件，可直接注销。")
+                    }
                 }
             }
             .navigationTitle("账户应用")
