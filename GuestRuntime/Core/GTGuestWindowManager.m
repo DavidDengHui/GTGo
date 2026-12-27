@@ -781,14 +781,6 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
 - (void)dockButtonTapped:(UIButton *)sender {
     NSString *container = sender.accessibilityIdentifier;
     if (!container.length) return;
-    GTGuestWindowController *controller = self.controllers[container];
-    if ([controller isPseudoExclusiveMode]) {
-        [self focusWindowController:controller];
-        [controller setPseudoExclusiveMode:NO];
-        [self refreshDock];
-        [self layoutDockAnimated:YES];
-        return;
-    }
     [self bringWindowToFrontForContainer:container];
 }
 
@@ -804,6 +796,14 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
     [alert addAction:[UIAlertAction actionWithTitle:@"切换到该窗口" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
         [self bringWindowToFrontForContainer:container];
     }]];
+    if ([controller isPseudoExclusiveMode]) {
+        __weak typeof(self) weakSelf = self;
+        [alert addAction:[UIAlertAction actionWithTitle:@"退出伪独占模式" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+            [controller setPseudoExclusiveMode:NO];
+            [weakSelf focusWindowController:controller];
+            [weakSelf refreshDock];
+        }]];
+    }
     [alert addAction:[UIAlertAction actionWithTitle:@"关闭窗口" style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
         [self closeWindowForContainer:container];
     }]];
@@ -1128,6 +1128,75 @@ API_AVAILABLE(ios(16.0))
     UIPanGestureRecognizer *resize = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleResize:)];
     [_resizeHandle addGestureRecognizer:resize];
     [_windowView addSubview:_resizeHandle];
+    NSString *savedState = [self savedWindowState];
+    if ([savedState isEqualToString:@"maximized"]) {
+        [self applyMaximizedState:YES];
+    } else if ([savedState isEqualToString:@"pseudo"]) {
+        [self setPseudoExclusiveMode:YES];
+    }
+}
+
+- (NSString *)windowStateKey {
+    NSString *identity = _containerFolderName.length ? _containerFolderName : _bundleFolderName;
+    return [NSString stringWithFormat:@"GTGuestWindowState.%@", identity ?: @"default"];
+}
+
+- (NSString *)savedWindowState {
+    NSString *state = [NSUserDefaults.standardUserDefaults stringForKey:[self windowStateKey]];
+    if ([state isEqualToString:@"maximized"] || [state isEqualToString:@"pseudo"]) return state;
+    return @"small";
+}
+
+- (void)persistWindowState:(NSString *)state {
+    NSString *valid = ([state isEqualToString:@"maximized"] || [state isEqualToString:@"pseudo"]) ? state : @"small";
+    [NSUserDefaults.standardUserDefaults setObject:valid forKey:[self windowStateKey]];
+    [NSUserDefaults.standardUserDefaults synchronize];
+}
+
+- (void)persistCurrentWindowState {
+    if (_pseudoExclusive) {
+        [self persistWindowState:@"pseudo"];
+    } else if (_maximized) {
+        [self persistWindowState:@"maximized"];
+    } else {
+        [self persistWindowState:@"small"];
+    }
+}
+
+- (void)applyMaximizedState:(BOOL)maximized {
+    if (maximized) {
+        if (!_maximized) _restoredFrame = _windowView.frame;
+        self.view.backgroundColor = UIColor.clearColor;
+        _windowView.frame = self.view.bounds;
+        _windowView.layer.cornerRadius = 0;
+        _windowView.layer.shadowOpacity = 0;
+        _windowView.layer.borderWidth = 0;
+        _headerView.layer.cornerRadius = 0;
+        _contentContainer.layer.cornerRadius = 0;
+        _headerView.backgroundColor = UIColor.systemBackgroundColor;
+        _resizeHandle.hidden = YES;
+        _maximized = YES;
+        [_maximizeButton setImage:[UIImage systemImageNamed:@"arrow.down.right.and.arrow.up.left.circle.fill"] forState:UIControlStateNormal];
+    } else {
+        if (_restoredFrame.size.width > 0 && _restoredFrame.size.height > 0) {
+            _windowView.frame = _restoredFrame;
+        }
+        self.view.backgroundColor = UIColor.clearColor;
+        _windowView.layer.cornerRadius = 14.0;
+        _windowView.layer.shadowOpacity = 0.22;
+        _windowView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
+        _headerView.layer.cornerRadius = 14.0;
+        _headerView.backgroundColor = UIColor.secondarySystemBackgroundColor;
+        _contentContainer.layer.cornerRadius = 14.0;
+        _resizeHandle.hidden = NO;
+        _maximized = NO;
+        [_maximizeButton setImage:[UIImage systemImageNamed:@"arrow.up.left.and.arrow.down.right.circle.fill"] forState:UIControlStateNormal];
+    }
+    [self.view setNeedsLayout];
+    [self.view layoutIfNeeded];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self updateSceneFrameIfNeeded];
+    });
 }
 
 - (UIButton *)headerButtonWithSymbol:(NSString *)symbol tint:(UIColor *)tint action:(SEL)action {
@@ -1266,43 +1335,9 @@ API_AVAILABLE(ios(16.0))
 - (void)toggleMaximize {
     [self focusSelf];
     if (_pipMode) return;
-    if (!_maximized) {
-        _restoredFrame = _windowView.frame;
-        self.view.backgroundColor = UIColor.clearColor;
-        CGRect bounds = self.view.bounds;
-        UIEdgeInsets safe = self.view.safeAreaInsets;
-        CGRect target = bounds;
-        if (@available(iOS 11.0, *)) {
-            target = CGRectMake(0, safe.top, bounds.size.width, MAX(120.0, bounds.size.height - safe.top));
-        }
-        _windowView.frame = bounds;
-        _windowView.layer.cornerRadius = 0;
-        _windowView.layer.shadowOpacity = 0;
-        _windowView.layer.borderWidth = 0;
-        _headerView.layer.cornerRadius = 0;
-        _contentContainer.layer.cornerRadius = 0;
-        _headerView.backgroundColor = UIColor.systemBackgroundColor;
-        _resizeHandle.hidden = YES;
-        _maximized = YES;
-        [_maximizeButton setImage:[UIImage systemImageNamed:@"arrow.down.right.and.arrow.up.left.circle.fill"] forState:UIControlStateNormal];
-    } else {
-        _windowView.frame = _restoredFrame;
-        self.view.backgroundColor = UIColor.clearColor;
-        _windowView.layer.cornerRadius = 14.0;
-        _windowView.layer.shadowOpacity = 0.22;
-        _windowView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
-        _headerView.layer.cornerRadius = 14.0;
-        _headerView.backgroundColor = UIColor.secondarySystemBackgroundColor;
-        _contentContainer.layer.cornerRadius = 14.0;
-        _resizeHandle.hidden = NO;
-        _maximized = NO;
-        [_maximizeButton setImage:[UIImage systemImageNamed:@"arrow.up.left.and.arrow.down.right.circle.fill"] forState:UIControlStateNormal];
-    }
-    [self.view setNeedsLayout];
-    [self.view layoutIfNeeded];
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [self updateSceneFrameIfNeeded];
-    });
+    BOOL next = !_maximized;
+    [self applyMaximizedState:next];
+    [self persistWindowState:next ? @"maximized" : @"small"];
 }
 
 - (void)updatePiPButton {
@@ -1458,6 +1493,7 @@ API_AVAILABLE(ios(16.0))
         _minimizeButton.alpha = 1.0;
         [self updatePiPButton];
     }
+    [self persistWindowState:_pseudoExclusive ? @"pseudo" : (_prePseudoMaximized ? @"maximized" : @"small")];
     [self updatePseudoButton];
     [self updatePiPButton];
     [self layoutHeaderButtons];
@@ -1496,6 +1532,7 @@ API_AVAILABLE(ios(16.0))
 }
 
 - (void)cleanupWindow {
+    [self persistCurrentWindowState];
     if (self.completion && !self.completed) {
         self.completed = YES;
         // Caller expected completion; closing manually after successful start already completed.

@@ -132,7 +132,7 @@ enum InstalledAppInspector {
             "DTPlatformName": "构建平台", "DTSDKName": "构建 SDK", "DTXcode": "构建工具版本",
             "UIApplicationSceneManifest": "界面场景配置", "UIApplicationSupportsIndirectInputEvents": "间接输入支持",
             "CFBundleDocumentTypes": "支持的文档类型", "CFBundleLocalizations": "支持的语言",
-            "CFBundleLocalizations": "支持的语言", "ITSAppUsesNonExemptEncryption": "加密合规声明",
+            "ITSAppUsesNonExemptEncryption": "加密合规声明",
             "NSPhotoLibraryUsageDescription": "相册权限说明", "NSCameraUsageDescription": "相机权限说明",
             "NSMicrophoneUsageDescription": "麦克风权限说明", "NSLocationWhenInUseUsageDescription": "使用期间定位说明",
             "NSLocationAlwaysAndWhenInUseUsageDescription": "始终定位说明", "NSContactsUsageDescription": "通讯录权限说明",

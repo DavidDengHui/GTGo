@@ -24,10 +24,10 @@ struct SideloadHomeView: View {
     var body: some View {
         List {
             librarySection
-            ipaLibrarySection
             subAppsSection
             appToolsSection
             sourcesSection
+            ipaLibrarySection
             if let status = manager.statusMessage, !status.isEmpty {
                 Section {
                     Text(status)
@@ -520,16 +520,6 @@ struct SideloadHomeView: View {
                 Task { _ = await manager.reinstallInstalledApp(app) }
             } label: {
                 Label("重新安装（原始 IPA / 本地副本）", systemImage: "arrow.clockwise.circle")
-            }
-            if let item = manager.library.first(where: { item in
-                item.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
-                    || item.signedBundleIdentifier?.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
-            }) {
-                Button(role: .destructive) {
-                    manager.deleteIPA(item)
-                } label: {
-                    Label("从 IPA 书库删除", systemImage: "trash")
-                }
             }
             Button(role: .destructive) {
                 pendingUninstallApp = app
@@ -1241,9 +1231,9 @@ struct SideloadSettingsView: View {
             }
             Button {
                 Task {
-                    let ok = await manager.renewSelf()
+                    let ok = await manager.refreshSelfProfile()
                     alertTitle = "本机续签"
-                    alertMessage = ok ? (manager.statusMessage ?? "已续签，重新打开应用后生效。") : (manager.errorMessage ?? "续签失败。")
+                    alertMessage = ok ? (manager.statusMessage ?? "已更新描述文件。") : (manager.errorMessage ?? "续签失败。")
                 }
             } label: {
                 Label(manager.isBusy ? "正在续签…" : "续签本机 GT Go", systemImage: "arrow.triangle.2.circlepath")
@@ -1252,7 +1242,7 @@ struct SideloadSettingsView: View {
         } header: {
             Text("本机续签")
         } footer: {
-            Text("使用当前 Apple ID 重签并覆盖安装本机 GT Go；需经典配对文件。")
+            Text("仅更新描述文件，不重装应用；需经典配对文件。")
         }
     }
 }

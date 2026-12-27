@@ -2400,16 +2400,26 @@ final class SideloadManager: ObservableObject {
             let proxy = gt_ls_proxy_info(canonicalID) as? [String: Any]
             let previousApp = previous[lowerID]
             let isSelf = lowerID == ownID.lowercased()
-            var installedPath = cleanProxyString(proxy?["bundlePath"]) ?? previousApp?.path ?? ""
-            if installedPath.isEmpty {
-                installedPath = wq_bundle_path_for_id(canonicalID) ?? ""
-            }
+            let proxyPath = cleanProxyString(proxy?["bundlePath"])
+            let proxyName = cleanProxyString(proxy?["localizedName"])
+            let lsPath = proxyPath ?? wq_bundle_path_for_id(canonicalID)
+            var installedPath = lsPath ?? previousApp?.path ?? ""
             if isSelf && installedPath.isEmpty { installedPath = Bundle.main.bundlePath }
+            let previousPathExists: Bool = {
+                guard let path = previousApp?.path, !path.isEmpty else { return false }
+                _ = SandboxEscape.shared().grantAccess(path)
+                return FileManager.default.fileExists(atPath: path)
+            }()
+            #if DEBUG
+            let demoInstalled = ProcessInfo.processInfo.environment["GT_SIDELOAD_DEMO"] != nil && previousApp != nil
+            #else
+            let demoInstalled = false
+            #endif
+            guard isSelf || lsPath != nil || proxyName != nil || previousPathExists || demoInstalled else { continue }
             let storeEntry = storeEntries[lowerID]
             let backupURL = SideloadStore.appBackupURL(for: canonicalID)
             let bundlePaths = [installedPath, backupURL?.path ?? "", storeEntry?.appURL.path ?? ""]
                 .filter { !$0.isEmpty }
-            guard isSelf || proxy != nil || !bundlePaths.isEmpty else { continue }
             func infoValue(_ key: String) -> Any? {
                 for path in bundlePaths {
                     if let value = infoPlistValue(at: URL(fileURLWithPath: path, isDirectory: true), key: key),

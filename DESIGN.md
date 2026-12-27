@@ -106,6 +106,14 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.17.13 闪退修复、窗口状态记忆与书库整理
+
+- 应用信息/描述文件闪退：`InstalledAppInspector.localizedFieldName` 的字段映射字典移除重复的 `CFBundleLocalizations` 键；`InstalledAppPlistView` 与 `InstalledAppProfileDetailView` 在真机 Info.plist/描述文件数据下正常渲染（已通过模拟器 UI 回归测试）。
+- 子应用窗口三态记忆：`GTGuestWindowManager` 用单一 `GTGuestWindowState.<identity>` 持久化 `small` / `maximized` / `pseudo`；`buildUIInHostViewController:` 在窗口创建后恢复上次状态，`toggleMaximize`、`setPseudoExclusiveMode:` 与 `cleanupWindow` 同步持久化。多个窗口可同时保持伪独占；Dock 点按只调用 `bringWindowToFrontForContainer:` 不改变伪独占，长按 Dock 菜单追加「退出伪独占模式」。
+- IPA 书库整理：`SideloadHomeView.body` 顺序调整为独立应用、子应用、应用管理、软件源、IPA 书库；`installedRow` 长按菜单移除「从 IPA 书库删除」，仅未安装的 `libraryRow` 保留删除书库操作。
+- 续签本机 GT Go：`SideloadSettingsView.selfRenewSection` 改调 `SideloadManager.refreshSelfProfile()`，仅执行描述文件刷新与 misagent 安装，不重新签名或覆盖安装宿主应用包。
+- 快速刷新安装判定：`scanManagedSideloadAppsFast` 仅在自身、LaunchServices 路径、代理名称/路径信息、仍存在的上一版本地路径或 DEBUG 演示数据存在时才纳入独立应用；仅存在于 IPA 书库/备份/SideStore 缓存的未安装项不再误显示为已安装。
+
 ### 6.17.12 IPA 书库分离与快速刷新信息补全
 
 - 导入 IPA 图标：`extractIconData(fromIPAAt:)` 先通过 `iconImageFromBundle`（Bundle/Assets.car）提取并输出 PNG，再回退 APK 内松散 PNG；`importIPA`、`importIPAFromLink` 入库后调用 `cacheIconFromStoredIPA` 写入 `AppIconStore`，安装后独立应用立即显示图标。

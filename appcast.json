@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.17.13-beta.217",
+              "buildVersion": "217",
+              "date": "2026-12-27T05:20:00Z",
+              "size": 7075934,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.17.13-beta.217/GTGo-beta-6.17.13-217.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.17.13-beta.217/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 修复点击独立应用「应用信息」「描述文件」闪退（字段本地化字典重复键）。\n- 子应用记住小窗/最大化/伪独占三种窗口状态；多伪独占可共存，Dock 切换保持伪独占，长按 Dock 可退出伪独占。\n- 未安装 IPA 的「IPA 书库」移至软件源下方；已安装应用菜单移除删除书库；未安装书库项不再误入独立应用。\n- 续签本机 GT Go 仅更新描述文件，不重装应用。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.17.12-beta.216",
               "buildVersion": "216",
               "date": "2026-12-27T03:10:00Z",
