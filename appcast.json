@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.26.3-beta.232",
+              "buildVersion": "232",
+              "date": "2026-12-28T03:06:00Z",
+              "size": 7352732,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.26.3-beta.232/GTGo-beta-6.26.3-232.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.26.3-beta.232/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- AppIconStore 启动同步预热磁盘图标缓存，列表首帧直接显示已缓存图标。\n- 侧载主页预加载独立应用本地图标并持久化写回缓存，自定义/还原图标时清理旧缓存。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.26.2-beta.231",
               "buildVersion": "231",
               "date": "2026-12-28T02:39:00Z",
