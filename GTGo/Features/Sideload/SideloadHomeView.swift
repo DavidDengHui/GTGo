@@ -3879,6 +3879,7 @@ struct AppDataBrowserView: View {
                 } destination: { route in
                     ExternalBrowserRouteDestination(route: route, model: model, path: $path)
                 }
+                .externalBrowserPresentation(model: model)
             } else if let errorMessage {
                 VStack(spacing: 14) {
                     Image(systemName: "folder.badge.questionmark")

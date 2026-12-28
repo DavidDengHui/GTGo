@@ -106,6 +106,12 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.26.2 共享文件直接读取与预览修复
+
+- `FileAccess.grantAccess(to:)` 在 `.direct` 模式只检查路径存在，不再调用 `SandboxEscape.grantAccess`；`AppModel(externalContainerURL:title:)` 改用 `FileManager.contentsOfDirectory` 探测直接可读性（覆盖本 App Documents/Application Support/Library/Caches/tmp 与 App Group），仅不可直接读取的外部应用容器才初始化 hotd0g 逃逸。
+- 新增 `ExternalBrowserPresentationModifier` / `.externalBrowserPresentation(model:)`（`SharedFilesBrowserView.swift`）：为 `ExternalDirectoryBrowser`、`InstalledAppBundleBrowserView`、`AppDataBrowserView` 的独立 `AppModel` 挂载 `quickLookPreview`、`fullScreenCover` 图片交互预览（`InteractivePreviewView` 注入模型）、资料/分享/错误弹窗与忙碌遮罩，复用主文件区同一套预览。
+- 验证：Debug 编译与共享文件/浏览文件回归测试通过；真机共享文件读取速度与预览待验收。
+
 ### 6.26.1 子应用修改入口与容器名称图标修复
 
 - 侧载主页 `SideloadHomeView.subAppActionMenu`（行内更多与长按菜单）补齐「修改名称」「修改图标」「修改包名」入口并复用 `SubAppManager.renameDisplayName/updateIcon/renameBundleIdentifier`，新增对应弹窗、相册选图与结果提示；忙碌遮罩同时观察 `subApps.isBusy`。

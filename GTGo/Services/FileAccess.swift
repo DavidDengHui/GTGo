@@ -26,7 +26,10 @@ final class FileAccess: @unchecked Sendable {
 
     @discardableResult
     func grantAccess(to url: URL) -> Bool {
-        SandboxEscape.shared().grantAccess(url.path)
+        if mode == .direct {
+            return FileManager.default.fileExists(atPath: url.path)
+        }
+        return SandboxEscape.shared().grantAccess(url.path)
     }
 
     // API compatibility with the old lock-based open/close pattern.

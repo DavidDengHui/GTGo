@@ -399,6 +399,7 @@ struct InstalledAppBundleBrowserView: View {
                 ProgressView("正在读取应用包…")
             }
         }
+        .externalBrowserPresentation(model: model)
     }
 }
 

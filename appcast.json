@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.26.2-beta.231",
+              "buildVersion": "231",
+              "date": "2026-12-28T02:39:00Z",
+              "size": 7350489,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.26.2-beta.231/GTGo-beta-6.26.2-231.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.26.2-beta.231/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 共享文件与外部目录直接读取：直接模式跳过 hotd0g，本 App 目录/App Group 直接用 FileManager 读取。\n- 共享文件与外部应用包浏览器补齐 Quick Look、图片交互预览、资料、分享、错误弹窗与忙碌遮罩，修复预览、资料与分享无法弹出。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.26.1-beta.230",
               "buildVersion": "230",
               "date": "2026-12-28T02:25:00Z",

@@ -62,12 +62,12 @@ final class AppModel: ObservableObject {
         favorites = FavoritesStore()
         backups = BackupStore.shared
         configureCommon()
-        let sandbox = SandboxEscape.shared()
-        let readableDirectly = FileManager.default.isReadableFile(atPath: externalContainerURL.path)
-            && FileManager.default.fileExists(atPath: externalContainerURL.path)
+        let fm = FileManager.default
+        let readableDirectly = fm.fileExists(atPath: externalContainerURL.path)
+            && ((try? fm.contentsOfDirectory(atPath: externalContainerURL.path)) != nil)
         let fileAccess: FileAccess
         if readableDirectly {
-            // 本 App 自己的目录（例如共享文件目录）可直接访问。
+            // 本 App 自己的目录与 App Group（例如共享文件目录）可直接访问，不调用 hotd0g。
             fileAccess = FileAccess(containerURL: externalContainerURL, mode: .direct)
             access = fileAccess
             baseURL = externalContainerURL
@@ -77,6 +77,7 @@ final class AppModel: ObservableObject {
             accessLabel = "本机目录"
             accessDetail = externalContainerURL.path
         } else {
+            let sandbox = SandboxEscape.shared()
             _ = sandbox.grantAccess(externalContainerURL.path)
             fileAccess = FileAccess(containerURL: externalContainerURL, mode: .escaped)
             // 外部容器（其他 App 数据容器）不一定有 Documents 子目录，

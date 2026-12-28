@@ -159,6 +159,51 @@ struct SharedFilesBrowserView: View {
     }
 }
 
+private struct ExternalBrowserPresentationModifier: ViewModifier {
+    @ObservedObject var model: AppModel
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                BusyOverlay(isVisible: model.isBusy, text: model.busyText)
+            }
+            .sheet(item: $model.share) { payload in
+                ShareSheet(items: payload.urls) { model.finishShare() }
+                    .compatSheetDetentsMediumLarge()
+            }
+            .sheet(item: $model.info) { payload in
+                FileInfoView(info: payload.info)
+                    .environmentObject(model)
+            }
+            .quickLookPreview($model.previewURL)
+            .fullScreenCover(item: $model.previewImage, onDismiss: { model.finishPreviewImage() }) { payload in
+                InteractivePreviewView(payload: payload)
+                    .environmentObject(model)
+            }
+            .alert(item: $model.alert) { payload in
+                if let actionTitle = payload.actionTitle, let action = payload.action {
+                    return Alert(
+                        title: Text(payload.title),
+                        message: Text(payload.message),
+                        primaryButton: .default(Text(actionTitle), action: action),
+                        secondaryButton: Alert.Button.cancel(Text("取消"), action: { payload.onCancel?() })
+                    )
+                }
+                return Alert(
+                    title: Text(payload.title),
+                    message: Text(payload.message),
+                    dismissButton: .default(Text("好"))
+                )
+            }
+    }
+}
+
+extension View {
+    func externalBrowserPresentation(model: AppModel) -> some View {
+        modifier(ExternalBrowserPresentationModifier(model: model))
+    }
+}
+
 /// 供独立弹层下的 BrowserView 使用的本地路由目标（避免修改主 Tab 的 router.path）。
 struct ExternalBrowserRouteDestination: View {
     let route: Route
@@ -256,5 +301,6 @@ private struct ExternalDirectoryBrowser: View {
                 }
             }
         }
+        .externalBrowserPresentation(model: model)
     }
 }

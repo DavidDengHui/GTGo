@@ -124,7 +124,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.26.1-beta.230（Build 230，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.26.2-beta.231（Build 231，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.26.2 共享文件直接读取与预览修复：`FileAccess.grantAccess` 在 `.direct` 模式跳过 hotd0g；`AppModel(externalContainerURL:title:)` 以真实目录读取探测判定本 App/App Group 目录直接模式，不再走沙箱逃逸；新增 `externalBrowserPresentation(model:)` 为共享文件与外部应用包浏览器挂载与主文件区一致的 `quickLookPreview`、`fullScreenCover` 交互图片预览、资料/分享/弹窗与忙碌遮罩，修复共享文件图片点击无预览。验证：Debug 编译与回归测试通过。
 
 6.26.1 子应用入口与容器名称图标修复：侧载主页子应用长按/更多菜单补齐「修改名称」「修改图标」「修改包名」入口（与子应用抽屉一致），并显示子应用忙碌遮罩与操作结果提示；应用组名称解析补充已知 Apple 分组映射、直接 bundle 路径/名称解析与可读回退名；扩展数据（PluginKitPlugin）容器自动关联父应用 Bundle ID，使用父应用图标与名称展示，修复扩展图标错配为文件夹或无关符号。验证：Debug 编译与回归测试通过。
 
