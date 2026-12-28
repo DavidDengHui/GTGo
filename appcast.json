@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.26.1-beta.230",
+              "buildVersion": "230",
+              "date": "2026-12-28T02:25:00Z",
+              "size": 7344488,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.26.1-beta.230/GTGo-beta-6.26.1-230.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.26.1-beta.230/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 侧载主页子应用更多/长按菜单补齐「修改名称」「修改图标」「修改包名」入口，增加子应用忙碌遮罩与结果提示。\n- 应用组名称解析补充已知 Apple 分组映射、bundle 路径/名称直接解析与可读回退名。\n- 扩展数据自动关联父应用 Bundle ID，使用父应用图标与名称展示。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.26.0-beta.229",
               "buildVersion": "229",
               "date": "2026-12-28T01:54:00Z",

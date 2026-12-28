@@ -25,6 +25,7 @@ final class AppContainerIndex: @unchecked Sendable {
     private var resolvedBundles: Set<String> = []
     private var usageByBundle: [String: Int64] = [:]
     private var bundleIDByLower: [String: String] = [:]
+    private var knownAppBundleIDs: Set<String> = []
 
     private static let containerParents: Set<String> = [
         "/private/var/mobile/Containers/Data/Application",
@@ -57,6 +58,7 @@ final class AppContainerIndex: @unchecked Sendable {
             let bid = app.bundleIdentifier
             guard !bid.isEmpty else { continue }
             bundleIDByLower[bid.lowercased()] = bid
+            knownAppBundleIDs.insert(bid.lowercased())
             if let name = goodName(app.name, for: bid) {
                 goodNames[bid] = name
                 resolvedNames[bid.lowercased()] = name
@@ -106,6 +108,10 @@ final class AppContainerIndex: @unchecked Sendable {
         condition.lock()
         for (path, bid) in manager {
             bundleIDByLower[bid.lowercased()] = bid
+            if path.hasPrefix("/private/var/mobile/Containers/Data/Application/")
+                || path.hasPrefix("/private/var/containers/Bundle/Application/") {
+                knownAppBundleIDs.insert(bid.lowercased())
+            }
             let existing = containers[path]
             let name = goodName(existing?.displayName, for: bid) ?? goodNames[bid]
             containers[path] = AppContainerMetadata(
@@ -169,19 +175,37 @@ final class AppContainerIndex: @unchecked Sendable {
         var bundleID: String? = groupID != nil
             ? nil
             : (nonEmpty(existing?.bundleIdentifier) ?? nonEmpty(label) ?? nonEmpty(wq_bundle_id_for_container(key)))
+        var groupFallbackName: String?
         if let groupID {
             condition.lock()
             let map = bundleIDByLower
+            let knownApps = knownAppBundleIDs
             condition.unlock()
-            bundleID = Self.associatedBundleID(forGroupID: groupID, map: map)
+            let target = Self.resolveGroupTarget(groupID: groupID, map: map, knownApps: knownApps)
+            bundleID = target.bundleID
+            groupFallbackName = target.name
+        }
+        let isExtensionContainer = key.hasPrefix("/private/var/mobile/Containers/Data/PluginKitPlugin/")
+        var iconBundleID = bundleID
+        if isExtensionContainer, let extensionID = bundleID {
+            condition.lock()
+            let knownApps = knownAppBundleIDs
+            condition.unlock()
+            if let parent = Self.associatedParentBundleID(forExtension: extensionID, knownApps: knownApps) {
+                iconBundleID = parent
+            }
         }
         let identifier = groupID ?? bundleID ?? existing?.identifier ?? nonEmpty(label)
         var resolvedName: String? = nil
         if let groupID {
             if let bundleID {
-                resolvedName = Self.displayName(for: bundleID, fallback: knownName ?? goodName(existing?.displayName, for: bundleID))
+                let fallback = knownName ?? goodName(existing?.displayName, for: bundleID) ?? groupFallbackName
+                resolvedName = Self.displayName(for: bundleID, fallback: fallback)
+                if resolvedName == bundleID, let groupFallbackName {
+                    resolvedName = groupFallbackName
+                }
             } else {
-                resolvedName = groupID
+                resolvedName = groupFallbackName ?? Self.readableGroupName(groupID) ?? groupID
             }
         } else if let bundleID {
             resolvedName = Self.displayName(for: bundleID, fallback: knownName ?? goodName(existing?.displayName, for: bundleID))
@@ -196,11 +220,11 @@ final class AppContainerIndex: @unchecked Sendable {
         let updated = AppContainerMetadata(
             displayName: name,
             identifier: identifier,
-            bundleIdentifier: bundleID,
+            bundleIdentifier: iconBundleID,
             groupIdentifier: groupID ?? existing?.groupIdentifier,
             iconPath: existing?.iconPath,
             bundlePath: existing?.bundlePath,
-            usageBytes: existing?.usageBytes ?? bundleID.flatMap { usageByBundle[$0.lowercased()] }
+            usageBytes: existing?.usageBytes ?? (bundleID ?? iconBundleID).flatMap { usageByBundle[$0.lowercased()] }
         )
         condition.lock()
         containers[key] = updated
@@ -210,6 +234,9 @@ final class AppContainerIndex: @unchecked Sendable {
                 goodNames[bundleID] = good
                 resolvedNames[bundleID.lowercased()] = good
             }
+        }
+        if let iconBundleID, iconBundleID.caseInsensitiveCompare(bundleID ?? "") != .orderedSame {
+            resolvedBundles.insert(iconBundleID.lowercased())
         }
         condition.unlock()
         return updated
@@ -244,21 +271,124 @@ final class AppContainerIndex: @unchecked Sendable {
         condition.unlock()
     }
 
-    private static func associatedBundleID(forGroupID groupID: String, map: [String: String]) -> String? {
-        var trimmed = groupID
-        for prefix in ["group.", "systemgroup."] where trimmed.hasPrefix(prefix) {
-            trimmed = String(trimmed.dropFirst(prefix.count))
-            break
-        }
+    private static let knownGroupTargets: [(prefix: String, bundleID: String, fallback: String?)] = [
+        ("com.apple.photolibraryd", "com.apple.mobileslideshow", "照片"),
+        ("com.apple.tv", "com.apple.tv", "TV"),
+        ("tvappservices", "com.apple.tv", "TV")
+    ]
+
+    private static func associatedBundleID(forGroupID groupID: String,
+                                           map: [String: String],
+                                           knownApps: Set<String> = []) -> String? {
+        let trimmed = strippedGroupIdentifier(groupID)
         let parts = trimmed.split(separator: ".").map(String.init)
         guard parts.count >= 2 else { return nil }
         var count = parts.count
         while count >= 2 {
             let candidate = parts.prefix(count).joined(separator: ".")
-            if let match = map[candidate.lowercased()] { return match }
+            if candidate.caseInsensitiveCompare("com.apple") == .orderedSame { break }
+            if let match = map[candidate.lowercased()] {
+                if let path = wq_bundle_path_for_id(match), path.lowercased().hasSuffix(".appex"),
+                   let parent = associatedParentBundleID(forExtension: match, knownApps: knownApps) {
+                    return parent
+                }
+                return match
+            }
+            if knownApps.contains(candidate.lowercased()) {
+                return map[candidate.lowercased()] ?? candidate
+            }
+            if let path = wq_bundle_path_for_id(candidate), path.lowercased().hasSuffix(".app") {
+                return candidate
+            }
             count -= 1
         }
         return nil
+    }
+
+    private static func resolveGroupTarget(groupID: String,
+                                           map: [String: String],
+                                           knownApps: Set<String>) -> (bundleID: String?, name: String?) {
+        if let mapped = associatedBundleID(forGroupID: groupID, map: map, knownApps: knownApps) {
+            return (mapped, nil)
+        }
+        let trimmed = strippedGroupIdentifier(groupID).lowercased()
+        for entry in knownGroupTargets {
+            let prefix = entry.prefix.lowercased()
+            if trimmed == prefix || trimmed.hasPrefix(prefix + ".") {
+                return (entry.bundleID, entry.fallback)
+            }
+        }
+        let parts = strippedGroupIdentifier(groupID).split(separator: ".").map(String.init)
+        if parts.count >= 2 {
+            var count = parts.count
+            while count >= 2 {
+                let candidate = parts.prefix(count).joined(separator: ".")
+                if candidate.caseInsensitiveCompare("com.apple") == .orderedSame {
+                    count -= 1
+                    continue
+                }
+                if let path = wq_bundle_path_for_id(candidate), path.lowercased().hasSuffix(".app") {
+                    return (candidate, nil)
+                }
+                if knownApps.contains(candidate.lowercased()) {
+                    return (map[candidate.lowercased()] ?? candidate, nil)
+                }
+                count -= 1
+            }
+            count = parts.count
+            while count >= 2 {
+                let candidate = parts.prefix(count).joined(separator: ".")
+                if candidate.caseInsensitiveCompare("com.apple") == .orderedSame {
+                    count -= 1
+                    continue
+                }
+                if let name = wq_container_display_name(candidate), goodName(name, for: candidate) != nil {
+                    return (candidate, name)
+                }
+                count -= 1
+            }
+        }
+        return (nil, readableGroupName(groupID))
+    }
+
+    private static func associatedParentBundleID(forExtension bundleID: String,
+                                                 knownApps: Set<String>) -> String? {
+        var parts = bundleID.split(separator: ".").map(String.init)
+        guard parts.count > 2 else { return nil }
+        while parts.count > 2 {
+            parts.removeLast()
+            let candidate = parts.joined(separator: ".")
+            if candidate.caseInsensitiveCompare("com.apple") == .orderedSame { break }
+            if let path = wq_bundle_path_for_id(candidate), path.lowercased().hasSuffix(".app") {
+                return candidate
+            }
+            if knownApps.contains(candidate.lowercased()) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    private static func strippedGroupIdentifier(_ groupID: String) -> String {
+        for prefix in ["group.", "systemgroup."] where groupID.hasPrefix(prefix) {
+            return String(groupID.dropFirst(prefix.count))
+        }
+        return groupID
+    }
+
+    private static func readableGroupName(_ groupID: String) -> String? {
+        var parts = strippedGroupIdentifier(groupID).split(separator: ".").map(String.init)
+        while let first = parts.first, ["com", "org", "net", "apple"].contains(first.lowercased()) {
+            parts.removeFirst()
+        }
+        let generic: Set<String> = ["private", "sharedcontainer", "container", "shared", "defaults",
+                                    "group", "system", "stshare", "extension", "widget", "app"]
+        while let last = parts.last, generic.contains(last.lowercased()) {
+            parts.removeLast()
+        }
+        guard let raw = parts.last, raw.count > 2 else { return nil }
+        if raw.first?.isUppercase == true { return raw }
+        return raw.prefix(1).uppercased() + raw.dropFirst()
     }
 
     private static func readableServiceName(_ bundleID: String) -> String {

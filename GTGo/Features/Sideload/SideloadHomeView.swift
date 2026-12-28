@@ -20,6 +20,13 @@ struct SideloadHomeView: View {
     @State private var backupNotice: String?
     @State private var pendingUninstallApp: InstalledDeviceApp?
     @State private var subAppCompatibilityTarget: SubAppRecord?
+    @State private var renameSubAppNameTarget: SubAppRecord?
+    @State private var renameSubAppNameDraft = ""
+    @State private var showRenameSubAppName = false
+    @State private var renameSubAppIDTarget: SubAppRecord?
+    @State private var renameSubAppIDDraft = ""
+    @State private var showRenameSubAppID = false
+    @State private var subAppActionNotice: String?
 
     var body: some View {
         List {
@@ -240,8 +247,49 @@ struct SideloadHomeView: View {
         } message: {
             Text(manager.errorMessage ?? "")
         }
+        .alert("修改子应用名称", isPresented: $showRenameSubAppName) {
+            TextField("应用名称", text: $renameSubAppNameDraft)
+            Button("取消", role: .cancel) { renameSubAppNameTarget = nil }
+            Button("修改") {
+                guard let target = renameSubAppNameTarget else { return }
+                let name = renameSubAppNameDraft
+                renameSubAppNameTarget = nil
+                let ok = subApps.renameDisplayName(for: target, to: name)
+                subAppActionNotice = ok ? (subApps.statusMessage ?? "已修改名称") : (subApps.errorMessage ?? "修改失败")
+                subApps.errorMessage = nil
+            }
+        } message: {
+            Text("无需重装，仅修改子应用显示名称。")
+        }
+        .alert("修改子应用包名", isPresented: $showRenameSubAppID) {
+            TextField("Bundle ID", text: $renameSubAppIDDraft)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("取消", role: .cancel) { renameSubAppIDTarget = nil }
+            Button("修改") {
+                guard let target = renameSubAppIDTarget else { return }
+                let newID = renameSubAppIDDraft
+                renameSubAppIDTarget = nil
+                Task { @MainActor in
+                    let ok = await subApps.renameBundleIdentifier(for: target, to: newID)
+                    subAppActionNotice = ok ? (subApps.statusMessage ?? "已修改包名") : (subApps.errorMessage ?? "修改失败")
+                    subApps.errorMessage = nil
+                }
+            }
+        } message: {
+            Text("无需重装，保留原数据容器，仅修改 Bundle ID。")
+        }
+        .alert("子应用", isPresented: Binding(
+            get: { subAppActionNotice != nil },
+            set: { if !$0 { subAppActionNotice = nil } }
+        )) {
+            Button("好", role: .cancel) { subAppActionNotice = nil }
+        } message: {
+            Text(subAppActionNotice ?? "")
+        }
         .overlay {
-            BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
+            BusyOverlay(isVisible: manager.isBusy || subApps.isBusy,
+                        text: manager.isBusy ? (manager.busyText ?? "") : (subApps.busyText ?? ""))
         }
     }
 
@@ -647,6 +695,29 @@ struct SideloadHomeView: View {
         }
     }
 
+    private func beginRenameSubAppName(_ app: SubAppRecord) {
+        renameSubAppNameTarget = app
+        renameSubAppNameDraft = app.name
+        showRenameSubAppName = true
+    }
+
+    private func beginRenameSubAppID(_ app: SubAppRecord) {
+        renameSubAppIDTarget = app
+        renameSubAppIDDraft = app.bundleIdentifier
+        showRenameSubAppID = true
+    }
+
+    private func pickSubAppIcon(_ app: SubAppRecord) {
+        IconPhotoPickerPresenter.shared.present { image in
+            guard let image else { return }
+            Task { @MainActor in
+                let ok = await subApps.updateIcon(for: app, image: image)
+                subAppActionNotice = ok ? (subApps.statusMessage ?? "已更新图标") : (subApps.errorMessage ?? "修改失败")
+                subApps.errorMessage = nil
+            }
+        }
+    }
+
     private func launchSubApp(_ app: SubAppRecord, mode: SubAppLaunchMode) {
         if mode == .fullscreen {
             AppRouter.shared.beginSubAppLaunch()
@@ -687,6 +758,21 @@ struct SideloadHomeView: View {
             subAppCompatibilityTarget = app
         } label: {
             Label("兼容性防护…", systemImage: "shield.lefthalf.filled")
+        }
+        Button {
+            beginRenameSubAppName(app)
+        } label: {
+            Label("修改名称", systemImage: "pencil")
+        }
+        Button {
+            pickSubAppIcon(app)
+        } label: {
+            Label("修改图标", systemImage: "photo")
+        }
+        Button {
+            beginRenameSubAppID(app)
+        } label: {
+            Label("修改包名", systemImage: "tag")
         }
         Button {
             UIPasteboard.general.string = app.bundleIdentifier

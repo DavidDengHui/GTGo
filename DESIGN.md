@@ -106,6 +106,13 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.26.1 子应用修改入口与容器名称图标修复
+
+- 侧载主页 `SideloadHomeView.subAppActionMenu`（行内更多与长按菜单）补齐「修改名称」「修改图标」「修改包名」入口并复用 `SubAppManager.renameDisplayName/updateIcon/renameBundleIdentifier`，新增对应弹窗、相册选图与结果提示；忙碌遮罩同时观察 `subApps.isBusy`。
+- `AppContainerIndex.resolveMetadata`：应用组解析新增 `knownGroupTargets`（`photolibraryd`→照片、`com.apple.tv`/`tvappservices`→TV）、`wq_bundle_path_for_id` 应用包路径与 `wq_container_display_name` 直接解析、无匹配时 `readableGroupName` 可读回退；`associatedBundleID` 支持映射到父应用与已知应用集合。
+- 扩展数据容器（`Data/PluginKitPlugin`）：通过 `associatedParentBundleID` 将扩展标识逐级回退到父应用 Bundle ID，`AppContainerMetadata.bundleIdentifier` 使用父应用供图标加载（`FileEntry.appBundleIdentifier`），显示名仍保留扩展名称、标识保留扩展 Bundle ID。
+- 验证：Debug 编译与回归测试通过；真机应用组名称与扩展图标待验收。
+
 ### 6.26.0 独立应用名称与图标自定义（备份与还原默认）
 
 - `SideloadAppCustomizationStore`（`GTGo/Features/Sideload/SideloadAppCustomizationStore.swift`）：首次修改前将当前安装包完整复制备份到 `Documents/GTGoAppBackups/OriginalApps/<UUID>/Original.app`，元数据与 60/120/180 px 自定义图标存放在同目录 `.meta`；`apply(restoreBaseline:)` 在清除或还原自定义时按备份恢复默认名称/图标键与本地化 `InfoPlist.strings`，续签时仅覆盖当前自定义项，避免回退新版应用的图标键或本地化；再写入自定义 `CFBundleDisplayName`/`CFBundleName` 与 `GTGoCustomIcon60x60` 系列 PNG（移除 `CFBundleIconName` 避免 Assets.car 覆盖）。
