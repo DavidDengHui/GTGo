@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.26.6-beta.235",
+              "buildVersion": "235",
+              "date": "2026-12-28T08:54:00Z",
+              "size": 7372640,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.26.6-beta.235/GTGo-beta-6.26.6-235.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.26.6-beta.235/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 内嵌本机签名的单个 HotspotToggle.shortcut（切换个人热点），位置设置新增「添加热点快捷指令」与「传送时自动开启热点」。\n- 传送位置时检测无回环通道自动开启热点，点击恢复位置后关闭热点。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.26.5-beta.234",
               "buildVersion": "234",
               "date": "2026-12-28T06:50:00Z",
