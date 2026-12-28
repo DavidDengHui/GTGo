@@ -7,7 +7,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: file_features/subapps
-      reason: 分享扩展读取 SubAppShareTargets 写入的 ShareTargets/apps.json 与 icons，并把子应用目标写入 pending.json 供 SubAppManager 转入其 Documents/Inbox。
+      reason: 分享扩展读取共享目标列表并向 ShareInbox 写入 targetBundleID 请求，SubApps 通过 SubAppShareTargets.sync 发布目标供其选择。
 kk_module_id: 7979c750-c0b8-4b23-99c8-b227ea9cdb8b
 kk_ordinal: 10
 kk_cards:

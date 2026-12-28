@@ -8,12 +8,10 @@ scope:
 source_files: []
 depends_on: []
 related_to:
-    - path: location_features
-      reason: DevicePairingSheetView 持有 location_features 的 PairingService，SettingsDashboardView 经 router.goToDevicePairing 打开位置与侧载共用的设备配对抽屉。
     - path: attendance_features
-      reason: AttendanceSettingsView 投递 .hcmWebReset/.hcmWebReload 由 HCMWebViewPage 消费，并共用 WeChatSessionSync.shared 与 hcm.* UserDefaults 键。
+      reason: AttendanceSettingsView 写入 AppStorage 键 hcm.tabPage/hcm.webUA/punch.mode，HCMWebViewPage 读取同键决定落页与 UA。
     - path: sandbox
-      reason: AccessSetupView/HotdogSupport 调用 SandboxEscape 的 hotd0g 诊断与 grantAccess 完成沙箱逃逸授权与状态展示。
+      reason: access_storage_settings 的 Access 视图通过 hotd0g 诊断与沙箱访问状态接口调用 sandbox 暴露的沙箱逃逸服务。
 kk_module_id: 4928fed5-f676-4715-b955-669bcf0b6736
 kk_ordinal: 2
 kk_cards:

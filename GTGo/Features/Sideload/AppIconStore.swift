@@ -26,6 +26,21 @@ final class AppIconStore: ObservableObject {
         let dir = support?.appendingPathComponent("GTGoAppIcons", isDirectory: true)
         try? dir.map { try FileManager.default.createDirectory(at: $0, withIntermediateDirectories: true) }
         cacheDirectory = dir
+        // 同步预热磁盘缓存，列表首帧即可显示已缓存图标，不再每次进入重新异步加载。
+        if let dir,
+           let files = try? FileManager.default.contentsOfDirectory(at: dir,
+                                                                    includingPropertiesForKeys: nil,
+                                                                    options: [.skipsHiddenFiles]) {
+            for file in files where file.pathExtension.lowercased() == "png" {
+                let key = file.deletingPathExtension().lastPathComponent.lowercased()
+                guard !key.hasPrefix("remote-"),
+                      let data = try? Data(contentsOf: file),
+                      data.count <= 512 * 1024,
+                      let image = UIImage(data: data) else { continue }
+                icons[key] = image
+                requested.insert(key)
+            }
+        }
     }
 
     func icon(for bundleIdentifier: String) -> UIImage? {
@@ -44,6 +59,25 @@ final class AppIconStore: ObservableObject {
         icons[key] = image
         requested.insert(key)
         Self.writeCached(data, key: key, directory: cacheDirectory)
+    }
+
+    func storeIcon(_ image: UIImage, for bundleIdentifier: String) {
+        guard !bundleIdentifier.isEmpty else { return }
+        let key = bundleIdentifier.lowercased()
+        icons[key] = image
+        requested.insert(key)
+        if let data = image.pngData(), data.count <= 512 * 1024 {
+            Self.writeCached(data, key: key, directory: cacheDirectory)
+        }
+    }
+
+    func removeIcon(for bundleIdentifier: String) {
+        let key = bundleIdentifier.lowercased()
+        icons.removeValue(forKey: key)
+        requested.remove(key)
+        if let url = Self.cacheURL(key, directory: cacheDirectory) {
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     func remoteIcon(for rawURL: String?) -> UIImage? {

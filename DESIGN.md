@@ -106,6 +106,13 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.26.3 应用图标缓存预热与预加载
+
+- `AppIconStore.init` 同步读取 `Application Support/GTGoAppIcons` 中的 PNG 缓存（跳过 `remote-*.img`），填充 `icons`/`requested`，本机应用（App Store/残留）与容器列表首帧即可显示已有图标，不再等列表 `.task` 异步读盘。
+- `AppIconStore.storeIcon(_:for:)` 与 `removeIcon(for:)`：支持把本地解析出的图标写入内存与磁盘缓存，并在自定义/还原图标时清除旧缓存。
+- `SideloadManager.loadInstalledAppIcon`/`preloadInstalledAppIcons`：本地图标解析后回写 `AppIconStore`（自定义图标除外）；`SideloadHomeView` 增加 `.task(id: installedApps.count)` 预加载独立应用图标，修复侧载独立应用列表每次显示字母占位或延迟加载。
+- 验证：Debug 编译通过；真机首次解析后二次进入图标缓存命中待验收。
+
 ### 6.26.2 共享文件直接读取与预览修复
 
 - `FileAccess.grantAccess(to:)` 在 `.direct` 模式只检查路径存在，不再调用 `SandboxEscape.grantAccess`；`AppModel(externalContainerURL:title:)` 改用 `FileManager.contentsOfDirectory` 探测直接可读性（覆盖本 App Documents/Application Support/Library/Caches/tmp 与 App Group），仅不可直接读取的外部应用容器才初始化 hotd0g 逃逸。

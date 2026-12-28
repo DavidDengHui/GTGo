@@ -6,7 +6,9 @@ scope:
     - GTGo/Intents/
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: location_features
+      reason: 支持模块的快捷指令将 .simulateLocation/.launchSubApp/.openHCMPage 等意图投递给对应功能模块执行。
 kk_module_id: 14f19322-b7e9-4545-a831-82c9c7ff929c
 kk_ordinal: 5
 kk_cards:

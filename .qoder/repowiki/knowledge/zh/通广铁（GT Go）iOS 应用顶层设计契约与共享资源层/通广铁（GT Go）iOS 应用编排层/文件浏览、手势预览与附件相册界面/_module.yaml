@@ -9,7 +9,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: data_services
-      reason: BrowserView 以 @StateObject 创建 DirectoryStatsStore 请求目录统计，读取目录大小供懒加载展示。
+      reason: BrowserView 使用 DirectoryStatsStore 懒加载目录统计展示大小与条目数。
 kk_module_id: 1f8441c0-21c5-4f51-b965-b7dea38d908b
 kk_cards:
     architecture_design:

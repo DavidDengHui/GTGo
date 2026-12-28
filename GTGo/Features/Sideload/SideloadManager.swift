@@ -401,6 +401,9 @@ final class SideloadManager: ObservableObject {
             var merged = installedIconCache
             merged[key] = image
             installedIconCache = merged
+            if SideloadAppCustomizationStore.customization(matching: app.bundleIdentifier)?.hasCustomIcon != true {
+                AppIconStore.shared.storeIcon(image, for: app.bundleIdentifier)
+            }
         }
         return image
     }
@@ -430,6 +433,12 @@ final class SideloadManager: ObservableObject {
             merged[key] = image
         }
         installedIconCache = merged
+        for app in pending {
+            let key = app.bundleIdentifier.lowercased()
+            guard let image = loaded[key],
+                  SideloadAppCustomizationStore.customization(matching: app.bundleIdentifier)?.hasCustomIcon != true else { continue }
+            AppIconStore.shared.storeIcon(image, for: app.bundleIdentifier)
+        }
     }
 
     private nonisolated static func loadInstalledAppIconImage(for app: InstalledDeviceApp) -> UIImage? {
@@ -2263,6 +2272,10 @@ final class SideloadManager: ObservableObject {
         updateAccountAppFlags()
         installedIconCache.removeValue(forKey: app.bundleIdentifier.lowercased())
         installedIconCache.removeValue(forKey: finalID.lowercased())
+        AppIconStore.shared.removeIcon(for: app.bundleIdentifier)
+        if finalID.caseInsensitiveCompare(app.bundleIdentifier) != .orderedSame {
+            AppIconStore.shared.removeIcon(for: finalID)
+        }
         _ = await loadInstalledAppIcon(for: updated)
         return updated
     }

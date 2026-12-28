@@ -7,7 +7,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: vendor_idevice
-      reason: DirectDeviceTunnel 导入 idevice 并调用 idevice_pairing_file_read/idevice_start_session/idevice_from_fd 建立 RSD 直连会话。
+      reason: LocationEngine 与 PairingService 导入 idevice 模块并调用 RSD/CoreDeviceProxy C ABI 下发坐标与配对。
 kk_module_id: 6d488b33-ef43-481c-b4c5-104f2c7bd8c9
 kk_ordinal: 7
 kk_cards:

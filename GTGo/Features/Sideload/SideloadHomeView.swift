@@ -47,6 +47,9 @@ struct SideloadHomeView: View {
         .task(id: sideloadIconRequestKey) {
             iconStore.load(bundleIDs: sideloadIconRequestKey.isEmpty ? [] : sideloadIconRequestKey.components(separatedBy: ","))
         }
+        .task(id: manager.installedApps.count) {
+            await manager.preloadInstalledAppIcons(for: manager.installedApps)
+        }
         .navigationTitle("侧载")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {

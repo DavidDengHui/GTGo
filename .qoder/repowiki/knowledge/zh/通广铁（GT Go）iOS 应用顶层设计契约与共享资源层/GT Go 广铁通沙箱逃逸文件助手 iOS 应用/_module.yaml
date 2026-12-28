@@ -8,26 +8,14 @@ scope:
 source_files: []
 depends_on: []
 related_to:
-    - path: guest_runtime
-      reason: RootView 监听 GTGuestDockShowAppListNotification、读取 GTGuestPendingDeepLink，并经 GTGuestWindowManager.shared().minimizeAllWindows() 最小化小窗。
     - path: support
-      reason: GTIntents 的 App Intent 直接调用 AppRouter.shared.enqueue(.browse/.simulateLocation/.launchSubApp)，复用 App 层 gtgo:// 路由契约。
+      reason: GTIntents 调用 AppRouter.shared.enqueue(.browse/.openHCMPage/.launchSubApp 等) 由 app_core 的路由器接管跳转。
     - path: data_services
-      reason: AppModel 持有 FavoritesStore() 并在打包流程中调用 ZipWriter.zip(directory:to:forceZIP64:) 写入归档。
-    - path: file_features/access_storage_settings
-      reason: SettingsDashboardView 读取并清零 router.showDevicePairing/pendingSettingsTab，RootView 监听 navigateToSettingsTab 切换到设置 Tab。
-    - path: location_features
-      reason: RootView 消费 .simulateLocation 时调用 blinkModel.performLocationSimulation，MapScreen 注入同一 BlinkModel，AppRouter 提供 goToLocationSettings。
-    - path: share_extension
-      reason: ShareViewController 将文件写入 App Group ShareInbox 并以 gtgo://shared 拉起宿主，RootView.processSharedInboxIfNeeded() 读取该收件箱确认导入。
-    - path: attendance_features
-      reason: GTGoApp 写入 UserDefaults 键 HCMWebViewPage.openRequestKey 并投递 .hcmWebNavigate 供 HCMWebViewPage 落页，RootView 调用 WeChatSessionSync.shared 同步微信 Cookie。
-    - path: file_features/subapps
-      reason: RootView 订阅 SubAppManager.shared 并调用 publishShareTargets()/launch(app,mode:)，AppRouter 承载 .launchSubApp 与 showSubAppsSheet。
+      reason: AppModel 持有 FavoritesStore 并调用 FileService.BackupHandler/Restore/Discard，统一驱动收藏与文件备份恢复。
     - path: sandbox
-      reason: AppModel.bootstrap 经 SandboxEscape.shared().grantAccess 与 FileAccess 获取容器访问权限，再包装 FileService 执行文件操作。
+      reason: AppModel 构造 FileService.BackupHandler 等回调调用 FileService 与 ZipWriter 完成文件夹备份与 ZIP 打包。
     - path: file_features
-      reason: GTGoApp 以 environmentObject 注入 AppModel/AppRouter，file_features 的 BrowserView/SearchView 等直接调用其方法并消费 Route 枚举导航。
+      reason: file_features 下的 HomeView/BrowserView/SettingsDashboardView 调用 app_core 的 AppRouter.shared 与 AppModel 完成路由跳转与共享状态读写。
 kk_module_id: 04b2f4bc-374d-4d36-916a-b9c70a9c6ef3
 kk_cards:
     architecture_design:

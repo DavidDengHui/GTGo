@@ -124,7 +124,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.26.2-beta.231（Build 231，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.26.3-beta.232（Build 232，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.26.3 应用图标缓存预热与预加载：`AppIconStore` 初始化时同步预热 `GTGoAppIcons` 磁盘缓存，列表首帧直接显示已缓存图标；`SideloadManager` 在侧载主页预加载独立应用本地图标，并将解析出的本地图标写回 `AppIconStore` 内存与磁盘缓存，下次启动直接复用；自定义/还原图标时清理对应旧缓存。验证：Debug 编译通过。
 
 6.26.2 共享文件直接读取与预览修复：`FileAccess.grantAccess` 在 `.direct` 模式跳过 hotd0g；`AppModel(externalContainerURL:title:)` 以真实目录读取探测判定本 App/App Group 目录直接模式，不再走沙箱逃逸；新增 `externalBrowserPresentation(model:)` 为共享文件与外部应用包浏览器挂载与主文件区一致的 `quickLookPreview`、`fullScreenCover` 交互图片预览、资料/分享/弹窗与忙碌遮罩，修复共享文件图片点击无预览。验证：Debug 编译与回归测试通过。
 
