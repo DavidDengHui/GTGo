@@ -124,7 +124,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.26.4-beta.233（Build 233，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.26.5-beta.234（Build 234，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.26.5 更新加载窗去重：软件更新使用独立 `UpdateInstallingOverlay` 时，`GlobalBusyOverlay` 自动隐藏其他来源的全局忙碌遮罩（如后台侧载页仍观察 `SideloadManager.isBusy` 产生的遮罩），避免「准备续签…」两层玻璃卡片重叠；更新遮罩结束后延迟恢复其他遮罩。验证：Debug 编译通过。
 
 6.26.4 残留应用名称修复：本机应用扫描的残留数据改为复用 `AppContainerIndex.resolveMetadata` 与文件-应用数据一致的容器名称解析，并遍历完整 `iTunesMetadata` 候选路径（根目录、Library、iTunesMetadata）读取 `itemName`/显示名、版本与归属；名称仍未解析时回退 `wq_container_display_name`。验证：Debug 编译通过。
 

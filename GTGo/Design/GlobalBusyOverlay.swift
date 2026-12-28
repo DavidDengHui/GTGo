@@ -55,7 +55,15 @@ final class GlobalBusyOverlay {
         refresh()
     }
 
+    func refreshVisibility() {
+        refresh()
+    }
+
     private func refresh() {
+        if UpdateInstallingOverlay.shared.isPresented {
+            hide()
+            return
+        }
         guard let text = owners.values.first else {
             hide()
             return

@@ -106,6 +106,11 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.26.5 更新加载窗去重
+
+- `UpdateInstallingOverlay` 增加 `isPresented`，`show` 时通知 `GlobalBusyOverlay.refreshVisibility()` 隐藏其他全局忙碌遮罩，`hide` 后延迟刷新恢复；`GlobalBusyOverlay.refresh` 在更新遮罩展示期间直接隐藏，解决软件更新时独立更新遮罩与后台侧载页 `BusyOverlay` 重叠。
+- 验证：Debug 编译通过；真机软件更新遮罩显示待验收。
+
 ### 6.26.4 残留应用名称修复
 
 - `SideloadManager.scanLeftoverDataApps`：残留数据容器先调用 `AppContainerIndex.resolveMetadata(forContainerPath:)` 取得与「文件-应用数据」一致的显示名称，再遍历 `metadataCandidates(container:bundlePath:)` 全部位置读取 `iTunesMetadata.plist` 的 `itemName`/`CFBundleDisplayName`、版本与归属；仍为 Bundle ID 时回退 `wq_container_display_name`。

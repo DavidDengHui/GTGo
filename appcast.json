@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.26.5-beta.234",
+              "buildVersion": "234",
+              "date": "2026-12-28T06:50:00Z",
+              "size": 7355367,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.26.5-beta.234/GTGo-beta-6.26.5-234.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.26.5-beta.234/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 软件更新安装时抑制其他全局忙碌遮罩，修复更新界面“准备续签…”双层加载窗重叠。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.26.4-beta.233",
               "buildVersion": "233",
               "date": "2026-12-28T03:27:00Z",

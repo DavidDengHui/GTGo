@@ -37,8 +37,11 @@ final class UpdateInstallingOverlay {
 
     private let model = UpdateInstallingOverlayModel()
     private var window: UIWindow?
+    private(set) var isPresented = false
 
     func show(text: String) {
+        isPresented = true
+        GlobalBusyOverlay.shared.refreshVisibility()
         model.text = text
         if let window {
             window.isHidden = false
@@ -63,8 +66,12 @@ final class UpdateInstallingOverlay {
     }
 
     func hide() {
+        isPresented = false
         window?.isHidden = true
         window?.rootViewController = nil
         window = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            GlobalBusyOverlay.shared.refreshVisibility()
+        }
     }
 }
