@@ -106,6 +106,11 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.26.4 残留应用名称修复
+
+- `SideloadManager.scanLeftoverDataApps`：残留数据容器先调用 `AppContainerIndex.resolveMetadata(forContainerPath:)` 取得与「文件-应用数据」一致的显示名称，再遍历 `metadataCandidates(container:bundlePath:)` 全部位置读取 `iTunesMetadata.plist` 的 `itemName`/`CFBundleDisplayName`、版本与归属；仍为 Bundle ID 时回退 `wq_container_display_name`。
+- 验证：Debug 编译通过；真机残留应用名称显示待验收。
+
 ### 6.26.3 应用图标缓存预热与预加载
 
 - `AppIconStore.init` 同步读取 `Application Support/GTGoAppIcons` 中的 PNG 缓存（跳过 `remote-*.img`），填充 `icons`/`requested`，本机应用（App Store/残留）与容器列表首帧即可显示已有图标，不再等列表 `.task` 异步读盘。

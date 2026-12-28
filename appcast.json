@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.26.4-beta.233",
+              "buildVersion": "233",
+              "date": "2026-12-28T03:27:00Z",
+              "size": 7355167,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.26.4-beta.233/GTGo-beta-6.26.4-233.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.26.4-beta.233/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 残留数据扫描复用 AppContainerIndex.resolveMetadata，与文件-应用数据同一套名称解析。\n- 遍历完整 iTunesMetadata 候选路径读取名称、版本与归属，修复残留应用名称全部显示 Bundle ID。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.26.3-beta.232",
               "buildVersion": "232",
               "date": "2026-12-28T03:06:00Z",

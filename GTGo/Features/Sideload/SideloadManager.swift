@@ -3815,12 +3815,12 @@ final class SideloadManager: ObservableObject {
                   let bundleID = meta.bundleIdentifier, !bundleID.isEmpty else { continue }
             let key = bundleID.lowercased()
             guard !allBundleIDs.contains(key), seen.insert(key).inserted else { continue }
-            var name = meta.displayName ?? wq_container_display_name(bundleID) ?? bundleID
+            let resolvedMeta = index.resolveMetadata(forContainerPath: path) ?? meta
+            var name = resolvedMeta.displayName ?? wq_container_display_name(bundleID) ?? bundleID
             var shortVersion = ""
             var ownerAppleID: String? = nil
-            let folderURL = URL(fileURLWithPath: path, isDirectory: true)
-            let metadataURL = folderURL.appendingPathComponent("iTunesMetadata.plist")
-            if let plist = Self.readPlist(at: metadataURL) {
+            for metadataURL in Self.metadataCandidates(container: path, bundlePath: "") {
+                guard let plist = Self.readPlist(at: metadataURL) else { continue }
                 if let itemName = plist["itemName"] as? String, !itemName.isEmpty {
                     name = itemName
                 } else if let displayName = plist["CFBundleDisplayName"] as? String, !displayName.isEmpty, name == bundleID {
@@ -3831,6 +3831,12 @@ final class SideloadManager: ObservableObject {
                     shortVersion = version
                 }
                 ownerAppleID = inferOwnerAppleID(fromPlist: plist)
+                if !shortVersion.isEmpty || ownerAppleID != nil { break }
+            }
+            if name == bundleID {
+                if let display = wq_container_display_name(bundleID), !display.isEmpty {
+                    name = display
+                }
             }
             leftovers.append(InstalledDeviceApp(
                 bundleIdentifier: bundleID,

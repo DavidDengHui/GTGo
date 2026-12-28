@@ -124,7 +124,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.26.3-beta.232（Build 232，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.26.4-beta.233（Build 233，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.26.4 残留应用名称修复：本机应用扫描的残留数据改为复用 `AppContainerIndex.resolveMetadata` 与文件-应用数据一致的容器名称解析，并遍历完整 `iTunesMetadata` 候选路径（根目录、Library、iTunesMetadata）读取 `itemName`/显示名、版本与归属；名称仍未解析时回退 `wq_container_display_name`。验证：Debug 编译通过。
 
 6.26.3 应用图标缓存预热与预加载：`AppIconStore` 初始化时同步预热 `GTGoAppIcons` 磁盘缓存，列表首帧直接显示已缓存图标；`SideloadManager` 在侧载主页预加载独立应用本地图标，并将解析出的本地图标写回 `AppIconStore` 内存与磁盘缓存，下次启动直接复用；自定义/还原图标时清理对应旧缓存。验证：Debug 编译通过。
 
