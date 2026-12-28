@@ -14,6 +14,7 @@ struct BrowserView: View {
     @State private var isLoading = true
     @State private var query = ""
     @StateObject private var stats = DirectoryStatsStore()
+    @StateObject private var iconStore = AppIconStore.shared
 
     @AppStorage("gt.sortKey") private var sortKeyRaw = "date"
     @AppStorage("gt.sortAscending") private var sortAscending = false
@@ -162,6 +163,10 @@ struct BrowserView: View {
             #if DEBUG
             applyDebugStateIfNeeded()
             #endif
+        }
+        .task(id: containerIconRequestKey) {
+            let ids = containerIconRequestKey.isEmpty ? [] : containerIconRequestKey.components(separatedBy: ",")
+            iconStore.load(bundleIDs: ids)
         }
         .compatOnChange(of: model.dataVersion) { _ in
             stats.reset()
@@ -457,6 +462,17 @@ struct BrowserView: View {
         return url.lastPathComponent
     }
 
+    private var containerIconRequestKey: String {
+        var seen = Set<String>()
+        var ids: [String] = []
+        for entry in entries {
+            guard let bid = entry.appBundleIdentifier, !bid.isEmpty else { continue }
+            let key = bid.lowercased()
+            if seen.insert(key).inserted { ids.append(bid) }
+        }
+        return ids.joined(separator: ",")
+    }
+
     private var visibleEntries: [FileEntry] {
         let filtered: [FileEntry]
         if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -482,7 +498,7 @@ struct BrowserView: View {
             }
         } label: {
             HStack(spacing: 12) {
-                BrowserThumbnailView(entry: entry)
+                BrowserThumbnailView(entry: entry, appIcon: iconStore.icon(for: entry.appBundleIdentifier ?? ""))
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(entry.title)
@@ -530,7 +546,7 @@ struct BrowserView: View {
         } label: {
             VStack(alignment: .leading, spacing: 9) {
                 HStack {
-                    BrowserThumbnailView(entry: entry, size: 44)
+                    BrowserThumbnailView(entry: entry, size: 44, appIcon: iconStore.icon(for: entry.appBundleIdentifier ?? ""))
                     Spacer()
                     if selectionMode {
                         Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
@@ -1009,14 +1025,19 @@ private struct BrowserThumbnailView: View {
     @EnvironmentObject private var model: AppModel
     let entry: FileEntry
     var size: CGFloat = 40
+    var appIcon: UIImage? = nil
     @State private var image: UIImage?
 
     var body: some View {
         Group {
-            if let image {
-                Image(uiImage: image)
+            if let shown = image ?? appIcon {
+                Image(uiImage: shown)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
+            } else if entry.isDirectory,
+                      let identifier = entry.appBundleIdentifier ?? entry.containerIdentifier,
+                      !identifier.isEmpty {
+                ContainerServiceIcon(identifier: identifier, size: size)
             } else {
                 FileIcon(entry: entry, size: size)
             }
@@ -1024,11 +1045,13 @@ private struct BrowserThumbnailView: View {
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: entry.appBundleIdentifier != nil ? 9 : 6, style: .continuous))
         .task(id: "\(entry.id)|\(entry.modifiedAt?.timeIntervalSince1970 ?? 0)") {
-            guard image == nil else { return }
+            guard image == nil, appIcon == nil else { return }
             if let bundleID = entry.appBundleIdentifier, !bundleID.isEmpty {
-                image = await Task.detached(priority: .utility) {
+                if let local = await Task.detached(priority: .utility, operation: {
                     wq_container_app_icon(bundleID)
-                }.value
+                }).value {
+                    image = local
+                }
                 return
             }
             guard !entry.isDirectory,
@@ -1036,6 +1059,42 @@ private struct BrowserThumbnailView: View {
                   AppModel.isImage(entry) || AppModel.isVideo(entry) else { return }
             image = await model.imageThumbnail(for: entry, maxPixel: size * UIScreen.main.scale)
         }
+    }
+}
+
+private struct ContainerServiceIcon: View {
+    let identifier: String
+    var size: CGFloat = 40
+
+    var body: some View {
+        let style = Self.style(for: identifier)
+        Image(systemName: style.symbol)
+            .font(.system(size: size * 0.48, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(style.color, in: RoundedRectangle(cornerRadius: size * 0.23, style: .continuous))
+    }
+
+    private static func style(for identifier: String) -> (symbol: String, color: Color) {
+        let lower = identifier.lowercased()
+        if lower.contains("accessibility") { return ("accessibility", .blue) }
+        if lower.contains("fraud") || lower.contains("security") || lower.contains("shield") || lower.contains("lock") {
+            return ("lock.shield.fill", .blue)
+        }
+        if lower.contains("cipher") || lower.contains("crypt") || lower.contains("key") { return ("key.fill", .gray) }
+        if lower.contains("messag") || lower.contains("share") || lower.contains("chat") { return ("message.fill", .green) }
+        if lower.contains("health") || lower.contains("fitness") { return ("heart.fill", .red) }
+        if lower.contains("file") || lower.contains("index") || lower.contains("doc") { return ("doc.on.doc.fill", .orange) }
+        if lower.contains("network") || lower.contains("wifi") || lower.contains("connect") || lower.contains("internet") {
+            return ("network", .blue)
+        }
+        if lower.contains("photo") || lower.contains("camera") || lower.contains("media") { return ("photo.fill", .orange) }
+        if lower.contains("location") || lower.contains("map") { return ("location.fill", .blue) }
+        if lower.contains("audio") || lower.contains("music") || lower.contains("sound") { return ("music.note", .pink) }
+        if lower.contains("call") || lower.contains("phone") || lower.contains("telephony") { return ("phone.fill", .green) }
+        if lower.contains("group.") || lower.contains("systemgroup.") { return ("square.stack.3d.up.fill", .purple) }
+        if lower.contains("com.apple.") { return ("gearshape.2.fill", .teal) }
+        return ("folder.fill", Theme.accent)
     }
 }
 

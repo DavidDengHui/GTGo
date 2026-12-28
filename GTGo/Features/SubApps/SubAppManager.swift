@@ -201,6 +201,86 @@ final class SubAppManager: ObservableObject {
         statusMessage = "已更新「\(updated.name)」防护设置"
     }
 
+    func renameDisplayName(for app: SubAppRecord, to rawName: String) -> Bool {
+        do {
+            let updated = try SubAppStore.renameDisplayName(for: app, to: rawName)
+            if let index = apps.firstIndex(where: { $0.id == app.id }) {
+                apps[index] = updated
+            }
+            try SubAppStore.save(apps)
+            publishShareTargets()
+            statusMessage = "已修改名称为 \(updated.name)"
+            errorMessage = nil
+            return true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
+    }
+
+    func updateIcon(for app: SubAppRecord, image: UIImage) async -> Bool {
+        guard !isBusy else {
+            errorMessage = "正在处理，请稍后再试。"
+            return false
+        }
+        isBusy = true
+        busyText = "正在保存图标…"
+        errorMessage = nil
+        defer {
+            isBusy = false
+            busyText = nil
+        }
+        do {
+            let updated = try await Task.detached(priority: .userInitiated) {
+                try SubAppStore.setCustomIcon(for: app, image: image)
+            }.value
+            if let index = apps.firstIndex(where: { $0.id == app.id }) {
+                apps[index] = updated
+            }
+            try SubAppStore.save(apps)
+            publishShareTargets()
+            statusMessage = "已更新「\(updated.name)」图标"
+            return true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
+    }
+
+    func renameBundleIdentifier(for app: SubAppRecord, to rawIdentifier: String) async -> Bool {
+        guard !isBusy else {
+            errorMessage = "正在处理，请稍后再试。"
+            return false
+        }
+        let newID = rawIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        if apps.contains(where: { $0.id != app.id && $0.bundleIdentifier.caseInsensitiveCompare(newID) == .orderedSame }) {
+            errorMessage = "Bundle ID 已被其他子应用使用。"
+            return false
+        }
+        isBusy = true
+        busyText = "正在修改包名…"
+        errorMessage = nil
+        defer {
+            isBusy = false
+            busyText = nil
+        }
+        do {
+            let updated = try await Task.detached(priority: .userInitiated) {
+                try SubAppStore.renameBundleIdentifier(for: app, to: newID)
+            }.value
+            if let index = apps.firstIndex(where: { $0.id == app.id }) {
+                apps[index] = updated
+            }
+            try SubAppStore.save(apps)
+            publishShareTargets()
+            statusMessage = "已修改包名为 \(updated.bundleIdentifier)"
+            return true
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
+    }
+
     func delete(_ app: SubAppRecord) {
         SubAppStore.delete(app)
         apps.removeAll { $0.id == app.id }

@@ -9,6 +9,7 @@ final class AppIconStore: ObservableObject {
     static let shared = AppIconStore()
 
     @Published private(set) var icons: [String: UIImage] = [:]
+    @Published private(set) var names: [String: String] = [:]
     /// 软件源 description 中 iconURL 指向的远程图标，键为规范化后的 URL 字符串。
     @Published private(set) var remoteIcons: [String: UIImage] = [:]
 
@@ -29,6 +30,10 @@ final class AppIconStore: ObservableObject {
 
     func icon(for bundleIdentifier: String) -> UIImage? {
         icons[bundleIdentifier.lowercased()]
+    }
+
+    func name(for bundleIdentifier: String) -> String? {
+        names[bundleIdentifier.lowercased()]
     }
 
     /// 保存从 IPA 提取或外部获取的图标到内存与磁盘缓存。
@@ -178,12 +183,15 @@ final class AppIconStore: ObservableObject {
             if !outcome.images.isEmpty {
                 icons.merge(outcome.images) { _, new in new }
             }
+            if !outcome.names.isEmpty {
+                names.merge(outcome.names) { _, new in new }
+            }
             if outcome.transportFailed { break }
         }
     }
 
     private func fetchCountry(_ country: String, keys: [String]) async
-        -> (found: Set<String>, images: [String: UIImage], transportFailed: Bool) {
+        -> (found: Set<String>, images: [String: UIImage], names: [String: String], transportFailed: Bool) {
         let directory = cacheDirectory
         return await Task.detached(priority: .utility) {
             await Self.fetchCountryOffMain(country, keys: keys, directory: directory)
@@ -192,9 +200,9 @@ final class AppIconStore: ObservableObject {
 
     nonisolated private static func fetchCountryOffMain(_ country: String, keys: [String],
                                                         directory: URL?) async
-        -> (found: Set<String>, images: [String: UIImage], transportFailed: Bool) {
+        -> (found: Set<String>, images: [String: UIImage], names: [String: String], transportFailed: Bool) {
         guard let url = Self.lookupURL(bundleIDs: keys, country: country) else {
-            return ([], [:], true)
+            return ([], [:], [:], true)
         }
         var request = URLRequest(url: url)
         request.timeoutInterval = 12
@@ -204,15 +212,20 @@ final class AppIconStore: ObservableObject {
               data.count <= 4 * 1024 * 1024,
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let results = root["results"] as? [[String: Any]] else {
-            return ([], [:], true)
+            return ([], [:], [:], true)
         }
         let wanted = Set(keys.map { $0.lowercased() })
         var found = Set<String>()
         var images: [String: UIImage] = [:]
+        var names: [String: String] = [:]
         for result in results {
             guard let bundleID = result["bundleId"] as? String,
                   wanted.contains(bundleID.lowercased()) else { continue }
             let key = bundleID.lowercased()
+            if let trackName = (result["trackName"] as? String) ?? (result["trackCensoredName"] as? String),
+               !trackName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                names[key] = trackName
+            }
             guard let artwork = (result["artworkUrl100"] as? String) ?? (result["artworkUrl60"] as? String),
                   let artURL = Self.artworkURL(artwork) else { continue }
             var artRequest = URLRequest(url: artURL)
@@ -225,7 +238,7 @@ final class AppIconStore: ObservableObject {
             Self.writeCached(imageData, key: key, directory: directory)
             found.insert(key)
         }
-        return (found, images, false)
+        return (found, images, names, false)
     }
 
     nonisolated private static func isEligible(_ bundleID: String) -> Bool {

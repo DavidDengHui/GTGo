@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.25.0-beta.228",
+              "buildVersion": "228",
+              "date": "2026-12-28T01:21:00Z",
+              "size": 7281512,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.25.0-beta.228/GTGo-beta-6.25.0-228.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.25.0-beta.228/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 文件首页「广铁通搜索」改名「附件搜索」并移入广铁通2.0分组；浏览文件移除目录标题与底部访问方式，顶部搜索框回车/点按搜索才全盘搜索，整机根目录后新增自定义路径。\n- 修复应用容器、应用组、内部守护进程、本机残留与企业应用图标/名称；共享文件「其他」新增 GTGo 本地缓存与临时文件入口。\n- 独立应用支持修改包名（按新 Bundle ID 重签、迁移数据并卸载旧应用）；子应用支持免重装修改包名、应用名称与图标；签名描述显示账号邮箱；子应用窗口失焦按钮改为纯灰度。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.24.0-beta.227",
               "buildVersion": "227",
               "date": "2026-12-27T18:50:00Z",

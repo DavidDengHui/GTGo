@@ -334,6 +334,7 @@ struct RootView: View {
         case .deviceFiles: DeviceFilesRootView()
         case .titledBrowser(let url, let title): BrowserView(url: url, titleOverride: title)
         case .browserHighlight(let url, let targetID): BrowserView(url: url, highlightID: targetID)
+        case .deviceSearch(let query): DeviceSearchView(query: query)
         case .search: SearchView()
         case .favorites: FavoritesView()
         case .attachments(let kind): AllAttachmentsView(kind: kind)

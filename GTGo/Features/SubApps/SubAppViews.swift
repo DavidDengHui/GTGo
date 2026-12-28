@@ -272,6 +272,12 @@ struct SubAppsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var pendingDelete: SubAppRecord?
     @State private var compatibilityApp: SubAppRecord?
+    @State private var renameApp: SubAppRecord?
+    @State private var renameBundleID = ""
+    @State private var showRenameBundleID = false
+    @State private var renameNameApp: SubAppRecord?
+    @State private var newAppName = ""
+    @State private var showRenameName = false
     @State private var copiedHint: String?
 
     var body: some View {
@@ -385,6 +391,55 @@ struct SubAppsSheet: View {
         } message: {
             Text("同时删除数据容器。")
         }
+        .alert("修改应用名称", isPresented: $showRenameName) {
+            TextField("应用名称", text: $newAppName)
+            Button("取消", role: .cancel) { renameNameApp = nil }
+            Button("修改") {
+                guard let target = renameNameApp else { return }
+                let name = newAppName
+                renameNameApp = nil
+                _ = manager.renameDisplayName(for: target, to: name)
+            }
+        } message: {
+            Text("无需重装，仅修改子应用显示名称。")
+        }
+        .alert("修改包名", isPresented: $showRenameBundleID) {
+            TextField("Bundle ID", text: $renameBundleID)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("取消", role: .cancel) { renameApp = nil }
+            Button("修改") {
+                guard let target = renameApp else { return }
+                let newID = renameBundleID
+                renameApp = nil
+                Task { @MainActor in
+                    _ = await manager.renameBundleIdentifier(for: target, to: newID)
+                }
+            }
+        } message: {
+            Text("无需重装，保留原数据容器，仅修改 Bundle ID。")
+        }
+    }
+
+    private func beginRename(_ app: SubAppRecord) {
+        renameApp = app
+        renameBundleID = app.bundleIdentifier
+        showRenameBundleID = true
+    }
+
+    private func beginRenameName(_ app: SubAppRecord) {
+        renameNameApp = app
+        newAppName = app.name
+        showRenameName = true
+    }
+
+    private func pickIcon(_ app: SubAppRecord) {
+        SubAppIconPickerPresenter.shared.present { image in
+            guard let image else { return }
+            Task { @MainActor in
+                _ = await manager.updateIcon(for: app, image: image)
+            }
+        }
     }
 
     private func row(_ app: SubAppRecord) -> some View {
@@ -424,6 +479,21 @@ struct SubAppsSheet: View {
                     compatibilityApp = app
                 } label: {
                     Label("兼容性防护…", systemImage: "shield.lefthalf.filled")
+                }
+                Button {
+                    beginRenameName(app)
+                } label: {
+                    Label("修改名称", systemImage: "pencil")
+                }
+                Button {
+                    pickIcon(app)
+                } label: {
+                    Label("修改图标", systemImage: "photo")
+                }
+                Button {
+                    beginRename(app)
+                } label: {
+                    Label("修改包名", systemImage: "pencil")
                 }
                 Button {
                     copy(app.bundleIdentifier, label: "Bundle ID")
@@ -488,6 +558,21 @@ struct SubAppsSheet: View {
                 Label("兼容性防护…", systemImage: "shield.lefthalf.filled")
             }
             Button {
+                beginRenameName(app)
+            } label: {
+                Label("修改名称", systemImage: "pencil")
+            }
+            Button {
+                pickIcon(app)
+            } label: {
+                Label("修改图标", systemImage: "photo")
+            }
+            Button {
+                beginRename(app)
+            } label: {
+                Label("修改包名", systemImage: "pencil")
+            }
+            Button {
                 copy(app.bundleIdentifier, label: "Bundle ID")
             } label: {
                 Label("复制 Bundle ID", systemImage: "doc.on.doc")
@@ -540,5 +625,44 @@ struct SubAppsSheet: View {
     private func copy(_ value: String, label: String) {
         UIPasteboard.general.string = value
         copiedHint = "已复制\(label)：\(value)"
+    }
+}
+
+
+private final class SubAppIconPickerPresenter: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+    static let shared = SubAppIconPickerPresenter()
+    private var completion: ((UIImage?) -> Void)?
+
+    func present(completion: @escaping (UIImage?) -> Void) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.flatMap { $0.windows }.first(where: { $0.isKeyWindow })
+            ?? scenes.flatMap { $0.windows }.first
+        var top = window?.rootViewController
+        while let presented = top?.presentedViewController { top = presented }
+        guard let top else { completion(nil); return }
+        self.completion = completion
+        let picker = UIImagePickerController()
+        picker.sourceType = UIImagePickerController.isSourceTypeAvailable(.photoLibrary) ? .photoLibrary : .savedPhotosAlbum
+        picker.allowsEditing = true
+        picker.delegate = self
+        top.present(picker, animated: true)
+    }
+
+    func imagePickerController(_ picker: UIImagePickerController,
+                               didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+        let image = (info[.editedImage] as? UIImage) ?? (info[.originalImage] as? UIImage)
+        picker.dismiss(animated: true) { [weak self] in
+            let callback = self?.completion
+            self?.completion = nil
+            callback?(image)
+        }
+    }
+
+    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+        picker.dismiss(animated: true) { [weak self] in
+            let callback = self?.completion
+            self?.completion = nil
+            callback?(nil)
+        }
     }
 }

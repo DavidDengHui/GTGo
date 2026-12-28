@@ -444,6 +444,9 @@ final class SideloadManager: ObservableObject {
            let image = Self.iconImageFromBundle(at: app.path, preferredName: app.iconName) {
             return Self.downsampleIcon(image)
         }
+        if let image = wq_container_app_icon(app.bundleIdentifier) {
+            return Self.downsampleIcon(image)
+        }
         return nil
     }
 
@@ -539,7 +542,11 @@ final class SideloadManager: ObservableObject {
     }
 
     private nonisolated static func iconImageFromBundle(at path: String, preferredName: String?) -> UIImage? {
-        guard !path.isEmpty, FileManager.default.fileExists(atPath: path) else { return nil }
+        guard !path.isEmpty else { return nil }
+        let sandbox = SandboxEscape.shared()
+        _ = sandbox.grantAccess(path)
+        _ = sandbox.grantAccess((path as NSString).appendingPathComponent("Info.plist"))
+        guard FileManager.default.fileExists(atPath: path) else { return nil }
         let bundle = Bundle(path: path)
         var names: [String] = []
         if let preferredName, !preferredName.isEmpty { names.append(preferredName) }
@@ -1765,6 +1772,211 @@ final class SideloadManager: ObservableObject {
             return await renewItem(id: item.id, silent: false)
         }
         return await resignInstalledApp(app)
+    }
+
+    /// 使用指定新包名重签并安装独立应用，迁移旧数据容器后卸载旧应用。
+    func renameBundleIdentifier(for app: InstalledDeviceApp, to rawNewID: String) async -> Bool {
+        let newID = rawNewID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_")
+        guard !newID.isEmpty, newID.count <= 155, newID.contains("."),
+              newID.unicodeScalars.allSatisfy({ allowed.contains($0) }),
+              !newID.lowercased().hasPrefix("com.apple."),
+              newID.caseInsensitiveCompare(app.bundleIdentifier) != .orderedSame else {
+            errorMessage = "Bundle ID 无效或与原包名相同。"
+            return false
+        }
+        if app.bundleIdentifier.lowercased() == "com.ddh.gtgo" || isSelfInstalledApp(app) {
+            errorMessage = "不支持修改 GT Go 自身包名。"
+            return false
+        }
+        if installedApps.contains(where: { $0.bundleIdentifier.caseInsensitiveCompare(newID) == .orderedSame })
+            || library.contains(where: { $0.bundleIdentifier.caseInsensitiveCompare(newID) == .orderedSame }) {
+            errorMessage = "Bundle ID 已被使用。"
+            return false
+        }
+        guard !isBusy else {
+            errorMessage = "正在处理，请稍后再试。"
+            return false
+        }
+        isBusy = true
+        busyText = "修改包名…"
+        errorMessage = nil
+        defer {
+            isBusy = false
+            busyText = nil
+            SideloadDeviceEngine.closeCachedTunnel()
+        }
+        do {
+            guard let account = accountForInstalledApp(app) else {
+                throw SideloadUserError("请先登录签名账号。")
+            }
+            guard PairingStore.hasClassicPairing else {
+                throw SideloadUserError("请先在设置 → 设备配对导入经典配对。")
+            }
+            guard let sourceURL = renewSourceURL(for: app) else {
+                throw SideloadUserError("未找到应用副本，请重新导入 IPA。")
+            }
+            guard let auth = await freshAuthSession(for: account) else {
+                throw SideloadUserError("会话已失效，请重新登录。")
+            }
+            let portal = DeveloperPortal()
+            var team = Team(identifier: account.teamIdentifier,
+                            name: account.teamName,
+                            type: TeamType(rawValue: account.teamTypeRaw) ?? .free,
+                            account: auth.account)
+            team.account = auth.account
+            let existingKeyStore: KeyStore? = {
+                guard let file = account.certificateFileName,
+                      let data = SideloadStore.loadCertificate(file) else { return nil }
+                return try? KeyStore(p12Data: data)
+            }()
+            let ensured = try await SideloadSigningService.ensureKeyStore(
+                existing: existingKeyStore,
+                localCandidates: SideloadStore.localCertificateCandidates(),
+                team: team,
+                session: auth.session,
+                portal: portal
+            )
+            let p12Name = try SideloadStore.saveCertificate(ensured.p12Data, accountID: account.id)
+            if var stored = accounts.first(where: { $0.id == account.id }) {
+                stored.certificateFileName = p12Name
+                stored.certificateSerial = ensured.keyStore.certificate.serialNumberHex
+                stored.certificateName = ensured.keyStore.certificate.commonName
+                stored.certificateExpiry = ensured.keyStore.certificate.notAfter
+                stored.lastError = nil
+                if let idx = accounts.firstIndex(where: { $0.id == stored.id }) { accounts[idx] = stored }
+                try SideloadStore.saveAccounts(accounts)
+            }
+            pruneDuplicateCertificates(keepingFileName: p12Name,
+                                       serial: ensured.keyStore.certificate.serialNumberHex)
+            let appURL = sourceURL
+            let extensionIDs = BundleIDRewriter.extensionEntries(inAppAt: appURL).map(\.bundleIdentifier)
+            let item = SideloadedIPA(id: UUID(),
+                                     name: app.name,
+                                     bundleIdentifier: app.bundleIdentifier,
+                                     version: app.shortVersion.isEmpty ? app.version : app.shortVersion,
+                                     fileName: "",
+                                     extensionBundleIdentifiers: extensionIDs,
+                                     importedAt: Date(),
+                                     accountID: account.id,
+                                     expirationDate: app.profileExpiration,
+                                     lastRenewedAt: nil,
+                                     lastError: nil,
+                                     certificateSerial: ensured.keyStore.certificate.serialNumberHex,
+                                     profileName: nil)
+            let pairingPath = try PairingStore.fileURL().path
+            let udid = try await SideloadDeviceEngine.fetchUDID(pairingPath: pairingPath)
+            let result = try await SideloadSigningService.resignAndInstall(
+                item: item,
+                installedAppURL: appURL,
+                keyStore: ensured.keyStore,
+                team: team,
+                session: auth.session,
+                portal: portal,
+                deviceUDID: udid,
+                deviceName: UIDevice.current.name,
+                pairingPath: pairingPath,
+                matchedInstalledBundleIDs: [app.bundleIdentifier],
+                overwriteTargetBundleID: nil,
+                bundleIDOverride: newID,
+                installMode: .fresh,
+                explicitInstallChoice: false,
+                preserveBundleIdentifiers: false,
+                progress: { [weak self] text in
+                    Task { @MainActor in self?.busyText = "修改包名：\(text)" }
+                }
+            )
+            let finalID = result.signedBundleIdentifier
+            busyText = "迁移应用数据…"
+            var warning: String?
+            let snapshot = try? await SideloadDeviceEngine.fetchInstalledAppsSnapshot(pairingPath: pairingPath)
+            let newApp = snapshot?.apps.first { $0.bundleIdentifier.caseInsensitiveCompare(finalID) == .orderedSame }
+            if let newApp, !newApp.container.isEmpty, !app.container.isEmpty,
+               newApp.container.caseInsensitiveCompare(app.container) != .orderedSame {
+                let failure = await Task.detached(priority: .utility) {
+                    Self.migrateContainerData(from: app.container, to: newApp.container)
+                }.value
+                warning = failure
+            }
+            busyText = "卸载旧应用…"
+            try? await SideloadDeviceEngine.uninstall(bundleID: app.bundleIdentifier, pairingPath: pairingPath)
+            if let libIndex = library.firstIndex(where: { item in
+                item.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
+                    || item.signedBundleIdentifier?.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
+            }) {
+                library[libIndex].signedBundleIdentifier = finalID
+                library[libIndex].expirationDate = result.profile.expirationDate
+                library[libIndex].lastRenewedAt = Date()
+                library[libIndex].lastError = nil
+                try? SideloadStore.saveLibrary(library)
+            }
+            installedApps.removeAll { $0.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame }
+            if let newApp {
+                var updated = newApp
+                updated.profileExpiration = result.profile.expirationDate
+                installedApps.append(updated)
+            }
+            if !installedApps.isEmpty {
+                try? SideloadStore.saveInstalledAppsCache(installedApps)
+            }
+            AppContainerIndex.shared.register(apps: installedApps)
+            updateAccountAppFlags()
+            statusMessage = warning == nil
+                ? "已修改包名为 \(finalID)"
+                : "已修改包名为 \(finalID)，数据迁移提示：\(warning!)"
+            appendRenewalLog(appName: app.name, bundleIdentifier: finalID,
+                             action: "修改包名", success: true,
+                             message: "已重签安装并修改包名，数据容器已迁移", silent: false)
+            return true
+        } catch {
+            let message = friendly(error)
+            errorMessage = message
+            appendRenewalLog(appName: app.name, bundleIdentifier: newID,
+                             action: "修改包名", success: false, message: message, silent: false)
+            return false
+        }
+    }
+
+    private nonisolated static func migrateContainerData(from oldPath: String, to newPath: String) -> String? {
+        let fm = FileManager.default
+        let sandbox = SandboxEscape.shared()
+        guard !oldPath.isEmpty, !newPath.isEmpty else { return "容器路径为空" }
+        _ = sandbox.grantAccess(oldPath)
+        _ = sandbox.grantAccess(newPath)
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: oldPath, isDirectory: &isDir), isDir.boolValue else { return "原数据容器不可访问" }
+        guard fm.fileExists(atPath: newPath, isDirectory: &isDir), isDir.boolValue else { return "新数据容器不可访问" }
+        let skipped: Set<String> = [".com.apple.mobile_container_manager.metadata.plist",
+                                    ".com.apple.mobile_container_manager.identity"]
+        func copyTree(_ src: URL, _ dst: URL) throws {
+            _ = sandbox.grantAccess(src.path)
+            _ = sandbox.grantAccess(dst.path)
+            let items = try fm.contentsOfDirectory(at: src, includingPropertiesForKeys: [.isDirectoryKey], options: [])
+            for item in items {
+                if skipped.contains(item.lastPathComponent) { continue }
+                let target = dst.appendingPathComponent(item.lastPathComponent)
+                let isItemDir = (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+                if isItemDir {
+                    var targetIsDir: ObjCBool = false
+                    if fm.fileExists(atPath: target.path, isDirectory: &targetIsDir), targetIsDir.boolValue {
+                        try copyTree(item, target)
+                    } else {
+                        if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
+                        try fm.copyItem(at: item, to: target)
+                    }
+                } else {
+                    if fm.fileExists(atPath: target.path) { try? fm.removeItem(at: target) }
+                    try fm.copyItem(at: item, to: target)
+                }
+            }
+        }
+        do {
+            try copyTree(URL(fileURLWithPath: oldPath, isDirectory: true),
+                         URL(fileURLWithPath: newPath, isDirectory: true))
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
     }
 
     private func refreshInstalledAppProfileUnlocked(_ app: InstalledDeviceApp, silent: Bool) async -> Bool {
@@ -3260,12 +3472,28 @@ final class SideloadManager: ObservableObject {
                   let bundleID = meta.bundleIdentifier, !bundleID.isEmpty else { continue }
             let key = bundleID.lowercased()
             guard !allBundleIDs.contains(key), seen.insert(key).inserted else { continue }
-            let name = meta.displayName ?? wq_container_display_name(bundleID) ?? bundleID
+            var name = meta.displayName ?? wq_container_display_name(bundleID) ?? bundleID
+            var shortVersion = ""
+            var ownerAppleID: String? = nil
+            let folderURL = URL(fileURLWithPath: path, isDirectory: true)
+            let metadataURL = folderURL.appendingPathComponent("iTunesMetadata.plist")
+            if let plist = Self.readPlist(at: metadataURL) {
+                if let itemName = plist["itemName"] as? String, !itemName.isEmpty {
+                    name = itemName
+                } else if let displayName = plist["CFBundleDisplayName"] as? String, !displayName.isEmpty, name == bundleID {
+                    name = displayName
+                }
+                if let version = (plist["bundleShortVersionString"] as? String)
+                    ?? (plist["CFBundleShortVersionString"] as? String), !version.isEmpty {
+                    shortVersion = version
+                }
+                ownerAppleID = inferOwnerAppleID(fromPlist: plist)
+            }
             leftovers.append(InstalledDeviceApp(
                 bundleIdentifier: bundleID,
                 name: name,
-                version: meta.identifier ?? "",
-                shortVersion: "",
+                version: shortVersion.isEmpty ? (meta.identifier ?? "") : shortVersion,
+                shortVersion: shortVersion,
                 path: "",
                 container: path,
                 applicationType: "Leftover",
@@ -3274,7 +3502,7 @@ final class SideloadManager: ObservableObject {
                 installDate: nil,
                 lastUsedDate: nil,
                 usageBytes: nil,
-                ownerAppleID: nil,
+                ownerAppleID: ownerAppleID,
                 isLeftoverData: true
             ))
         }

@@ -106,6 +106,18 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.25.0 文件搜索、图标补全与缓存入口
+
+- 文件首页：`HomeView`「广铁通搜索」改名「附件搜索」并移入「广铁通2.0」分组；`SearchView` 标题同步改为「附件搜索」。
+- 浏览文件：`DeviceFilesRootView` 移除「目录」分组标题与底部访问方式文案，顶部 `.searchable` 全盘搜索框只在回车或点按「搜索」后推入新增 `Route.deviceSearch(String)` → `DeviceSearchView`（后台枚举 /private/var/mobile 与 /private/var/containers 已知容器根，限制 3000 项，不实时搜索）。
+- 容器图标与名称：`WQContainerLabels` 增加占位图指纹检测（原始 UIKit 图标与 LS 代理图标返回占位时返回 nil）；`BrowserView` 观察 `AppIconStore`，按容器条目的 Bundle ID 批量加载/缓存 App Store 图标并用 `ContainerServiceIcon` 回退；`AppContainerIndex` 将 AppGroup ID 关联到已安装应用 Bundle ID（显示应用名与应用图标），InternalDaemon 在缺少系统名称时使用可读服务名，应用组未匹配时显示分组图标。
+- 本机应用：`scanLeftoverDataApps` 重新读取 `iTunesMetadata.plist` 取名称/版本/归属；`AppIconStore` 记录 lookup 返回的 `trackName` 并暴露 `name(for:)`，本机应用行在名称为 Bundle ID 时显示缓存名称；`InstalledAppsSheet` 图标请求纳入残留数据；`SideloadManager.iconImageFromBundle` 读取前补 hotd0g 授权并增加 WQ 代理图标回退，修复企业应用无图标。
+- 共享文件：「其他 GTGo 文件」新增应用图标缓存（GTGoAppIcons）、应用支持（Application Support）、本地缓存（Library/Caches）、临时文件（tmp）。
+- 自定义路径与包名修改：`DeviceFilesRootView` 在整机根目录后增加「自定义路径」输入弹窗；`SubAppStore.renameBundleIdentifier` 改写 Info.plist 与 LCContainerInfo/LCAppInfo 保留数据容器实现子应用免重装改包名（`SubAppsSheet` 菜单入口）；`SideloadManager.renameBundleIdentifier` 用新包名重签安装独立应用、复制旧容器数据到新容器、卸载旧应用并更新书库 `signedBundleIdentifier`（应用详情入口）；独立应用签名描述直接显示签名账号邮箱。
+- 子应用免重装修改名称与图标：`SubAppStore.renameDisplayName` 同步 Info.plist 的 CFBundleDisplayName/CFBundleName；`SubAppStore.setCustomIcon` 将相册图片渲染为 160px PNG 写入子应用包并更新 `iconRelativePath`；`SubAppsSheet` 菜单/长按菜单新增「修改名称」「修改图标」，相册选择经 `SubAppIconPickerPresenter` 调起；`SubAppManager` 统一更新记录并发布分享目标。
+- 子应用窗口按钮置灰：`GTGuestCircleActionButton updateDimming` 在失焦时改用 `systemGrayColor` 半透明圆盘与 `secondaryLabelColor` 图标，保持与左侧三个按钮一致的纯灰度。
+- 验证：Debug 编译与 `testFileHomeTitlesAndDeviceFilesBrowser`、`testSharedFilesShowsAllGTGoSources`、`testBundleIDSuffixCheckboxUpdatesTextFieldOnly` 回归通过；真机完整图标/名称、全盘搜索与子应用改名改图标表现待验收。
+
 ### 6.24.0 WQ Files 容器标签/名称/图标核心移植
 
 - `WQContainerLabels`（Objective-C，移植 WQ Files `WQAccess.m` / `WQUI.m`）：`container_query` 枚举容器路径到标识映射（60 秒缓存）、xattr `containermanager.identifier` 与 `containermanager.identity` 解析、`LSApplicationWorkspace` data/bundle container 映射、LaunchServices 数据库与 metadata plist 兜底；`wq_container_display_name` 组合 `wq_display_name` 与 `LSApplicationProxy.localizedName`；`wq_container_app_icon` 通过 UIKit 图标 API、`iconDataForVariant:` 与应用包 PNG 加载圆角图标。

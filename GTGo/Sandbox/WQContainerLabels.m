@@ -265,7 +265,7 @@ NSString *wq_container_display_name(NSString *bundleID)
     return proxyName.length ? proxyName : nil;
 }
 
-static UIImage *WQRawAppIcon(NSString *bundleID)
+static UIImage *WQRawAppIconUnfiltered(NSString *bundleID)
 {
     Class imageClass = UIImage.class;
     SEL sel = NSSelectorFromString(@"_applicationIconImageForBundleIdentifier:format:scale:");
@@ -277,6 +277,85 @@ static UIImage *WQRawAppIcon(NSString *bundleID)
         return nil;
     }
     return [image isKindOfClass:UIImage.class] ? image : nil;
+}
+
+static NSData *WQIconFingerprint(UIImage *image)
+{
+    const size_t s = 12;
+    uint8_t px[12 * 12 * 4] = {0};
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(px, s, s, 8, s * 4, cs, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(cs);
+    if (!ctx) return nil;
+    if (image.CGImage) CGContextDrawImage(ctx, CGRectMake(0, 0, s, s), image.CGImage);
+    CGContextRelease(ctx);
+    return [NSData dataWithBytes:px length:sizeof(px)];
+}
+
+static BOOL WQFingerprintsMatch(NSData *a, NSData *b)
+{
+    if (!a.length || !b.length || a.length != b.length) return NO;
+    const uint8_t *x = a.bytes, *y = b.bytes;
+    unsigned long diff = 0;
+    for (NSUInteger i = 0; i < a.length; i++) diff += (unsigned long)abs((int)x[i] - (int)y[i]);
+    return diff / a.length < 8;
+}
+
+static BOOL WQIconFingerprintLooksBlank(NSData *fp)
+{
+    const uint8_t *p = fp.bytes;
+    double sum = 0, squares = 0;
+    NSUInteger n = 0;
+    for (NSUInteger i = 0; i + 3 < fp.length; i += 4) {
+        if (p[i + 3] < 200) continue;
+        int r = p[i], g = p[i + 1], b = p[i + 2];
+        if (MAX(r, MAX(g, b)) - MIN(r, MIN(g, b)) > 6) return NO;
+        double l = 0.299 * r + 0.587 * g + 0.114 * b;
+        sum += l;
+        squares += l * l;
+        n++;
+    }
+    if (n < 40) return NO;
+    double mean = sum / (double)n;
+    return sqrt(MAX(0.0, squares / (double)n - mean * mean)) < 16;
+}
+
+static BOOL WQIconLooksLikePlaceholder(UIImage *image)
+{
+    static NSMutableArray<NSData *> *placeholders;
+    static NSObject *guard;
+    static dispatch_once_t guardOnce;
+    dispatch_once(&guardOnce, ^{
+        guard = [NSObject new];
+        placeholders = [NSMutableArray new];
+    });
+    if (!image.CGImage) return YES;
+    NSData *fp = WQIconFingerprint(image);
+    if (!fp) return NO;
+    NSArray<NSData *> *known;
+    @synchronized (guard) { known = [placeholders copy]; }
+    for (NSData *placeholder in known) {
+        if (WQFingerprintsMatch(fp, placeholder)) return YES;
+    }
+    if (known.count && !WQIconFingerprintLooksBlank(fp)) return NO;
+    UIImage *mock = WQRawAppIconUnfiltered(@"cz.kolbi.wqfiles.no-such-app");
+    NSData *current = mock ? WQIconFingerprint(mock) : nil;
+    if (!current) return NO;
+    @synchronized (guard) {
+        BOOL seen = NO;
+        for (NSData *placeholder in placeholders) {
+            if (WQFingerprintsMatch(current, placeholder)) { seen = YES; break; }
+        }
+        if (!seen && placeholders.count < 8) [placeholders addObject:current];
+    }
+    return WQFingerprintsMatch(fp, current);
+}
+
+static UIImage *WQRawAppIcon(NSString *bundleID)
+{
+    UIImage *image = WQRawAppIconUnfiltered(bundleID);
+    if (!image || WQIconLooksLikePlaceholder(image)) return nil;
+    return image;
 }
 
 static UIImage *WQLSProxyAppIcon(NSString *bundleID)
@@ -306,7 +385,7 @@ static UIImage *WQLSProxyAppIcon(NSString *bundleID)
         }
         if (![data isKindOfClass:NSData.class] || [(NSData *)data length] < 64) continue;
         UIImage *image = [UIImage imageWithData:data];
-        if (image.CGImage) return image;
+        if (image.CGImage && !WQIconLooksLikePlaceholder(image)) return image;
     }
     return nil;
 }

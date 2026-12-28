@@ -62,6 +62,10 @@ struct DeviceFilesRootView: View {
 
     @State private var extraEntries: [Entry] = []
     @State private var isDetectingExtras = true
+    @State private var searchText = ""
+    @State private var showCustomPathPrompt = false
+    @State private var customPathDraft = ""
+    @State private var customPathError: String?
 
     var body: some View {
         List {
@@ -82,18 +86,64 @@ struct DeviceFilesRootView: View {
                     }
                 }
                 entryRow(rootEntry)
-            } header: {
-                Text("目录")
-            } footer: {
-                Text(SandboxEscape.shared().available
-                     ? "经 hotd0g 访问容器与系统目录。"
-                     : "请先在设置选择 hotd0g 载体。")
-                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    customPathDraft = ""
+                    showCustomPathPrompt = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "arrow.right.square")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("自定义路径")
+                                .foregroundStyle(.primary)
+                            Text("输入绝对路径直达")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(.vertical, 2)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("device-entry-自定义路径")
             }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("浏览文件")
         .navigationBarTitleDisplayMode(.large)
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索全盘文件")
+        .onSubmit(of: .search) { submitSearch() }
+        .toolbar {
+            if !trimmedSearch.isEmpty {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("搜索") { submitSearch() }
+                }
+            }
+        }
+        .alert("自定义路径", isPresented: $showCustomPathPrompt) {
+            TextField("/private/var/mobile/...", text: $customPathDraft)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("取消", role: .cancel) {}
+            Button("打开") { openCustomPath() }
+        } message: {
+            Text("输入绝对路径，目录将直接打开。")
+        }
+        .alert("路径不存在", isPresented: Binding(
+            get: { customPathError != nil },
+            set: { if !$0 { customPathError = nil } }
+        )) {
+            Button("好", role: .cancel) { customPathError = nil }
+        } message: {
+            Text(customPathError ?? "")
+        }
         .task { await detectExtraEntries() }
     }
 
@@ -138,6 +188,29 @@ struct DeviceFilesRootView: View {
     private func open(_ entry: Entry) {
         _ = SandboxEscape.shared().grantAccess(entry.path)
         router.path.append(.titledBrowser(entry.url, entry.title))
+    }
+
+    private var trimmedSearch: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func submitSearch() {
+        let query = trimmedSearch
+        guard !query.isEmpty else { return }
+        router.path.append(.deviceSearch(query))
+    }
+
+    private func openCustomPath() {
+        let raw = customPathDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return }
+        let url = URL(fileURLWithPath: raw).standardizedFileURL
+        var isDir: ObjCBool = false
+        _ = SandboxEscape.shared().grantAccess(url.path)
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
+            customPathError = raw
+            return
+        }
+        router.path.append(.titledBrowser(url, url.lastPathComponent.isEmpty ? raw : url.lastPathComponent))
     }
 
     @MainActor

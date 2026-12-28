@@ -200,6 +200,90 @@ enum SubAppStore {
         )
     }
 
+    /// 不重装修改子应用 Bundle ID：改写 Info.plist 与数据容器元数据，保留原数据目录。
+    static func renameBundleIdentifier(for app: SubAppRecord, to rawIdentifier: String) throws -> SubAppRecord {
+        let newID = rawIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_")
+        guard !newID.isEmpty, newID.count <= 155, newID.contains("."),
+              newID.unicodeScalars.allSatisfy({ allowed.contains($0) }),
+              !newID.lowercased().hasPrefix("com.apple."),
+              newID.caseInsensitiveCompare(app.bundleIdentifier) != .orderedSame else {
+            throw SubAppStoreError.invalidBundleIdentifier
+        }
+        guard let bundle = bundleURL(for: app) else { throw SubAppStoreError.appFilesMissing }
+        let infoURL = bundle.appendingPathComponent("Info.plist")
+        guard FileManager.default.fileExists(atPath: infoURL.path) else { throw SubAppStoreError.invalidInfoPlist }
+        try BundleIDRewriter.updateBundleIdentifier(infoPlistURL: infoURL, to: newID)
+        if let data = dataURL(for: app) {
+            let containerInfoURL = data.appendingPathComponent("LCContainerInfo.plist")
+            if let dict = NSDictionary(contentsOf: containerInfoURL) as? [String: Any] {
+                var updated = dict
+                updated["appIdentifier"] = newID
+                if let data = try? PropertyListSerialization.data(fromPropertyList: updated, format: .binary, options: 0) {
+                    try? data.write(to: containerInfoURL, options: .atomic)
+                }
+            }
+        }
+        let appInfoURL = bundle.appendingPathComponent("LCAppInfo.plist")
+        if let dict = NSDictionary(contentsOf: appInfoURL) as? [String: Any],
+           dict["LCOrignalBundleIdentifier"] != nil {
+            var updated = dict
+            updated["LCOrignalBundleIdentifier"] = newID
+            if let data = try? PropertyListSerialization.data(fromPropertyList: updated, format: .binary, options: 0) {
+                try? data.write(to: appInfoURL, options: .atomic)
+            }
+        }
+        var updated = app
+        updated.bundleIdentifier = newID
+        return updated
+    }
+
+    /// 不重装修改子应用显示名称：同步 Info.plist 的 CFBundleDisplayName/CFBundleName。
+    static func renameDisplayName(for app: SubAppRecord, to rawName: String) throws -> SubAppRecord {
+        let newName = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !newName.isEmpty, newName.count <= 80 else {
+            throw SubAppStoreError.invalidDisplayName
+        }
+        guard newName.caseInsensitiveCompare(app.name) != .orderedSame else { return app }
+        guard let bundle = bundleURL(for: app) else { throw SubAppStoreError.appFilesMissing }
+        let infoURL = bundle.appendingPathComponent("Info.plist")
+        let data = try Data(contentsOf: infoURL)
+        var format = PropertyListSerialization.PropertyListFormat.binary
+        guard var plist = try PropertyListSerialization.propertyList(from: data, options: [], format: &format) as? [String: Any] else {
+            throw SubAppStoreError.invalidInfoPlist
+        }
+        plist["CFBundleDisplayName"] = newName
+        if plist["CFBundleName"] != nil { plist["CFBundleName"] = newName }
+        let updatedData = try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+        try updatedData.write(to: infoURL, options: .atomic)
+        var updated = app
+        updated.name = newName
+        return updated
+    }
+
+    /// 不重装修改子应用图标：保存 160px PNG 到子应用包并更新记录。
+    static func setCustomIcon(for app: SubAppRecord, image: UIImage) throws -> SubAppRecord {
+        guard let bundle = bundleURL(for: app) else { throw SubAppStoreError.appFilesMissing }
+        let side: CGFloat = 160
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format)
+        let rendered = renderer.image { _ in
+            let src = image.size
+            let scale = max(side / max(src.width, 1), side / max(src.height, 1))
+            let drawSize = CGSize(width: src.width * scale, height: src.height * scale)
+            image.draw(in: CGRect(x: (side - drawSize.width) / 2, y: (side - drawSize.height) / 2,
+                                  width: drawSize.width, height: drawSize.height))
+        }
+        guard let png = rendered.pngData() else { throw SubAppStoreError.invalidInfoPlist }
+        let fileName = "GTGoCustomIcon.png"
+        try png.write(to: bundle.appendingPathComponent(fileName), options: .atomic)
+        var updated = app
+        updated.iconRelativePath = fileName
+        return updated
+    }
+
     static func delete(_ app: SubAppRecord) {
         let fm = FileManager.default
         if let bundle = bundleURL(for: app) {
@@ -357,6 +441,9 @@ enum SubAppStoreError: LocalizedError {
     case missingBundleIdentifier
     case missingExecutable
     case systemAppNotAllowed
+    case invalidBundleIdentifier
+    case appFilesMissing
+    case invalidDisplayName
 
     var errorDescription: String? {
         switch self {
@@ -364,6 +451,9 @@ enum SubAppStoreError: LocalizedError {
         case .missingBundleIdentifier: return "IPA 缺少 Bundle ID。"
         case .missingExecutable: return "IPA 内缺少可执行文件。"
         case .systemAppNotAllowed: return "系统应用不能安装为子应用。"
+        case .invalidBundleIdentifier: return "Bundle ID 无效。"
+        case .appFilesMissing: return "找不到子应用文件。"
+        case .invalidDisplayName: return "应用名称无效。"
         }
     }
 }

@@ -277,6 +277,16 @@ struct SideloadHomeView: View {
         return nil
     }
 
+    private func signingAccountEmail(for app: InstalledDeviceApp) -> String {
+        if let owner = manager.ownerAppleID(for: app), !owner.isEmpty { return owner }
+        if let owner = app.ownerAppleID, !owner.isEmpty { return owner }
+        if let team = app.teamIdentifier?.uppercased(),
+           let account = manager.accounts.first(where: { $0.teamIdentifier.uppercased() == team }) {
+            return account.appleID
+        }
+        return manager.activeAccount?.appleID ?? "当前账号"
+    }
+
     private func iconImage(for app: InstalledDeviceApp?) -> UIImage? {
         guard let app else { return nil }
         if app.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame {
@@ -453,7 +463,7 @@ struct SideloadHomeView: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
-                        Text("已安装 · 当前账号签名")
+                        Text("已安装 · \(signingAccountEmail(for: app))")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                             .lineLimit(1)
@@ -2195,6 +2205,8 @@ struct InstalledSideloadAppDetailView: View {
     let bundleID: String
     @Environment(\.dismiss) private var dismiss
     @State private var showUninstallConfirm = false
+    @State private var showRenameBundleID = false
+    @State private var renameBundleIDDraft = ""
     @State private var showDataBrowser = false
     @State private var showBundleBrowser = false
     @State private var bundleURL: URL?
@@ -2397,6 +2409,15 @@ struct InstalledSideloadAppDetailView: View {
                                 Label("重新安装", systemImage: "arrow.clockwise.circle")
                             }
                             .disabled(manager.isBusy)
+                            if !isSelf {
+                                Button {
+                                    renameBundleIDDraft = app.bundleIdentifier
+                                    showRenameBundleID = true
+                                } label: {
+                                    Label("修改包名", systemImage: "pencil")
+                                }
+                                .disabled(manager.isBusy)
+                            }
                         }
                         Button {
                             Task {
@@ -2478,6 +2499,23 @@ struct InstalledSideloadAppDetailView: View {
             Button("好", role: .cancel) { backupNotice = nil }
         } message: {
             Text(backupNotice ?? "")
+        }
+        .alert("修改包名", isPresented: $showRenameBundleID) {
+            TextField("Bundle ID", text: $renameBundleIDDraft)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("取消", role: .cancel) {}
+            Button("修改") {
+                guard let app else { return }
+                let newID = renameBundleIDDraft
+                Task { @MainActor in
+                    if await manager.renameBundleIdentifier(for: app, to: newID) {
+                        dismiss()
+                    }
+                }
+            }
+        } message: {
+            Text("独立应用无法不重装改包名：将用新包名重签安装、迁移数据并卸载旧应用。")
         }
     }
 
@@ -2815,7 +2853,7 @@ struct InstalledAppsSheet: View {
     private var iconRequestKey: String {
         let ids: [String]
         if mode == .apps {
-            ids = filteredApps.filter { $0.channel == .appStore }.map(\.bundleIdentifier)
+            ids = filteredApps.filter { $0.channel == .appStore || $0.channel == .leftover }.map(\.bundleIdentifier)
         } else {
             ids = filteredCacheItems.map(\.bundleIdentifier)
         }
@@ -3269,9 +3307,9 @@ struct InstalledAppsSheet: View {
                             }
                         } label: {
                             HStack(spacing: 12) {
-                                AppIconView(image: manager.installedAppIcon(for: app) ?? iconStore.icon(for: app.bundleIdentifier), name: app.name)
+                                AppIconView(image: manager.installedAppIcon(for: app) ?? iconStore.icon(for: app.bundleIdentifier), name: displayName(for: app))
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(app.name)
+                                    Text(displayName(for: app))
                                         .foregroundStyle(.primary)
                                     Text("\(app.bundleIdentifier) · \(app.shortVersion.isEmpty ? (app.version.isEmpty ? "—" : app.version) : app.shortVersion)")
                                         .font(.caption2)
@@ -3548,11 +3586,18 @@ struct InstalledAppsSheet: View {
         }
     }
 
+    private func displayName(for app: InstalledDeviceApp) -> String {
+        if app.name.caseInsensitiveCompare(app.bundleIdentifier) != .orderedSame {
+            return app.name
+        }
+        return iconStore.name(for: app.bundleIdentifier) ?? app.name
+    }
+
     private func ownershipSummary(for app: InstalledDeviceApp) -> String {
         let owner = app.ownerAppleID ?? manager.ownerAppleID(for: app) ?? ""
         switch app.channel {
         case .sideload:
-            return owner.isEmpty ? "侧载" : "侧载 · 签名：\(owner)"
+            return owner.isEmpty ? "侧载" : owner
         case .enterprise:
             return owner.isEmpty ? "企业" : "企业 · 企业：\(owner)"
         case .appStore:

@@ -24,6 +24,7 @@ final class AppContainerIndex: @unchecked Sendable {
     private var resolvedNames: [String: String?] = [:]
     private var resolvedBundles: Set<String> = []
     private var usageByBundle: [String: Int64] = [:]
+    private var bundleIDByLower: [String: String] = [:]
 
     private static let containerParents: Set<String> = [
         "/private/var/mobile/Containers/Data/Application",
@@ -55,6 +56,7 @@ final class AppContainerIndex: @unchecked Sendable {
         for app in apps {
             let bid = app.bundleIdentifier
             guard !bid.isEmpty else { continue }
+            bundleIDByLower[bid.lowercased()] = bid
             if let name = goodName(app.name, for: bid) {
                 goodNames[bid] = name
                 resolvedNames[bid.lowercased()] = name
@@ -103,6 +105,7 @@ final class AppContainerIndex: @unchecked Sendable {
 
         condition.lock()
         for (path, bid) in manager {
+            bundleIDByLower[bid.lowercased()] = bid
             let existing = containers[path]
             let name = goodName(existing?.displayName, for: bid) ?? goodNames[bid]
             containers[path] = AppContainerMetadata(
@@ -155,27 +158,40 @@ final class AppContainerIndex: @unchecked Sendable {
            resolvedBundles.contains(bid.lowercased()) || goodName(existing.displayName, for: bid) != nil {
             return existing
         }
-        if let existing, existing.displayName != nil, existing.bundleIdentifier == nil, cachedGroup != nil {
-            return existing
-        }
-
         let isGroup = cachedGroup != nil
             || key.hasPrefix("/private/var/mobile/Containers/Shared/AppGroup/")
             || key.hasPrefix("/private/var/containers/Shared/SystemGroup/")
-        let needsLabel = existing?.bundleIdentifier == nil || (isGroup && cachedGroup == nil)
+        let needsLabel = isGroup ? (cachedGroup == nil) : (existing?.bundleIdentifier == nil)
         let label = needsLabel ? wq_container_label(key) : nil
         let groupID: String? = isGroup
             ? (cachedGroup ?? nonEmpty(label) ?? nonEmpty(wq_group_id_for_container(key)) ?? existing?.groupIdentifier)
             : nil
-        let bundleID: String? = groupID != nil
+        var bundleID: String? = groupID != nil
             ? nil
             : (nonEmpty(existing?.bundleIdentifier) ?? nonEmpty(label) ?? nonEmpty(wq_bundle_id_for_container(key)))
+        if let groupID {
+            condition.lock()
+            let map = bundleIDByLower
+            condition.unlock()
+            bundleID = Self.associatedBundleID(forGroupID: groupID, map: map)
+        }
         let identifier = groupID ?? bundleID ?? existing?.identifier ?? nonEmpty(label)
-        let name: String? = {
-            if let groupID { return groupID }
-            guard let bundleID else { return existing?.displayName }
-            return Self.displayName(for: bundleID, fallback: knownName ?? goodName(existing?.displayName, for: bundleID))
-        }()
+        var resolvedName: String? = nil
+        if let groupID {
+            if let bundleID {
+                resolvedName = Self.displayName(for: bundleID, fallback: knownName ?? goodName(existing?.displayName, for: bundleID))
+            } else {
+                resolvedName = groupID
+            }
+        } else if let bundleID {
+            resolvedName = Self.displayName(for: bundleID, fallback: knownName ?? goodName(existing?.displayName, for: bundleID))
+            if resolvedName == bundleID, key.hasPrefix("/private/var/mobile/Containers/Data/InternalDaemon/") {
+                resolvedName = Self.readableServiceName(bundleID)
+            }
+        } else {
+            resolvedName = existing?.displayName
+        }
+        let name = resolvedName
 
         let updated = AppContainerMetadata(
             displayName: name,
@@ -226,6 +242,31 @@ final class AppContainerIndex: @unchecked Sendable {
         condition.lock()
         if resolvedNames[key] == nil { resolvedNames[key] = name }
         condition.unlock()
+    }
+
+    private static func associatedBundleID(forGroupID groupID: String, map: [String: String]) -> String? {
+        var trimmed = groupID
+        for prefix in ["group.", "systemgroup."] where trimmed.hasPrefix(prefix) {
+            trimmed = String(trimmed.dropFirst(prefix.count))
+            break
+        }
+        let parts = trimmed.split(separator: ".").map(String.init)
+        guard parts.count >= 2 else { return nil }
+        var count = parts.count
+        while count >= 2 {
+            let candidate = parts.prefix(count).joined(separator: ".")
+            if let match = map[candidate.lowercased()] { return match }
+            count -= 1
+        }
+        return nil
+    }
+
+    private static func readableServiceName(_ bundleID: String) -> String {
+        guard let last = bundleID.split(separator: ".").last.map(String.init), !last.isEmpty else { return bundleID }
+        if last == last.lowercased() {
+            return last.prefix(1).uppercased() + last.dropFirst()
+        }
+        return last
     }
 
     /// 供安装应用扫描复用：容器路径与名称，不再重复扫描元数据。

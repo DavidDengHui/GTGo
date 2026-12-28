@@ -620,9 +620,17 @@ static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertAc
 
 - (void)updateDimming {
     BOOL dimmed = self.forcedInactive || [self resolvedTintAdjustmentMode] == UIViewTintAdjustmentModeDimmed;
-    self.discLayer.fillColor = (dimmed ? [self.discColor colorWithAlphaComponent:0.42] : self.discColor).CGColor;
-    self.iconView.alpha = dimmed ? 0.62 : 1.0;
-    self.discLayer.opacity = dimmed ? 0.75 : 1.0;
+    if (dimmed) {
+        self.discLayer.fillColor = [UIColor.systemGrayColor colorWithAlphaComponent:0.42].CGColor;
+        self.iconView.tintColor = [UIColor.secondaryLabelColor colorWithAlphaComponent:0.75];
+        self.iconView.alpha = 0.75;
+        self.discLayer.opacity = 0.8;
+    } else {
+        self.discLayer.fillColor = self.discColor.CGColor;
+        self.iconView.tintColor = UIColor.whiteColor;
+        self.iconView.alpha = 1.0;
+        self.discLayer.opacity = 1.0;
+    }
 }
 
 - (void)tintColorDidChange {

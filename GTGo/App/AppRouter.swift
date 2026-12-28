@@ -11,6 +11,7 @@ enum Route: Hashable {
     case deviceFiles
     case titledBrowser(URL, String)
     case browserHighlight(URL, String)
+    case deviceSearch(String)
     case search
     case favorites
     case attachments(AttachmentKind)

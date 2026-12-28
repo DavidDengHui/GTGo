@@ -80,6 +80,12 @@ struct HomeView: View {
                         Label("浏览相册", systemImage: "photo.on.rectangle.angled")
                     }
                 }
+                Button {
+                    router.path.append(.search)
+                } label: {
+                    ActionRowLabel(title: "附件搜索", symbol: "magnifyingglass", tint: Theme.indigo, showsChevron: true)
+                }
+                .foregroundStyle(.primary)
             } header: {
                 Text("广铁通2.0")
             } footer: {
@@ -87,13 +93,6 @@ struct HomeView: View {
             }
 
             Section("工具") {
-                Button {
-                    router.path.append(.search)
-                } label: {
-                    ActionRowLabel(title: "广铁通搜索", symbol: "magnifyingglass", tint: Theme.indigo, showsChevron: true)
-                }
-                .foregroundStyle(.primary)
-
                 Button {
                     openBrowser()
                 } label: {

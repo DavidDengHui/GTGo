@@ -117,6 +117,11 @@ struct SharedFilesBrowserView: View {
         let profiles = prepared(sideloadRoot?.appendingPathComponent("RefreshedProfiles", isDirectory: true))
         let docsBackups = prepared(documents?.appendingPathComponent("GTGoAppBackups", isDirectory: true))
         let subApps = prepared(try? SubAppStore.rootDirectory())
+        let libraryDirectory = fm.urls(for: .libraryDirectory, in: .userDomainMask).first
+        let cachesDirectory = prepared(libraryDirectory?.appendingPathComponent("Caches", isDirectory: true))
+        let appSupportDirectory = prepared(fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first)
+        let iconCacheDirectory = prepared(appSupportDirectory?.appendingPathComponent("GTGoAppIcons", isDirectory: true))
+        let tempDirectory = prepared(URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true))
 
         var result: [SharedFileSection] = []
         func addSection(_ id: String, _ title: String, _ entries: [(String, String, String, URL?)]) {
@@ -144,7 +149,11 @@ struct SharedFilesBrowserView: View {
             ("子应用与数据", "子应用安装包与数据", "square.grid.2x2.fill", subApps)
         ])
         addSection("documents", "其他 GTGo 文件", [
-            ("文稿目录", "Documents 目录", "folder.fill", prepared(documents))
+            ("文稿目录", "Documents 目录", "folder.fill", prepared(documents)),
+            ("应用图标缓存", "GTGoAppIcons 本地图标缓存", "photo.on.rectangle.angled", iconCacheDirectory),
+            ("应用支持", "Application Support 数据与缓存", "square.stack.3d.up.fill", appSupportDirectory),
+            ("本地缓存", "Library/Caches 缓存", "internaldrive.fill", cachesDirectory),
+            ("临时文件", "tmp 临时目录", "clock.arrow.circlepath", tempDirectory)
         ])
         sections = result
     }
