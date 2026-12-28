@@ -106,6 +106,14 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.26.6 无 Wi-Fi 自动热点（内嵌签名快捷指令）
+
+- 新增 `GTGo/Features/Location/Resources/HotspotToggle.shortcut`：用 `scripts`/`shortcuts sign --mode anyone` 生成并签名的单动作快捷指令，动作 `is.workflow.actions.personalhotspot.set`，参数 `operation = "toggle"`，一个快捷指令即可切换个人热点开/关。
+- 新增 `HotspotSwitch`（`GTGo/Features/Location/HotspotSwitch.swift`）：`install()` 打开内嵌 shortcut 引导导入；`run()` 通过 `shortcuts://x-callback-url/run-shortcut?name=HotspotToggle` 调用并回跳 GT Go；`hasHotspotInterface` 检测 `bridge*` 个人热点接口；持久化 `autoEnabled`（默认开）、`shortcutPrepared`、`ownsHotspot`。
+- `BlinkModel.ensureHotspotForTransmit` / `closeHotspotAfterSession`：仅在点击传送（位置/路线）且 `LocalLoopback.hasUsableInterface == false` 时运行 `HotspotToggle` 并等待 25 秒出现热点/回环接口；点击恢复位置成功后关闭热点（若回环接口存在）；失败终止仅关闭由本 App 开启的热点。
+- `BlinkSettingsView` 新增「自动热点」区：按钮「添加热点快捷指令」与开关「传送时自动开启热点」，footer 提示先添加快捷指令、无回环通道时自动开启、恢复位置后关闭。
+- 验证：Debug 编译通过且 `HotspotToggle.shortcut` 已打入 App 包；真机快捷指令导入、热点切换与自动触发待验收。
+
 ### 6.26.5 更新加载窗去重
 
 - `UpdateInstallingOverlay` 增加 `isPresented`，`show` 时通知 `GlobalBusyOverlay.refreshVisibility()` 隐藏其他全局忙碌遮罩，`hide` 后延迟刷新恢复；`GlobalBusyOverlay.refresh` 在更新遮罩展示期间直接隐藏，解决软件更新时独立更新遮罩与后台侧载页 `BusyOverlay` 重叠。

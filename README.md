@@ -124,7 +124,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.26.5-beta.234（Build 234，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.26.6-beta.235（Build 235，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.26.6 无 Wi-Fi 自动热点：用本机 `shortcuts sign --mode anyone` 制作并内嵌单个 Apple 签名快捷指令 `HotspotToggle.shortcut`（`is.workflow.actions.personalhotspot.set`，`operation=toggle`，一个指令切换开/关）；位置设置新增「自动热点」区（添加热点快捷指令、无 Wi-Fi 自动开热点开关）；传送位置时若无回环通道（无 Wi-Fi/热点网桥接口），自动运行快捷指令开启热点并等待接口就绪；点击「恢复位置」后关闭热点（失败终止仅关闭由本 App 开启的热点）。验证：Debug 编译与资源打包通过；真机快捷指令导入、热点切换与自动触发待验收。
 
 6.26.5 更新加载窗去重：软件更新使用独立 `UpdateInstallingOverlay` 时，`GlobalBusyOverlay` 自动隐藏其他来源的全局忙碌遮罩（如后台侧载页仍观察 `SideloadManager.isBusy` 产生的遮罩），避免「准备续签…」两层玻璃卡片重叠；更新遮罩结束后延迟恢复其他遮罩。验证：Debug 编译通过。
 

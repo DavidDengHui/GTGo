@@ -73,6 +73,7 @@ final class BlinkModel: ObservableObject {
     private var navigationTransmitTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
     private let defaults = UserDefaults.standard
+    private var hotspotFlow = false
 
     private enum Keys {
         static let lastCoordinate = "fakeLocation.lastCoordinate"
@@ -347,6 +348,7 @@ final class BlinkModel: ObservableObject {
                 } else if !wasAutoCellular {
                     disconnectLoopbackSession()
                 }
+                await closeHotspotAfterSession(always: true)
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } catch {
                 lastDiagnostic = await LocationEngine.lastFailureDetails()
@@ -569,6 +571,39 @@ final class BlinkModel: ObservableObject {
         }
     }
 
+    private func ensureHotspotForTransmit() async -> Bool {
+        guard !LocalLoopback.hasUsableInterface else { return true }
+        guard HotspotSwitch.autoEnabled, HotspotSwitch.shortcutPrepared else { return true }
+        activityText = "正在开启热点…"
+        let opened = await HotspotSwitch.run()
+        guard opened else {
+            activityText = nil
+            errorMessage = "无法打开热点快捷指令。"
+            return false
+        }
+        let ready = await NetworkStatus.waitForCondition(timeout: 25) {
+            LocalLoopback.hasUsableInterface
+        }
+        activityText = nil
+        if ready {
+            hotspotFlow = true
+            HotspotSwitch.ownsHotspot = true
+            return true
+        }
+        errorMessage = "开启热点失败，请连接 Wi-Fi 或手动开启热点。"
+        return false
+    }
+
+    private func closeHotspotAfterSession(always: Bool) async {
+        let owned = hotspotFlow || HotspotSwitch.ownsHotspot
+        hotspotFlow = false
+        HotspotSwitch.ownsHotspot = false
+        guard HotspotSwitch.shortcutPrepared,
+              (owned || (always && HotspotSwitch.autoEnabled)),
+              HotspotSwitch.hasHotspotInterface else { return }
+        _ = await HotspotSwitch.run()
+    }
+
     private func ensureTunnelReady() async -> Bool {
         // Never trust a cached .online: re-probe the active loopback mode
         // before every teleport so a stale state cannot hide a broken path.
@@ -673,6 +708,7 @@ final class BlinkModel: ObservableObject {
                 updateJoystickLoop()
                 remember(target: target, name: name)
             } else {
+                guard await ensureHotspotForTransmit() else { return false }
                 guard await ensureTunnelReady() else { return false }
                 activityText = "正在传送位置…"
                 try await LocationEngine.perform(.set(target), pairingPath: try PairingStore.fileURL().path)
@@ -753,6 +789,7 @@ final class BlinkModel: ObservableObject {
                     _ = await switchCellularData(off: false)
                 }
             } else {
+                guard await ensureHotspotForTransmit() else { return }
                 guard await ensureTunnelReady() else { return }
                 activityText = "正在启动路线模拟…"
                 try await LocationEngine.perform(.set(start), pairingPath: try PairingStore.fileURL().path)
@@ -991,6 +1028,7 @@ final class BlinkModel: ObservableObject {
         monitor.stop()
         updateJoystickLoop()
         await LocationEngine.disconnect()
+        await closeHotspotAfterSession(always: false)
     }
 
     private func updateJoystickLoop() {

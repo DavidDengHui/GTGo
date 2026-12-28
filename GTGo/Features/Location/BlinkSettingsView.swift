@@ -24,6 +24,22 @@ struct BlinkSettingsView: View {
                 }
 
                 Section {
+                    Button {
+                        Task { _ = await HotspotSwitch.install() }
+                    } label: {
+                        Label("添加热点快捷指令", systemImage: "personalhotspot")
+                    }
+                    Toggle("传送时自动开启热点", isOn: Binding(
+                        get: { HotspotSwitch.autoEnabled },
+                        set: { HotspotSwitch.autoEnabled = $0 }
+                    ))
+                } header: {
+                    Text("自动热点")
+                } footer: {
+                    Text("先添加快捷指令；无回环通道时自动开启，恢复位置后关闭。")
+                }
+
+                Section {
                     if let feedback = model.checkFeedback {
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: model.checkFeedbackOK ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
