@@ -434,7 +434,7 @@ struct SubAppsSheet: View {
     }
 
     private func pickIcon(_ app: SubAppRecord) {
-        SubAppIconPickerPresenter.shared.present { image in
+        IconPhotoPickerPresenter.shared.present { image in
             guard let image else { return }
             Task { @MainActor in
                 _ = await manager.updateIcon(for: app, image: image)
@@ -625,44 +625,5 @@ struct SubAppsSheet: View {
     private func copy(_ value: String, label: String) {
         UIPasteboard.general.string = value
         copiedHint = "已复制\(label)：\(value)"
-    }
-}
-
-
-private final class SubAppIconPickerPresenter: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-    static let shared = SubAppIconPickerPresenter()
-    private var completion: ((UIImage?) -> Void)?
-
-    func present(completion: @escaping (UIImage?) -> Void) {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let window = scenes.flatMap { $0.windows }.first(where: { $0.isKeyWindow })
-            ?? scenes.flatMap { $0.windows }.first
-        var top = window?.rootViewController
-        while let presented = top?.presentedViewController { top = presented }
-        guard let top else { completion(nil); return }
-        self.completion = completion
-        let picker = UIImagePickerController()
-        picker.sourceType = UIImagePickerController.isSourceTypeAvailable(.photoLibrary) ? .photoLibrary : .savedPhotosAlbum
-        picker.allowsEditing = true
-        picker.delegate = self
-        top.present(picker, animated: true)
-    }
-
-    func imagePickerController(_ picker: UIImagePickerController,
-                               didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-        let image = (info[.editedImage] as? UIImage) ?? (info[.originalImage] as? UIImage)
-        picker.dismiss(animated: true) { [weak self] in
-            let callback = self?.completion
-            self?.completion = nil
-            callback?(image)
-        }
-    }
-
-    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-        picker.dismiss(animated: true) { [weak self] in
-            let callback = self?.completion
-            self?.completion = nil
-            callback?(nil)
-        }
     }
 }

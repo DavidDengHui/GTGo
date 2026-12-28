@@ -2207,6 +2207,10 @@ struct InstalledSideloadAppDetailView: View {
     @State private var showUninstallConfirm = false
     @State private var showRenameBundleID = false
     @State private var renameBundleIDDraft = ""
+    @State private var showRenameAppName = false
+    @State private var renameAppNameDraft = ""
+    @State private var showRestoreDefaultConfirm = false
+    @State private var customizationNotice: String?
     @State private var showDataBrowser = false
     @State private var showBundleBrowser = false
     @State private var bundleURL: URL?
@@ -2285,6 +2289,9 @@ struct InstalledSideloadAppDetailView: View {
                         }
                         if let appID = profile?.applicationIdentifier, !appID.isEmpty {
                             CompatLabeledContent("应用标识", value: appID)
+                        }
+                        if let summary = manager.customizationSummary(for: app) {
+                            CompatLabeledContent("自定义", value: summary)
                         }
                     } header: {
                         Text("通用信息")
@@ -2409,14 +2416,35 @@ struct InstalledSideloadAppDetailView: View {
                                 Label("重新安装", systemImage: "arrow.clockwise.circle")
                             }
                             .disabled(manager.isBusy)
-                            if !isSelf {
+                            if !isSelf && !app.isLeftoverData {
+                                Button {
+                                    renameAppNameDraft = app.name
+                                    showRenameAppName = true
+                                } label: {
+                                    Label("修改名称", systemImage: "pencil")
+                                }
+                                .disabled(manager.isBusy)
+                                Button {
+                                    pickInstalledAppIcon(app)
+                                } label: {
+                                    Label("修改图标", systemImage: "photo")
+                                }
+                                .disabled(manager.isBusy)
                                 Button {
                                     renameBundleIDDraft = app.bundleIdentifier
                                     showRenameBundleID = true
                                 } label: {
-                                    Label("修改包名", systemImage: "pencil")
+                                    Label("修改包名", systemImage: "tag")
                                 }
                                 .disabled(manager.isBusy)
+                                if manager.hasInstalledAppCustomization(for: app) {
+                                    Button(role: .destructive) {
+                                        showRestoreDefaultConfirm = true
+                                    } label: {
+                                        Label("还原默认名称与图标", systemImage: "arrow.uturn.backward")
+                                    }
+                                    .disabled(manager.isBusy)
+                                }
                             }
                         }
                         Button {
@@ -2516,6 +2544,66 @@ struct InstalledSideloadAppDetailView: View {
             }
         } message: {
             Text("独立应用无法不重装改包名：将用新包名重签安装、迁移数据并卸载旧应用。")
+        }
+        .alert("修改应用名称", isPresented: $showRenameAppName) {
+            TextField("应用名称", text: $renameAppNameDraft)
+            Button("取消", role: .cancel) {}
+            Button("修改") {
+                guard let app else { return }
+                let name = renameAppNameDraft
+                customizationNotice = nil
+                Task { @MainActor in
+                    let ok = await manager.renameInstalledAppDisplayName(for: app, to: name)
+                    if ok {
+                        loadInspection()
+                        customizationNotice = "已修改名称，原应用已备份到 Documents/GTGoAppBackups/OriginalApps，可随时还原默认。"
+                    } else {
+                        customizationNotice = manager.errorMessage ?? "修改失败"
+                    }
+                }
+            }
+        } message: {
+            Text("修改前会自动备份原应用包，重签安装并保留数据。")
+        }
+        .alert("还原默认名称与图标？", isPresented: $showRestoreDefaultConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("还原默认", role: .destructive) {
+                guard let app else { return }
+                Task { @MainActor in
+                    let ok = await manager.restoreInstalledAppDefaultCustomization(for: app)
+                    if ok {
+                        loadInspection()
+                        customizationNotice = "已还原默认名称与图标，数据已保留。"
+                    } else {
+                        customizationNotice = manager.errorMessage ?? "还原失败"
+                    }
+                }
+            }
+        } message: {
+            Text("将使用原应用备份重签安装，并保留当前数据。")
+        }
+        .alert("修改应用", isPresented: Binding(
+            get: { customizationNotice != nil },
+            set: { if !$0 { customizationNotice = nil } }
+        )) {
+            Button("好", role: .cancel) { customizationNotice = nil }
+        } message: {
+            Text(customizationNotice ?? "")
+        }
+    }
+
+    private func pickInstalledAppIcon(_ app: InstalledDeviceApp) {
+        IconPhotoPickerPresenter.shared.present { image in
+            guard let image else { return }
+            Task { @MainActor in
+                let ok = await manager.setInstalledAppIcon(for: app, image: image)
+                if ok {
+                    loadInspection()
+                    customizationNotice = "已修改图标，原应用已备份到 Documents/GTGoAppBackups/OriginalApps，可随时还原默认。"
+                } else {
+                    customizationNotice = manager.errorMessage ?? "修改失败"
+                }
+            }
         }
     }
 

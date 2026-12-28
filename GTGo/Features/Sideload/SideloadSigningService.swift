@@ -497,6 +497,7 @@ enum SideloadSigningService {
         installMode: SideloadInstallMode = .overwrite,
         explicitInstallChoice: Bool = false,
         preserveBundleIdentifiers: Bool = false,
+        skipCustomization: Bool = false,
         progress: (@Sendable (String) -> Void)? = nil
     ) async throws -> ResignedInstallResult {
         var devices = try await portal.fetchDevices(for: team, types: .all, session: session)
@@ -682,6 +683,13 @@ enum SideloadSigningService {
                 to: resolved.bundleIdentifier
             )
             signedExtensionIDs.append(resolved.bundleIdentifier)
+        }
+
+        if !skipCustomization,
+           let customization = SideloadAppCustomizationStore.activeCustomization(
+               matching: [newMain, originalMain, item.signedBundleIdentifier ?? "", overwriteTargetBundleID ?? ""]
+           ) {
+            try SideloadAppCustomizationStore.apply(customization, toAppAt: appURL, restoreBaseline: false)
         }
 
         // 与 SideInstaller/siboot 一致：直接把已签名的 .app 目录逐文件上传到

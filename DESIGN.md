@@ -106,6 +106,14 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.26.0 独立应用名称与图标自定义（备份与还原默认）
+
+- `SideloadAppCustomizationStore`（`GTGo/Features/Sideload/SideloadAppCustomizationStore.swift`）：首次修改前将当前安装包完整复制备份到 `Documents/GTGoAppBackups/OriginalApps/<UUID>/Original.app`，元数据与 60/120/180 px 自定义图标存放在同目录 `.meta`；`apply(restoreBaseline:)` 在清除或还原自定义时按备份恢复默认名称/图标键与本地化 `InfoPlist.strings`，续签时仅覆盖当前自定义项，避免回退新版应用的图标键或本地化；再写入自定义 `CFBundleDisplayName`/`CFBundleName` 与 `GTGoCustomIcon60x60` 系列 PNG（移除 `CFBundleIconName` 避免 Assets.car 覆盖）。
+- `SideloadManager.renameInstalledAppDisplayName` / `setInstalledAppIcon` / `restoreInstalledAppDefaultCustomization`：复制已安装包并应用自定义后进行同 Bundle ID 重签覆盖安装（保留数据容器），成功后更新安装列表、书签缓存与图标缓存；修改包名后迁移自定义记录；`restoreInstalledAppDefaultCustomization` 以当前版本应用搭配原备份名称/图标键恢复默认并删除自定义状态。
+- `SideloadSigningService.resignAndInstall` 新增 `skipCustomization` 参数；常规续签/重签/重装自动查找并应用已保存的自定义名称与图标，避免续签后丢失。`SideloadManager.loadInstalledAppIcon`/`loadInstalledAppIconImage` 优先读取自定义图标，避免被 App Store 图标缓存覆盖。
+- `InstalledSideloadAppDetailView` 操作区新增「修改名称」「修改图标」「还原默认名称与图标」，通用信息显示自定义摘要；相册选图复用 `IconPhotoPickerPresenter`。
+- 验证：Debug 编译与回归测试通过；真机独立应用改名称/图标、备份还原与续签保持待验收。
+
 ### 6.25.0 文件搜索、图标补全与缓存入口
 
 - 文件首页：`HomeView`「广铁通搜索」改名「附件搜索」并移入「广铁通2.0」分组；`SearchView` 标题同步改为「附件搜索」。

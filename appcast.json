@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.26.0-beta.229",
+              "buildVersion": "229",
+              "date": "2026-12-28T01:54:00Z",
+              "size": 7328764,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.26.0-beta.229/GTGo-beta-6.26.0-229.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.26.0-beta.229/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 独立应用支持修改名称与图标，修改前自动完整备份原应用包到 Documents/GTGoAppBackups/OriginalApps，同 Bundle ID 重签覆盖安装并保留数据。\n- 自定义名称/图标持久保存，续签、重签、重装自动保持；修改名称同步 Info.plist 与本地化 InfoPlist.strings。\n- 支持还原默认名称与图标，恢复备份中的默认名称/图标键并保留当前数据。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.25.0-beta.228",
               "buildVersion": "228",
               "date": "2026-12-28T01:21:00Z",

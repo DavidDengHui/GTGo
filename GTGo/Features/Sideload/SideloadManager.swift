@@ -389,7 +389,8 @@ final class SideloadManager: ObservableObject {
     func loadInstalledAppIcon(for app: InstalledDeviceApp) async -> UIImage? {
         let key = app.bundleIdentifier.lowercased()
         if let cached = installedIconCache[key] { return cached }
-        if let image = AppIconStore.shared.icon(for: app.bundleIdentifier) {
+        if SideloadAppCustomizationStore.customization(matching: app.bundleIdentifier)?.hasCustomIcon != true,
+           let image = AppIconStore.shared.icon(for: app.bundleIdentifier) {
             installedIconCache[key] = image
             return image
         }
@@ -432,6 +433,10 @@ final class SideloadManager: ObservableObject {
     }
 
     private nonisolated static func loadInstalledAppIconImage(for app: InstalledDeviceApp) -> UIImage? {
+        if let customURL = SideloadAppCustomizationStore.customIconURL(matching: app.bundleIdentifier),
+           let image = UIImage(contentsOfFile: customURL.path) {
+            return Self.downsampleIcon(image)
+        }
         if let path = app.iconPath, let image = UIImage(contentsOfFile: path) {
             return Self.downsampleIcon(image)
         }
@@ -1920,6 +1925,7 @@ final class SideloadManager: ObservableObject {
                 try? SideloadStore.saveInstalledAppsCache(installedApps)
             }
             AppContainerIndex.shared.register(apps: installedApps)
+            SideloadAppCustomizationStore.renameBundleIdentifier(from: app.bundleIdentifier, to: finalID)
             updateAccountAppFlags()
             statusMessage = warning == nil
                 ? "已修改包名为 \(finalID)"
@@ -1935,6 +1941,330 @@ final class SideloadManager: ObservableObject {
                              action: "修改包名", success: false, message: message, silent: false)
             return false
         }
+    }
+
+    func installedAppCustomization(for app: InstalledDeviceApp) -> SideloadAppCustomization? {
+        SideloadAppCustomizationStore.customization(matching: app.bundleIdentifier)
+    }
+
+    func hasInstalledAppCustomization(for app: InstalledDeviceApp) -> Bool {
+        installedAppCustomization(for: app)?.hasChanges == true
+    }
+
+    func customizationSummary(for app: InstalledDeviceApp) -> String? {
+        guard let record = installedAppCustomization(for: app), record.hasChanges else { return nil }
+        return record.summary
+    }
+
+    /// 修改独立应用显示名称：修改前自动备份原应用包，重签覆盖安装并保留数据。
+    func renameInstalledAppDisplayName(for app: InstalledDeviceApp, to rawName: String) async -> Bool {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.count <= 80 else {
+            errorMessage = "应用名称不能为空且最多 80 个字符。"
+            return false
+        }
+        return await modifyInstalledAppCustomization(for: app, newName: name, newIcon: nil, actionTitle: "修改名称")
+    }
+
+    /// 修改独立应用图标：修改前自动备份原应用包，重签覆盖安装并保留数据。
+    func setInstalledAppIcon(for app: InstalledDeviceApp, image: UIImage) async -> Bool {
+        await modifyInstalledAppCustomization(for: app, newName: nil, newIcon: image, actionTitle: "修改图标")
+    }
+
+    private func canModifyInstalledAppAppearance(_ app: InstalledDeviceApp) -> Bool {
+        if isSelfInstalledApp(app) || app.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame {
+            errorMessage = "不支持修改 GT Go 自身。"
+            return false
+        }
+        if app.channel == .appStore || app.isLeftoverData {
+            errorMessage = "仅支持修改独立应用。"
+            return false
+        }
+        return true
+    }
+
+    private func modifyInstalledAppCustomization(for app: InstalledDeviceApp,
+                                                 newName: String?,
+                                                 newIcon: UIImage?,
+                                                 actionTitle: String) async -> Bool {
+        guard canModifyInstalledAppAppearance(app) else { return false }
+        guard !isBusy else {
+            errorMessage = "正在处理，请稍后再试。"
+            return false
+        }
+        isBusy = true
+        busyText = "备份原应用…"
+        errorMessage = nil
+        defer {
+            isBusy = false
+            busyText = nil
+            SideloadDeviceEngine.closeCachedTunnel()
+        }
+        var stageDir: URL?
+        defer { if let stageDir { try? FileManager.default.removeItem(at: stageDir) } }
+        do {
+            guard let installedURL = installedAppBundleURL(for: app) else {
+                throw SideloadUserError("未找到已安装应用包。")
+            }
+            var record = try await Task.detached(priority: .utility) {
+                try SideloadAppCustomizationStore.prepareBackupIfNeeded(for: app.bundleIdentifier,
+                                                                      originalName: app.name,
+                                                                      installedAppURL: installedURL)
+            }.value
+            let hadChanges = record.hasChanges
+            if let newName {
+                record.customName = newName.caseInsensitiveCompare(record.originalName) == .orderedSame ? nil : newName
+                record.updatedAt = Date()
+            }
+            if let newIcon {
+                record = try SideloadAppCustomizationStore.storeCustomIcon(from: newIcon, for: record)
+            }
+            if !hadChanges && !record.hasChanges {
+                try? SideloadAppCustomizationStore.save(record)
+                statusMessage = "应用名称未改变"
+                return true
+            }
+            busyText = "准备自定义应用…"
+            let temp = FileManager.default.temporaryDirectory
+                .appendingPathComponent("gtgo-custom-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+            stageDir = temp
+            let staged = temp.appendingPathComponent(installedURL.lastPathComponent.isEmpty ? "App.app" : installedURL.lastPathComponent,
+                                                     isDirectory: true)
+            _ = SandboxEscape.shared().grantAccess(installedURL.path)
+            try FileManager.default.copyItem(at: installedURL, to: staged)
+            try SideloadAppCustomizationStore.apply(record, toAppAt: staged)
+
+            let (result, pairingPath) = try await resignAndInstallInstalledAppForCustomization(
+                app: app,
+                sourceURL: staged,
+                progressPrefix: actionTitle
+            )
+            if record.hasChanges {
+                try SideloadAppCustomizationStore.save(record)
+            } else if let existing = SideloadAppCustomizationStore.customization(matching: app.bundleIdentifier) {
+                SideloadAppCustomizationStore.delete(existing)
+            }
+            let updated = await applyInstalledAppCustomizationResult(
+                result: result,
+                pairingPath: pairingPath,
+                app: app,
+                displayName: record.hasChanges ? (record.customName ?? record.originalName) : record.originalName,
+                customIcon: record.hasChanges && record.hasCustomIcon,
+                actionTitle: record.hasChanges ? actionTitle : "还原默认"
+            )
+            statusMessage = record.hasChanges
+                ? "已\(actionTitle)「\(updated.name)」，原应用已备份"
+                : "已还原默认应用"
+            appendRenewalLog(appName: updated.name, bundleIdentifier: app.bundleIdentifier,
+                             action: record.hasChanges ? actionTitle : "还原默认",
+                             success: true,
+                             message: record.hasChanges ? "修改前已备份原应用包" : "已恢复原应用名称与图标",
+                             silent: false)
+            return true
+        } catch {
+            let message = friendly(error)
+            errorMessage = message
+            appendRenewalLog(appName: app.name, bundleIdentifier: app.bundleIdentifier,
+                             action: actionTitle, success: false, message: message, silent: false)
+            return false
+        }
+    }
+
+    /// 使用修改前的原应用备份恢复默认名称与图标，保留当前数据容器。
+    func restoreInstalledAppDefaultCustomization(for app: InstalledDeviceApp) async -> Bool {
+        guard canModifyInstalledAppAppearance(app) else { return false }
+        guard let record = installedAppCustomization(for: app), record.hasChanges else {
+            errorMessage = "当前没有可还原的自定义。"
+            return false
+        }
+        guard !isBusy else {
+            errorMessage = "正在处理，请稍后再试。"
+            return false
+        }
+        isBusy = true
+        busyText = "还原默认应用…"
+        errorMessage = nil
+        defer {
+            isBusy = false
+            busyText = nil
+            SideloadDeviceEngine.closeCachedTunnel()
+        }
+        var stageDir: URL?
+        defer { if let stageDir { try? FileManager.default.removeItem(at: stageDir) } }
+        do {
+            var cleared = record
+            cleared.customName = nil
+            cleared.hasCustomIcon = false
+            cleared.updatedAt = Date()
+            let sourceURL: URL
+            if let installedURL = installedAppBundleURL(for: app) {
+                let temp = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("gtgo-restore-\(UUID().uuidString)", isDirectory: true)
+                try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+                stageDir = temp
+                let staged = temp.appendingPathComponent(installedURL.lastPathComponent.isEmpty ? "App.app" : installedURL.lastPathComponent,
+                                                         isDirectory: true)
+                _ = SandboxEscape.shared().grantAccess(installedURL.path)
+                try FileManager.default.copyItem(at: installedURL, to: staged)
+                try SideloadAppCustomizationStore.apply(cleared, toAppAt: staged)
+                sourceURL = staged
+            } else if let backup = try? SideloadAppCustomizationStore.rootDirectory()
+                .appendingPathComponent(record.id.uuidString, isDirectory: true)
+                .appendingPathComponent("Original.app", isDirectory: true),
+                FileManager.default.fileExists(atPath: backup.appendingPathComponent("Info.plist").path) {
+                sourceURL = backup
+            } else {
+                throw SideloadAppCustomizationError.backupMissing
+            }
+            let (result, pairingPath) = try await resignAndInstallInstalledAppForCustomization(
+                app: app,
+                sourceURL: sourceURL,
+                progressPrefix: "还原默认"
+            )
+            SideloadAppCustomizationStore.delete(record)
+            let updated = await applyInstalledAppCustomizationResult(
+                result: result,
+                pairingPath: pairingPath,
+                app: app,
+                displayName: record.originalName,
+                customIcon: false,
+                actionTitle: "还原默认"
+            )
+            statusMessage = "已还原默认应用"
+            appendRenewalLog(appName: updated.name, bundleIdentifier: app.bundleIdentifier,
+                             action: "还原默认", success: true,
+                             message: "已从原应用备份恢复默认名称与图标", silent: false)
+            return true
+        } catch {
+            let message = friendly(error)
+            errorMessage = message
+            appendRenewalLog(appName: app.name, bundleIdentifier: app.bundleIdentifier,
+                             action: "还原默认", success: false, message: message, silent: false)
+            return false
+        }
+    }
+
+    private func resignAndInstallInstalledAppForCustomization(app: InstalledDeviceApp,
+                                                              sourceURL: URL,
+                                                              progressPrefix: String) async throws -> (ResignedInstallResult, String) {
+        guard let account = accountForInstalledApp(app) else {
+            throw SideloadUserError("请先登录签名账号。")
+        }
+        guard PairingStore.hasClassicPairing else {
+            throw SideloadUserError("请先在设置 → 设备配对导入经典配对。")
+        }
+        guard let auth = await freshAuthSession(for: account) else {
+            throw SideloadUserError("会话已失效，请重新登录。")
+        }
+        let portal = DeveloperPortal()
+        var team = Team(identifier: account.teamIdentifier,
+                        name: account.teamName,
+                        type: TeamType(rawValue: account.teamTypeRaw) ?? .free,
+                        account: auth.account)
+        team.account = auth.account
+        let existingKeyStore: KeyStore? = {
+            guard let file = account.certificateFileName,
+                  let data = SideloadStore.loadCertificate(file) else { return nil }
+            return try? KeyStore(p12Data: data)
+        }()
+        let ensured = try await SideloadSigningService.ensureKeyStore(
+            existing: existingKeyStore,
+            localCandidates: SideloadStore.localCertificateCandidates(),
+            team: team,
+            session: auth.session,
+            portal: portal
+        )
+        let p12Name = try SideloadStore.saveCertificate(ensured.p12Data, accountID: account.id)
+        if var stored = accounts.first(where: { $0.id == account.id }) {
+            stored.certificateFileName = p12Name
+            stored.certificateSerial = ensured.keyStore.certificate.serialNumberHex
+            stored.certificateName = ensured.keyStore.certificate.commonName
+            stored.certificateExpiry = ensured.keyStore.certificate.notAfter
+            stored.lastError = nil
+            if let idx = accounts.firstIndex(where: { $0.id == stored.id }) { accounts[idx] = stored }
+            try SideloadStore.saveAccounts(accounts)
+        }
+        pruneDuplicateCertificates(keepingFileName: p12Name,
+                                   serial: ensured.keyStore.certificate.serialNumberHex)
+        let extensionIDs = BundleIDRewriter.extensionEntries(inAppAt: sourceURL).map(\.bundleIdentifier)
+        let item = SideloadedIPA(id: UUID(),
+                                 name: app.name,
+                                 bundleIdentifier: app.bundleIdentifier,
+                                 version: app.shortVersion.isEmpty ? app.version : app.shortVersion,
+                                 fileName: "",
+                                 extensionBundleIdentifiers: extensionIDs,
+                                 importedAt: Date(),
+                                 accountID: account.id,
+                                 expirationDate: app.profileExpiration,
+                                 lastRenewedAt: nil,
+                                 lastError: nil,
+                                 certificateSerial: ensured.keyStore.certificate.serialNumberHex,
+                                 profileName: nil)
+        let pairingPath = try PairingStore.fileURL().path
+        let udid = try await SideloadDeviceEngine.fetchUDID(pairingPath: pairingPath)
+        let result = try await SideloadSigningService.resignAndInstall(
+            item: item,
+            installedAppURL: sourceURL,
+            keyStore: ensured.keyStore,
+            team: team,
+            session: auth.session,
+            portal: portal,
+            deviceUDID: udid,
+            deviceName: UIDevice.current.name,
+            pairingPath: pairingPath,
+            matchedInstalledBundleIDs: [app.bundleIdentifier],
+            overwriteTargetBundleID: app.bundleIdentifier,
+            bundleIDOverride: nil,
+            installMode: .overwrite,
+            explicitInstallChoice: true,
+            preserveBundleIdentifiers: true,
+            skipCustomization: true,
+            progress: { [weak self] text in
+                Task { @MainActor in self?.busyText = "\(progressPrefix)：\(text)" }
+            }
+        )
+        return (result, pairingPath)
+    }
+
+    private func applyInstalledAppCustomizationResult(result: ResignedInstallResult,
+                                                      pairingPath: String,
+                                                      app: InstalledDeviceApp,
+                                                      displayName: String,
+                                                      customIcon: Bool,
+                                                      actionTitle: String) async -> InstalledDeviceApp {
+        let snapshot = try? await SideloadDeviceEngine.fetchInstalledAppsSnapshot(pairingPath: pairingPath)
+        let finalID = result.signedBundleIdentifier
+        let fetched = snapshot?.apps.first { $0.bundleIdentifier.caseInsensitiveCompare(finalID) == .orderedSame }
+        var updated = fetched ?? app
+        updated.profileExpiration = result.profile.expirationDate
+        updated.name = displayName
+        updated.iconPath = nil
+        updated.iconName = customIcon ? "GTGoCustomIcon60x60" : nil
+        installedApps.removeAll { $0.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame }
+        installedApps.append(updated)
+        try? SideloadStore.saveInstalledAppsCache(installedApps)
+        SideloadStore.saveManagedSideloadAppsCache(installedApps.filter { !$0.isLeftoverData })
+        if let libIndex = library.firstIndex(where: { item in
+            item.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
+                || item.signedBundleIdentifier?.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
+        }) {
+            library[libIndex].expirationDate = result.profile.expirationDate
+            library[libIndex].lastRenewedAt = Date()
+            library[libIndex].lastError = nil
+            try? SideloadStore.saveLibrary(library)
+        }
+        if let accountIndex = accounts.firstIndex(where: { $0.id == activeAccountID }) {
+            accounts[accountIndex].lastRenewedAt = Date()
+            accounts[accountIndex].lastError = nil
+            try? SideloadStore.saveAccounts(accounts)
+        }
+        AppContainerIndex.shared.register(apps: installedApps)
+        updateAccountAppFlags()
+        installedIconCache.removeValue(forKey: app.bundleIdentifier.lowercased())
+        installedIconCache.removeValue(forKey: finalID.lowercased())
+        _ = await loadInstalledAppIcon(for: updated)
+        return updated
     }
 
     private nonisolated static func migrateContainerData(from oldPath: String, to newPath: String) -> String? {
