@@ -3813,15 +3813,35 @@ final class SideloadManager: ObservableObject {
         let index = AppContainerIndex.shared
         index.ensurePrepared()
         let snapshot = index.snapshot()
-        let prefix = "/private/var/mobile/Containers/Data/Application/"
+        let root = "/private/var/mobile/Containers/Data/Application"
+        let prefix = root + "/"
+        var paths = Set<String>()
+        for path in snapshot.containers.keys where normalizeContainerPath(path).hasPrefix(prefix) {
+            paths.insert(normalizeContainerPath(path))
+        }
+        _ = SandboxEscape.shared().grantAccess(root)
+        if let names = wq_list(root, nil) {
+            for name in names where !name.isEmpty {
+                paths.insert(prefix + name)
+            }
+        }
+        if let listed = wq_hotdog_list_dir(root) {
+            for raw in listed {
+                let path = normalizeContainerPath(raw)
+                if path.hasPrefix(prefix) { paths.insert(path) }
+            }
+        }
         var seen = Set<String>()
         var leftovers: [InstalledDeviceApp] = []
-        for (path, meta) in snapshot.containers {
-            guard normalizeContainerPath(path).hasPrefix(prefix),
-                  let bundleID = meta.bundleIdentifier, !bundleID.isEmpty else { continue }
+        for path in paths {
+            guard path.hasPrefix(prefix),
+                  (path as NSString).deletingLastPathComponent == root else { continue }
+            let meta = index.resolveMetadata(forContainerPath: path) ?? snapshot.containers[path]
+            guard let bundleID = meta?.bundleIdentifier ?? wq_container_label(path) ?? wq_bundle_id_for_container(path),
+                  !bundleID.isEmpty else { continue }
             let key = bundleID.lowercased()
             guard !allBundleIDs.contains(key), seen.insert(key).inserted else { continue }
-            let resolvedMeta = index.resolveMetadata(forContainerPath: path) ?? meta
+            let resolvedMeta = meta ?? AppContainerMetadata(displayName: nil, identifier: bundleID, bundleIdentifier: bundleID, groupIdentifier: nil, iconPath: nil, bundlePath: nil)
             var name = resolvedMeta.displayName ?? wq_container_display_name(bundleID) ?? bundleID
             var shortVersion = ""
             var ownerAppleID: String? = nil
@@ -3846,7 +3866,7 @@ final class SideloadManager: ObservableObject {
             leftovers.append(InstalledDeviceApp(
                 bundleIdentifier: bundleID,
                 name: name,
-                version: shortVersion.isEmpty ? (meta.identifier ?? "") : shortVersion,
+                version: shortVersion.isEmpty ? (resolvedMeta.identifier ?? "") : shortVersion,
                 shortVersion: shortVersion,
                 path: "",
                 container: path,

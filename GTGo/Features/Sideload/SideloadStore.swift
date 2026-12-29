@@ -103,7 +103,7 @@ enum SideloadStore {
         try LocalStore.write(data, to: sourcesURL())
     }
 
-    private static let installedAppsCacheVersion = 5
+    private static let installedAppsCacheVersion = 6
 
     private static func refreshedProfilesDirectory() throws -> URL {
         let url = try rootDirectory().appendingPathComponent("RefreshedProfiles", isDirectory: true)

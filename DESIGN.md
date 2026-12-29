@@ -106,6 +106,12 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.26.8 残留数据目录直举修复
+
+- `SideloadManager.scanLeftoverDataApps`：除 `AppContainerIndex.snapshot().containers` 外，直接通过 `wq_list` 与 `wq_hotdog_list_dir` 枚举 `Data/Application` 下全部容器目录，仅保留直接子目录，逐项调用 `resolveMetadata` 与 `metadataCandidates` 解析名称/版本/归属，修复容器管理器索引为空时残留数据全部消失。
+- `SideloadStore.installedAppsCacheVersion` 升至 6 丢弃 6.26.7 仅含已安装应用的空残留缓存并触发一次重扫。
+- 验证：Debug 编译通过；真机残留数据与名称显示待验收。
+
 ### 6.26.7 残留应用名称修复与缓存失效
 
 - `AppContainerIndex`：`storeResolvedName` 仅写入非空成功名称，不再缓存失败 nil；`resolveMetadata` 提前返回条件改为显示名有效（不再仅凭 `resolvedBundles` 返回可能为 Bundle ID 的旧元数据），修复残留应用名称固定为 Bundle ID。

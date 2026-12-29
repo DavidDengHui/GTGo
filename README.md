@@ -124,7 +124,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.26.7-beta.236（Build 236，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.26.8-beta.237（Build 237，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.26.8 残留数据重新出现：修复残留扫描只读容器管理器索引导致缓存清空后无残留项的问题，`scanLeftoverDataApps` 现在直接枚举 `/private/var/mobile/Containers/Data/Application`（`wq_list` + `wq_hotdog_list_dir`）并对每个目录调用共享 `resolveMetadata` 与完整 `iTunesMetadata` 候选解析名称/版本/归属；`installedAppsCacheVersion` 升至 6 强制重扫旧缓存。验证：Debug 编译通过。
 
 6.26.7 残留应用名称真正修复：修复 `AppContainerIndex` 名称失败负缓存与 `resolvedBundles` 错误提前返回导致 `displayName` 固定为 Bundle ID；本机应用扫描遍历完整 `iTunesMetadata` 候选路径；`installedAppsCacheVersion` 升至 5 丢弃旧版残留名称缓存，并在缓存缺失/过期时打开本机应用自动重扫一次。验证：Debug 编译通过。
 
