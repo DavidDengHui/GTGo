@@ -124,7 +124,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.26.6-beta.235（Build 235，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.26.7-beta.236（Build 236，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.26.7 残留应用名称真正修复：修复 `AppContainerIndex` 名称失败负缓存与 `resolvedBundles` 错误提前返回导致 `displayName` 固定为 Bundle ID；本机应用扫描遍历完整 `iTunesMetadata` 候选路径；`installedAppsCacheVersion` 升至 5 丢弃旧版残留名称缓存，并在缓存缺失/过期时打开本机应用自动重扫一次。验证：Debug 编译通过。
 
 6.26.6 无 Wi-Fi 自动热点：用本机 `shortcuts sign --mode anyone` 制作并内嵌单个 Apple 签名快捷指令 `HotspotToggle.shortcut`（`is.workflow.actions.personalhotspot.set`，`operation=toggle`，一个指令切换开/关）；位置设置新增「自动热点」区（添加热点快捷指令、无 Wi-Fi 自动开热点开关）；传送位置时若无回环通道（无 Wi-Fi/热点网桥接口），自动运行快捷指令开启热点并等待接口就绪；点击「恢复位置」后关闭热点（失败终止仅关闭由本 App 开启的热点）。验证：Debug 编译与资源打包通过；真机快捷指令导入、热点切换与自动触发待验收。
 

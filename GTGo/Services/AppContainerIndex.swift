@@ -159,9 +159,8 @@ final class AppContainerIndex: @unchecked Sendable {
         let knownName = existing?.bundleIdentifier.flatMap { goodNames[$0] }
         condition.unlock()
 
-        if let existing, existing.displayName != nil,
-           let bid = existing.bundleIdentifier,
-           resolvedBundles.contains(bid.lowercased()) || goodName(existing.displayName, for: bid) != nil {
+        if let existing, let display = existing.displayName,
+           (existing.bundleIdentifier == nil || goodName(display, for: existing.bundleIdentifier ?? "") != nil) {
             return existing
         }
         let isGroup = cachedGroup != nil
@@ -255,7 +254,6 @@ final class AppContainerIndex: @unchecked Sendable {
             AppContainerIndex.shared.storeResolvedName(fallback, for: key)
             return fallback
         }
-        AppContainerIndex.shared.storeResolvedName(nil, for: key)
         return bundleID
     }
 
@@ -266,8 +264,9 @@ final class AppContainerIndex: @unchecked Sendable {
     }
 
     private func storeResolvedName(_ name: String?, for key: String) {
+        guard let name, !name.isEmpty else { return }
         condition.lock()
-        if resolvedNames[key] == nil { resolvedNames[key] = name }
+        resolvedNames[key] = name
         condition.unlock()
     }
 

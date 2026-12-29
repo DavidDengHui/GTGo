@@ -106,6 +106,13 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.26.7 残留应用名称修复与缓存失效
+
+- `AppContainerIndex`：`storeResolvedName` 仅写入非空成功名称，不再缓存失败 nil；`resolveMetadata` 提前返回条件改为显示名有效（不再仅凭 `resolvedBundles` 返回可能为 Bundle ID 的旧元数据），修复残留应用名称固定为 Bundle ID。
+- `scanLeftoverDataApps` 遍历完整 `metadataCandidates` 不提前中断，优先复用 `resolveMetadata` 名称并读取 `itemName`/显示名/版本/归属。
+- `SideloadStore.installedAppsCacheVersion` 升至 5 丢弃旧名称缓存；`SideloadManager.installedAppsCacheStale` 在本机应用缓存不可用时置位，`InstalledAppsSheet` 打开时自动重扫一次。
+- 验证：Debug 编译通过；真机本机应用残留名称显示待验收。
+
 ### 6.26.6 无 Wi-Fi 自动热点（内嵌签名快捷指令）
 
 - 新增 `GTGo/Features/Location/Resources/HotspotToggle.shortcut`：用 `scripts`/`shortcuts sign --mode anyone` 生成并签名的单动作快捷指令，动作 `is.workflow.actions.personalhotspot.set`，参数 `operation = "toggle"`，一个快捷指令即可切换个人热点开/关。

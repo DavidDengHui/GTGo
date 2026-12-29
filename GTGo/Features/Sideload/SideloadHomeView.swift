@@ -3328,7 +3328,7 @@ struct InstalledAppsSheet: View {
             .task {
                 if mode == .cache {
                     await refreshCachesThenSelect()
-                } else if manager.installedAppManagementEnabled && manager.installedApps.isEmpty && !manager.installedAppsScanning {
+                } else if manager.installedAppManagementEnabled && (manager.installedApps.isEmpty || manager.installedAppsCacheStale) && !manager.installedAppsScanning {
                     await manager.refreshInstalledApps()
                 }
             }
@@ -3356,7 +3356,7 @@ struct InstalledAppsSheet: View {
                     }
                 } else {
                     cacheSelection.removeAll()
-                    if manager.installedApps.isEmpty && !manager.installedAppsScanning {
+                    if (manager.installedApps.isEmpty || manager.installedAppsCacheStale) && !manager.installedAppsScanning {
                         Task { await manager.refreshInstalledApps() }
                     }
                 }

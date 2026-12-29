@@ -103,7 +103,7 @@ enum SideloadStore {
         try LocalStore.write(data, to: sourcesURL())
     }
 
-    private static let installedAppsCacheVersion = 4
+    private static let installedAppsCacheVersion = 5
 
     private static func refreshedProfilesDirectory() throws -> URL {
         let url = try rootDirectory().appendingPathComponent("RefreshedProfiles", isDirectory: true)
@@ -148,7 +148,7 @@ enum SideloadStore {
         guard let url = try? installedAppsCacheURL(),
               let data = try? Data(contentsOf: url),
               let snapshot = try? decoder.decode(InstalledAppsCacheFile.self, from: data),
-              let version = snapshot.version, version == 3 || version == installedAppsCacheVersion else { return nil }
+              let version = snapshot.version, version == installedAppsCacheVersion else { return nil }
         return (snapshot.apps, snapshot.generatedAt)
     }
 

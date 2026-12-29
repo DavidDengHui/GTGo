@@ -1,9 +1,9 @@
 # 知识卡导出索引文件
 schema_version: 1
 locale: zh-CN
-commit: 33c6d037d320bfceef1f4ecb2c323dd37aa69d14
+commit: 5485d03a3ed382f04830d1382fddd543f6c1b8a7
 branch: gtgo-side
-exported_at: "2026-12-28T07:05:50Z"
+exported_at: "2026-12-28T09:35:01Z"
 modules:
     app_core:
         dir_name: GT Go 广铁通沙箱逃逸文件助手 iOS 应用

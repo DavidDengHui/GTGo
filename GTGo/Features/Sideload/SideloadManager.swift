@@ -101,6 +101,7 @@ final class SideloadManager: ObservableObject {
     @Published private(set) var sourceLoadingIDs: Set<UUID> = []
     @Published private(set) var sourceErrors: [UUID: String] = [:]
     @Published private(set) var installedApps: [InstalledDeviceApp] = []
+    @Published private(set) var installedAppsCacheStale = false
     @Published private(set) var installedAppsScanning = false
     @Published private(set) var installedAppsProgress: Double = 0
     @Published private(set) var installedAppsStatus = ""
@@ -768,13 +769,17 @@ final class SideloadManager: ObservableObject {
             }
             installedApps = updated
             installedAppsLastScannedAt = cache.generatedAt
+            installedAppsCacheStale = false
             if updated != cache.apps {
                 try? SideloadStore.saveInstalledAppsCache(updated, generatedAt: cache.generatedAt)
             }
-        } else if let managed = SideloadStore.loadManagedSideloadAppsCache() {
-            // 关闭本机应用管理或全量缓存不可用时，先用轻量持久化缓存秒显独立应用。
-            installedApps = managed.map {
-                Self.applyingCurrentAppVersion(to: Self.applyingLocalBackupMetadata(to: $0))
+        } else {
+            if installedAppManagementEnabled { installedAppsCacheStale = true }
+            if let managed = SideloadStore.loadManagedSideloadAppsCache() {
+                // 关闭本机应用管理或全量缓存不可用时，先用轻量持久化缓存秒显独立应用。
+                installedApps = managed.map {
+                    Self.applyingCurrentAppVersion(to: Self.applyingLocalBackupMetadata(to: $0))
+                }
             }
         }
         AppContainerIndex.shared.register(apps: installedApps)
@@ -3458,6 +3463,7 @@ final class SideloadManager: ObservableObject {
 
     private func finishInstalledAppsScan(scanID: UUID) {
         guard activeInstalledAppsScanID == scanID else { return }
+        installedAppsCacheStale = false
         installedAppsScanning = false
         installedAppsStatus = ""
         installedAppsProgress = 0
@@ -3831,7 +3837,6 @@ final class SideloadManager: ObservableObject {
                     shortVersion = version
                 }
                 ownerAppleID = inferOwnerAppleID(fromPlist: plist)
-                if !shortVersion.isEmpty || ownerAppleID != nil { break }
             }
             if name == bundleID {
                 if let display = wq_container_display_name(bundleID), !display.isEmpty {
