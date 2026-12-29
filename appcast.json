@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.26.9-beta.238",
+              "buildVersion": "238",
+              "date": "2026-12-29T06:17:00Z",
+              "size": 7372596,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.26.9-beta.238/GTGo-beta-6.26.9-238.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.26.9-beta.238/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 真机应用扫描统计容器体积，修复残留数据与已安装应用“占用未知”。\n- 本机应用缓存清理改用 DeviceStorageService.scanCaches，与存储空间统一覆盖应用/扩展/残留容器并跳过 GT Go。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.26.8-beta.237",
               "buildVersion": "237",
               "date": "2026-12-29T04:31:00Z",
