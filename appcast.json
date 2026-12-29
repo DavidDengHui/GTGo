@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.26.7-beta.236",
+              "buildVersion": "236",
+              "date": "2026-12-29T04:15:00Z",
+              "size": 7372742,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.26.7-beta.236/GTGo-beta-6.26.7-236.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.26.7-beta.236/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 修复 AppContainerIndex 名称负缓存与错误提前返回，本机应用残留数据名称不再停留在 Bundle ID。\n- 残留扫描遍历完整 iTunesMetadata 候选路径；应用列表缓存版本升至 5，旧缓存过期自动重扫一次。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.26.6-beta.235",
               "buildVersion": "235",
               "date": "2026-12-28T08:54:00Z",
