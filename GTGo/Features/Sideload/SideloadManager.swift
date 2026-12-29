@@ -3444,6 +3444,19 @@ final class SideloadManager: ObservableObject {
             report("正在整理应用列表…", 0.95)
             let merged = Self.mergingPreviousMetadata(enriched + leftovers, previous: previousApps)
             installedApps = applyInstalledAppMetadata(merged)
+            report("正在统计应用大小…", 0.90)
+            let appsToMeasure = installedApps
+            let measured = await Task.detached(priority: .utility) {
+                Self.measureInstalledAppSizes(apps: appsToMeasure, report: report)
+            }.value
+            guard activeInstalledAppsScanID == scanID else { return }
+            if !measured.isEmpty {
+                installedApps = installedApps.map { app in
+                    var updated = app
+                    if let bytes = measured[app.bundleIdentifier] { updated.usageBytes = bytes }
+                    return updated
+                }
+            }
             AppContainerIndex.shared.register(apps: installedApps)
             deviceMessage = installedApps.isEmpty ? "未读取到用户应用" : ""
             updateAccountAppFlags()
@@ -4516,34 +4529,34 @@ final class SideloadManager: ObservableObject {
         }
         #endif
         guard !appCacheScanning, !appCacheCleaning else { return }
-        if installedApps.isEmpty { await refreshInstalledApps() }
-        guard !installedApps.isEmpty else {
-            appCacheItems = []
-            return
-        }
         appCacheScanning = true
         appCacheProgress = 0.02
         appCacheStatus = "正在扫描缓存…"
         appCacheItems = []
         let scanID = UUID()
         activeAppCacheScanID = scanID
-        let ownID = Bundle.main.bundleIdentifier?.lowercased()
-        let targets = installedApps.filter {
-            !$0.isLeftoverData && !$0.container.isEmpty
-                && $0.bundleIdentifier.lowercased() != ownID
-        }
-        let report: @Sendable (String, Double) -> Void = { [weak self] status, progress in
+        let report: @Sendable (DeviceScanProgress) -> Void = { [weak self] progress in
             Task { @MainActor in
                 guard let self, self.appCacheScanning, self.activeAppCacheScanID == scanID else { return }
-                self.appCacheStatus = status
-                self.appCacheProgress = max(self.appCacheProgress, min(1, progress))
+                if !progress.detail.isEmpty { self.appCacheStatus = progress.detail }
+                if let fraction = progress.fraction {
+                    self.appCacheProgress = max(self.appCacheProgress, min(1, 0.03 + 0.95 * fraction))
+                }
             }
         }
-        let items = await Task.detached(priority: .utility) {
-            Self.scanAppCaches(targets: targets, report: report)
+        let result = await Task.detached(priority: .utility) {
+            DeviceStorageService.scanCaches(progress: report)
         }.value
         guard activeAppCacheScanID == scanID else { return }
-        appCacheItems = items
+        appCacheItems = result.items.map { item in
+            AppCacheItem(bundleIdentifier: item.bundleID,
+                         name: item.name,
+                         container: item.containerPath,
+                         cacheBytes: item.cachesBytes,
+                         tempBytes: item.tmpBytes,
+                         limited: false,
+                         isExtension: item.isExtension)
+        }
         appCacheScanning = false
         appCacheProgress = 0
         appCacheStatus = ""
@@ -4645,7 +4658,8 @@ final class SideloadManager: ObservableObject {
                                               container: item.container,
                                               cacheBytes: Int64(cacheBytes),
                                               tempBytes: Int64(tempBytes),
-                                              limited: !remCacheComplete.boolValue || !remTempComplete.boolValue))
+                                              limited: !remCacheComplete.boolValue || !remTempComplete.boolValue,
+                                              isExtension: item.isExtension))
             }
             report("正在清理 \(index + 1)/\(items.count)：\(item.name)",
                    0.03 + 0.95 * Double(index + 1) / Double(total))

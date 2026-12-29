@@ -143,8 +143,9 @@ struct AppCacheItem: Identifiable, Hashable, Sendable {
     var cacheBytes: Int64
     var tempBytes: Int64
     var limited: Bool = false
+    var isExtension: Bool = false
 
-    var id: String { bundleIdentifier }
+    var id: String { container.isEmpty ? bundleIdentifier : container }
     var totalBytes: Int64 { cacheBytes + tempBytes }
 }
 

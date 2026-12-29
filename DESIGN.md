@@ -106,6 +106,13 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.26.9 残留大小统计与缓存清理统一
+
+- 真机 `refreshInstalledApps`：合并安装应用与残留数据后调用 `measureInstalledAppSizes` 统计每个应用/残留容器体积并写回 `usageBytes`，修复残留数据与已安装应用「占用未知」。
+- `SideloadManager.refreshAppCaches`：改用 `DeviceStorageService.scanCaches` 扫描 Data/Application 与 PluginKitPlugin 全部容器（含应用扩展与残留容器），跳过 GT Go，与「文件-存储空间」缓存清理结果一致；`AppCacheItem` 增加 `isExtension`、id 改按容器路径；清理保留扩展标记。
+- `InstalledAppsSheet` 缓存列表显示「应用/扩展」计数与扩展标签，footer 说明扫描 Caches 与 tmp 并自动跳过 GT Go。
+- 验证：Debug 编译通过；真机残留大小与两处缓存清理一致性待验收。
+
 ### 6.26.8 残留数据目录直举修复
 
 - `SideloadManager.scanLeftoverDataApps`：除 `AppContainerIndex.snapshot().containers` 外，直接通过 `wq_list` 与 `wq_hotdog_list_dir` 枚举 `Data/Application` 下全部容器目录，仅保留直接子目录，逐项调用 `resolveMetadata` 与 `metadataCandidates` 解析名称/版本/归属，修复容器管理器索引为空时残留数据全部消失。

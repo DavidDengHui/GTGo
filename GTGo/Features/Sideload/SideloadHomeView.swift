@@ -3649,7 +3649,7 @@ struct InstalledAppsSheet: View {
                     .foregroundStyle(.secondary)
                 Text(sizeText(totalCacheBytes))
                     .font(.system(size: 30, weight: .bold, design: .rounded))
-                Text("\(manager.appCacheItems.count) 个应用有可清理缓存")
+                Text("\(manager.appCacheItems.count) 个应用/扩展有可清理缓存")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -3696,7 +3696,7 @@ struct InstalledAppsSheet: View {
         } header: {
             Text(isSelecting ? "已选择（\(cacheSelection.count)）" : "应用缓存（\(filteredCacheItems.count)）")
         } footer: {
-            Text("「选择」可多选，长按全选/反选；清理 Caches 与 tmp。")
+            Text("「选择」可多选，长按全选/反选；扫描 Caches 与 tmp，自动跳过 GT Go。")
         }
     }
 
