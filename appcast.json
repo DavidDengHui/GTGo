@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.28.0-beta.241",
+              "buildVersion": "241",
+              "date": "2026-12-31T10:06:00Z",
+              "size": 7383613,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.28.0-beta.241/GTGo-beta-6.28.0-241.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.28.0-beta.241/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 新增安装深链 gtgo://install?url=<IPA 直链>（别名 installipa，也认 link/ipa 参数）：打开侧载页并复用现有链接导入流程下载、解析、入库与自动安装；参数为空只打开侧载页。\n- Dock 应用图标重复点击可在显示与最小化窗口状态间切换。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.27.1-beta.240",
               "buildVersion": "240",
               "date": "2026-12-31T09:28:00Z",
