@@ -170,12 +170,15 @@ struct InstallChoiceSheet: View {
             return
         }
         localError = nil
-        manager.scheduleAutoInstall(for: request.itemIDs)
+        manager.scheduleAutoInstall(for: request.itemIDs,
+                                    bundleIDOverride: request.bundleIDOverride,
+                                    forceBundleIDConfirmation: request.forceBundleIDConfirmation)
         dismiss()
     }
 
     private func installSubApp() {
-        guard subApps.duplicateItems(for: request.itemIDs).isEmpty else {
+        if request.bundleIDOverride == nil,
+           !subApps.duplicateItems(for: request.itemIDs).isEmpty {
             showDuplicateChoice = true
             return
         }
@@ -186,7 +189,9 @@ struct InstallChoiceSheet: View {
         installingSubApp = true
         localError = nil
         Task { @MainActor in
-            let ok = await subApps.install(itemIDs: request.itemIDs, duplicateMode: mode)
+            let ok = await subApps.install(itemIDs: request.itemIDs,
+                                           duplicateMode: mode,
+                                           bundleIdentifierOverride: request.bundleIDOverride)
             installingSubApp = false
             if ok {
                 dismiss()

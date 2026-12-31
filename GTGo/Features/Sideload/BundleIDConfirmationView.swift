@@ -52,7 +52,15 @@ struct BundleIDConfirmationView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled(true)
                     .font(.system(.subheadline, design: .monospaced))
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.plain)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .background(Color.primary.opacity(0.07),
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color.primary.opacity(0.10), lineWidth: 0.5)
+                    }
                     .accessibilityIdentifier("bundle-id-text-field")
 
                 Button {
@@ -85,8 +93,8 @@ struct BundleIDConfirmationView: View {
                     }
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(uiColor: .tertiarySystemFill),
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(Color.primary.opacity(0.06),
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("bundle-id-suffix-toggle")
@@ -97,7 +105,8 @@ struct BundleIDConfirmationView: View {
                         dismiss()
                         DispatchQueue.main.async { onCancel() }
                     }
-                    .buttonStyle(.bordered)
+                    .nativeGlassButtonStyle()
+                    .controlSize(.large)
                     .accessibilityIdentifier("bundle-id-cancel")
                     Spacer()
                     Button("确认安装") {
@@ -106,20 +115,16 @@ struct BundleIDConfirmationView: View {
                         dismiss()
                         DispatchQueue.main.async { onConfirm(value) }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .nativeGlassButtonStyle(prominent: true)
+                    .controlSize(.large)
                     .accessibilityIdentifier("bundle-id-confirm")
                 }
+                .padding(.top, 2)
             }
-            .padding(20)
-            .background(Color(uiColor: .secondarySystemGroupedBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
-            }
-            .shadow(color: .black.opacity(0.25), radius: 24, y: 12)
-            .padding(24)
+            .padding(22)
             .frame(maxWidth: 420)
+            .modifier(NativeGlassPanelBackground(cornerRadius: 28))
+            .padding(24)
         }
     }
 }

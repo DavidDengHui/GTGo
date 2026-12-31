@@ -69,9 +69,11 @@ final class SubAppManager: ObservableObject {
         return candidate
     }
 
-    /// 从 IPA 书库把指定安装包安装为子应用（保留原始 Bundle ID，不走 Apple ID 重签）。
+    /// 从 IPA 书库把指定安装包安装为子应用（默认保留原始 Bundle ID，不走 Apple ID 重签）。
     @discardableResult
-    func install(itemIDs: [UUID], duplicateMode: SubAppDuplicateMode = .overwrite) async -> Bool {
+    func install(itemIDs: [UUID],
+                 duplicateMode: SubAppDuplicateMode = .overwrite,
+                 bundleIdentifierOverride: String? = nil) async -> Bool {
         guard !itemIDs.isEmpty else { return false }
         guard !isBusy else {
             errorMessage = "正在处理中，请稍后再试。"
@@ -99,12 +101,23 @@ final class SubAppManager: ObservableObject {
                 guard FileManager.default.fileExists(atPath: ipaURL.path) else {
                     throw SubAppStoreError.invalidInfoPlist
                 }
+                let override = try SubAppStore.validatedBundleIdentifier(bundleIdentifierOverride)
+                let targetID = override ?? item.bundleIdentifier
                 let existing = apps.first {
+                    $0.bundleIdentifier.caseInsensitiveCompare(targetID) == .orderedSame
+                } ?? apps.first {
                     $0.bundleIdentifier.caseInsensitiveCompare(item.bundleIdentifier) == .orderedSame
                 }
-                let reuseExisting: SubAppRecord? = existing != nil && duplicateMode == .overwrite ? existing : nil
-                let freshID: String? = existing != nil && duplicateMode == .fresh
-                    ? makeFreshBundleIdentifier(original: item.bundleIdentifier) : nil
+                let reuseExisting: SubAppRecord? = existing != nil && (duplicateMode == .overwrite || override != nil)
+                    ? existing : nil
+                let freshID: String?
+                if let override {
+                    freshID = override
+                } else if existing != nil && duplicateMode == .fresh {
+                    freshID = makeFreshBundleIdentifier(original: item.bundleIdentifier)
+                } else {
+                    freshID = nil
+                }
                 let record = try await Task.detached(priority: .userInitiated) {
                     try SubAppStore.install(ipaURL: ipaURL,
                                             existing: reuseExisting,
@@ -135,7 +148,10 @@ final class SubAppManager: ObservableObject {
             errorMessage = "部分子应用安装失败：\n" + failures.joined(separator: "\n")
         }
         if installedCount > 0 && failures.isEmpty {
-            statusMessage = "已安装 \(installedCount) 个子应用，Bundle ID 不变。"
+            let override = try? SubAppStore.validatedBundleIdentifier(bundleIdentifierOverride)
+            statusMessage = override != nil
+                ? "已安装 \(installedCount) 个子应用。"
+                : "已安装 \(installedCount) 个子应用，Bundle ID 不变。"
         }
         return failures.isEmpty
     }

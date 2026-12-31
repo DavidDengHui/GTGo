@@ -68,6 +68,7 @@
   - IPA 书库：导入 `.ipa`、解析 Bundle ID/版本/扩展、重签名安装、续签、删除；
   - 本机应用：真机经经典配对调用 installation_proxy 精准读取应用列表与安装信息（模拟器保留本地容器扫描用于界面验证），按 ProfileValidated/SignerIdentity/Entitlements/iTunesMetadata 与 LSApplicationProxy（teamID/signerOrganization/DSID）分类，并按渠道显示侧载签名账号、企业名称与商店 Apple ID/购买者 DSID；支持多选卸载与缓存清理；卸载应用经 Wi-Fi/热点本机回环直连 RSD 安装服务执行；
   - 账户应用查询：显示 Apple Developer 账户下的 App ID（主应用与扩展各占一个，包含未安装到本机的应用）及描述文件数量，可区分已安装/书库/未安装；没有关联描述文件的 App ID（例如随主应用安装的历史扩展 ID）即使本地显示已安装也支持长按注销；免费账号最多 10 个 App ID，约一周后过期，同包名会复用已有 App ID 不重复占用；
+  - URL 安装深链：`gtgo://install?url=<IPA 直链>`（别名 `installipa`），可选 `type=independent|subapp`（指定独立应用/子应用时跳过安装方式抽屉）与 `bundleId=<Bundle ID>`（指定包名时跳过包名确认弹窗）；参数名支持 `url`/`link`/`ipa`、`type`/`installType`/`mode` 等别名，均未指定时全部手动确认；下载内容为网页或不是有效 IPA 时弹窗提示；
   - 指定应用续签：深链 `gtgo://renew?bundleId=com.example.app`、App Intent 可选「应用 ID」参数；主屏快捷「一键续签」可在侧载设置中选择具体目标应用（默认全部），快捷续签目标列表与实际「独立应用」一致（包含书库已安装应用与当前账号签名的已安装侧载应用）；每次手动、自动与定时续签都会写入「设置 → 侧载设置 → 诊断 → 续签日志」，可查看应用、动作、触发方式、有效期与错误并清空日志；
   - Anisette 模式：自动选择（服务列表故障转移）、手动选择、自定义服务器、本机（首次使用联网下载 ODA/ADI 组件）。远程模式把 Anisette 请求交给服务器；本机模式在设备内用 Unicorn/ADI 生成请求头，**只使用本机 ADI 组件、不再自动回退远程服务器**；本机 ODA 的 Android ADI 库按要求以 Android 平台声明完成 Apple provisioning 并改走 gsa.apple.com，生成登录头时使用 Mac 平台声明，同时每次请求使用独立短连接，修复本机登录在 PTM/TK 阶段返回 HTTP 401/-29003 与间歇连接失败；
   - 自动续签：应用存活期间（前台或后台）每小时整点探测一次；设定时间要求满足、当天尚无成功续期日志、Apple ID 网络可达且本机回环通道可用时，后台静默完成续期并仅写入续签日志，不弹通知或提示；当天完成过一次续期（手动或自动）后不再探测，任一条件不满足跳过本次；
@@ -124,7 +125,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.28.1-beta.242（Build 242，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.29.0-beta.243（Build 243，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.29.0 深链安装选项、液态玻璃包名弹窗与遮罩修复：`gtgo://install` 新增 `type`（`independent`/`subapp`，可认中英文别名）与 `bundleId`（含 `bundle`/`bid`/`appId` 等别名）参数：指定安装类型直接按类型安装并跳过安装方式抽屉，指定包名则跳过包名确认弹窗，类型与包名均未指定时全部手动确认；子应用支持按指定包名安装。下载内容校验为有效 IPA，网页/无效包返回明确错误并弹窗显示。包名确认弹窗改用 `NativeGlassPanelBackground` 与 `nativeGlassButtonStyle` 液态玻璃标准控件；确认与覆盖选择期间隐藏全局忙碌遮罩（`awaitingUserConfirmation`），修复书库安装包名弹窗被进度遮罩挡住无法操作。验证：Debug 编译、模拟器包名弹窗界面验证与 Release IPA 打包通过。
 
 6.28.1 软件源安装按钮图标对比度修复：软件源应用详情的「安装」按钮改用显式白色图标与文字（`Theme.accentFill` 填充），修复深色模式下左侧下载图标与按钮底色混淆不可辨认；下载中进度指示同步设为白色。验证：Debug 编译与 Release IPA 打包通过。
 

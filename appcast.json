@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.29.0-beta.243",
+              "buildVersion": "243",
+              "date": "2026-12-31T12:25:00Z",
+              "size": 7391281,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.29.0-beta.243/GTGo-beta-6.29.0-243.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.29.0-beta.243/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 安装深链支持 type（独立应用/子应用）与 bundleId 指定包名：指定类型不弹安装方式抽屉，指定包名不弹包名确认，均未指定时全部手动确认。\n- 下载内容校验并弹窗提示无效直链；包名确认弹窗改用液态玻璃标准控件，修复安装进度遮罩挡住弹窗。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.28.1-beta.242",
               "buildVersion": "242",
               "date": "2026-12-31T10:26:00Z",

@@ -414,13 +414,39 @@ struct RootView: View {
         case "install", "installipa":
             switchToTab(.sideload)
             router.enqueue(.sideload)
-            let keys = ["url", "link", "ipa"]
             let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            if let link = keys.compactMap({ key in
-                items.first(where: { $0.name.lowercased() == key })?.value?
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-            }).first(where: { !$0.isEmpty }) {
-                Task { _ = await SideloadManager.shared.importIPAFromLink(link) }
+            guard let link = deepLinkQueryValue(items, keys: ["url", "link", "ipa"]) else { return }
+            let installType = deepLinkInstallType(items)
+            let bundleID = deepLinkQueryValue(items, keys: ["bundleId", "bundle-id", "bundle", "bid", "appId", "package", "包名"])
+            Task { @MainActor in
+                let before = Set(SideloadManager.shared.library.map(\.id))
+                if let message = await SideloadManager.shared.importIPAFromLink(link, autoInstall: false) {
+                    SideloadManager.shared.errorMessage = message
+                    return
+                }
+                guard let added = SideloadManager.shared.library.first(where: { !before.contains($0.id) }) else {
+                    SideloadManager.shared.errorMessage = "已下载，但未找到 IPA 书库条目。"
+                    return
+                }
+                switch installType {
+                case .subApp:
+                    let ok = await SubAppManager.shared.install(itemIDs: [added.id],
+                                                                duplicateMode: .overwrite,
+                                                                bundleIdentifierOverride: bundleID)
+                    if !ok {
+                        let message = SubAppManager.shared.errorMessage ?? "安装子应用失败。"
+                        SubAppManager.shared.errorMessage = nil
+                        SideloadManager.shared.errorMessage = message
+                    }
+                case .independent:
+                    SideloadManager.shared.scheduleAutoInstall(for: [added.id],
+                                                                bundleIDOverride: bundleID,
+                                                                forceBundleIDConfirmation: bundleID == nil)
+                case nil:
+                    SideloadManager.shared.requestInstallChoice(for: [added.id],
+                                                                bundleIDOverride: bundleID,
+                                                                forceBundleIDConfirmation: bundleID == nil)
+                }
             }
         case "applist":
             router.enqueue(.openAppList)
@@ -449,6 +475,38 @@ struct RootView: View {
         default:
             break
         }
+    }
+
+    private enum DeepLinkInstallType {
+        case independent
+        case subApp
+    }
+
+    private func deepLinkNormalizedQueryKey(_ raw: String) -> String {
+        raw.lowercased()
+            .replacingOccurrences(of: "-", with: "")
+            .replacingOccurrences(of: "_", with: "")
+    }
+
+    private func deepLinkQueryValue(_ items: [URLQueryItem], keys: [String]) -> String? {
+        for key in keys {
+            let target = deepLinkNormalizedQueryKey(key)
+            if let raw = items.first(where: { deepLinkNormalizedQueryKey($0.name) == target })?.value {
+                let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !value.isEmpty { return value }
+            }
+        }
+        return nil
+    }
+
+    private func deepLinkInstallType(_ items: [URLQueryItem]) -> DeepLinkInstallType? {
+        guard let raw = deepLinkQueryValue(items, keys: ["type", "installType", "mode", "target", "kind", "安装类型"]) else {
+            return nil
+        }
+        let value = deepLinkNormalizedQueryKey(raw)
+        if ["subapp", "sub", "子应用", "子"].contains(value) { return .subApp }
+        if ["independent", "standalone", "app", "独立应用", "独立"].contains(value) { return .independent }
+        return nil
     }
 
     private func urlRequestsPermissionPanel(_ url: URL) -> Bool {

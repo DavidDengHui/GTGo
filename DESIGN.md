@@ -106,6 +106,14 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.29.0 安装深链选项、液态玻璃包名弹窗与遮罩修复
+
+- `GTGoApp.handleOpenURL` 的 `install`/`installipa` 分支解析 `URLComponents.queryItems`（键名小写并去掉 `-`/`_`）：`url`/`link`/`ipa` 取直链；`type`/`installType`/`mode`/`target`/`kind` 支持 `independent`/`standalone`/`app`/`独立应用` 与 `subapp`/`sub`/`子应用`；`bundleId`/`bundle-id`/`bundle`/`bid`/`appId`/`package`/`包名` 取包名。先切侧载页并 `router.enqueue(.sideload)`，再用 `importIPAFromLink(link, autoInstall: false)` 下载解析入库并捕获错误弹窗提示。指定 `type=subapp` 时直接 `SubAppManager.install(itemIDs:duplicateMode:.overwrite,bundleIdentifierOverride:)`，不弹安装方式抽屉；指定 `type=independent` 时直接 `scheduleAutoInstall(bundleIDOverride:forceBundleIDConfirmation:)`，不弹抽屉且指定包名时跳过包名确认；无 `type` 时 `requestInstallChoice` 弹安装方式抽屉，未指定包名则强制包名确认（已指定则携带到选择结果中跳过确认），即未指定参数时全部手动确认。
+- `SubAppInstallChoiceRequest` 新增 `bundleIDOverride`/`forceBundleIDConfirmation` 并贯穿 `InstallChoiceSheet` → `scheduleAutoInstall` → 自动安装队列（`AutoInstallRequest`）→ `renewItem`/`tryRenewUsingDevice`。`tryRenewUsingDevice` 收到明确 `requestedBundleID` 时直接作为 `resignAndInstall` 的 `bundleIDOverride` 并跳过 `askBundleIDConfirmation`；`forceBundleIDConfirmation` 为真时即使 `confirmBundleIDOnInstall` 关闭也弹包名确认。子应用通过 `SubAppStore.validatedBundleIdentifier` 校验后改写 `Info.plist`/LC 元数据并使用指定 Bundle ID。
+- 下载校验与错误反馈：`importIPAFromLink` 对 `text/html`/`text/plain`/`application/json` 响应直接提示「下载内容是网页而不是 IPA，请检查直链。」，`ZipReader.ZipError.invalidArchive` 映射为「下载内容不是有效 IPA，请检查直链。」；深链/自动安装失败通过 `SideloadManager.errorMessage` 弹窗，不再静默结束。
+- 弹窗与遮罩：`BundleIDConfirmationView` 改为 `NativeGlassPanelBackground` 玻璃面板 + `nativeGlassButtonStyle` 玻璃按钮与玻璃内输入框；`SideloadManager` 新增 `awaitingUserConfirmation`，在 `askBundleIDConfirmation`/`askInstallChoice` 呈现前置位并等待 60ms，使 `showsBusyOverlay` 为 false、关闭 `GlobalBusyOverlay` 窗口，确认或取消后恢复，修复书库安装包名确认弹窗被「重签并安装…」遮罩挡住无法操作。
+- 验证：Debug 编译通过；iOS 27.2 模拟器验证液态玻璃包名确认弹窗显示；Release IPA 打包通过。
+
 ### 6.28.1 软件源安装按钮图标对比度修复
 
 - `SideloadSourceAppDetailView` 每个版本的「安装」按钮改为显式 `Image(systemName: "arrow.down.circle")` + `Text("安装")`，`HStack` 统一 `.font(.body.weight(.semibold)).foregroundStyle(.white)`，按钮 `.tint(Theme.accentFill)`；下载中 `ProgressView` 同步 `.tint(.white)`，修复深色模式下左侧图标与按钮底色混淆不可辨认。

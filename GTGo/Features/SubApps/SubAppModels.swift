@@ -107,6 +107,14 @@ struct SubAppLaunchRequest: Identifiable, Equatable, Sendable {
 struct SubAppInstallChoiceRequest: Identifiable, Sendable {
     let id = UUID()
     let itemIDs: [UUID]
+    let bundleIDOverride: String?
+    let forceBundleIDConfirmation: Bool
+
+    init(itemIDs: [UUID], bundleIDOverride: String? = nil, forceBundleIDConfirmation: Bool = false) {
+        self.itemIDs = itemIDs
+        self.bundleIDOverride = bundleIDOverride
+        self.forceBundleIDConfirmation = forceBundleIDConfirmation
+    }
 }
 
 

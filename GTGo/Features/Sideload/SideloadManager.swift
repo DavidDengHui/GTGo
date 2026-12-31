@@ -114,6 +114,7 @@ final class SideloadManager: ObservableObject {
     @Published private(set) var accountApps: [SideloadAccountApp] = []
     @Published private(set) var isLoadingAccountApps = false
     @Published private(set) var isBusy = false
+    @Published private(set) var awaitingUserConfirmation = false
     @Published private(set) var activeInstallItemID: UUID?
     @Published private(set) var activeRenewBundleID: String?
     @Published var busyText: String?
@@ -279,8 +280,13 @@ final class SideloadManager: ObservableObject {
     private var hourlyProbeActive = false
     private var suppressSilentRenewNotifications = false
     private var lastHourlyProbeHour: Date?
-    private var autoInstallQueue: [UUID] = []
+    private var autoInstallQueue: [AutoInstallRequest] = []
     private var autoInstallWorkerRunning = false
+    private struct AutoInstallRequest {
+        let itemID: UUID
+        let bundleIDOverride: String?
+        let forceBundleIDConfirmation: Bool
+    }
     private var isDemoMode: Bool {
         #if DEBUG
         ProcessInfo.processInfo.environment["GT_SIDELOAD_DEMO"] != nil
@@ -289,7 +295,7 @@ final class SideloadManager: ObservableObject {
         #endif
     }
 
-    var showsBusyOverlay: Bool { isBusy && !hourlyProbeActive }
+    var showsBusyOverlay: Bool { isBusy && !hourlyProbeActive && !awaitingUserConfirmation }
     var visibleStatusMessage: String? { hourlyProbeActive ? nil : statusMessage }
     var visibleErrorMessage: String? { hourlyProbeActive ? nil : errorMessage }
 
@@ -1189,12 +1195,14 @@ final class SideloadManager: ObservableObject {
     }
 
     private func resumeInstallChoice(_ mode: SideloadInstallMode?) {
+        awaitingUserConfirmation = false
         let continuation = installChoiceContinuation
         installChoiceContinuation = nil
         continuation?.resume(returning: mode)
     }
 
     private func resumeBundleID(_ bundleID: String?) {
+        awaitingUserConfirmation = false
         let continuation = bundleIDContinuation
         bundleIDContinuation = nil
         continuation?.resume(returning: bundleID)
@@ -1209,8 +1217,12 @@ final class SideloadManager: ObservableObject {
             bundleIDContinuation = nil
             pending.resume(returning: nil)
         }
+        guard Self.topViewController() != nil else { return defaultID }
+        awaitingUserConfirmation = true
+        try? await Task.sleep(nanoseconds: 60_000_000)
         return await withCheckedContinuation { continuation in
             guard let top = Self.topViewController() else {
+                awaitingUserConfirmation = false
                 continuation.resume(returning: defaultID)
                 return
             }
@@ -1238,8 +1250,12 @@ final class SideloadManager: ObservableObject {
             installChoiceContinuation = nil
             pending.resume(returning: nil)
         }
+        guard Self.topViewController() != nil else { return .overwrite }
+        awaitingUserConfirmation = true
+        try? await Task.sleep(nanoseconds: 60_000_000)
         return await withCheckedContinuation { continuation in
             guard let top = Self.topViewController() else {
+                awaitingUserConfirmation = false
                 continuation.resume(returning: .overwrite)
                 return
             }
@@ -1302,15 +1318,21 @@ final class SideloadManager: ObservableObject {
     }
 
     /// 请求选择安装方式（独立应用 / 子应用）。
-    func requestInstallChoice(for itemIDs: [UUID]) {
+    func requestInstallChoice(for itemIDs: [UUID],
+                              bundleIDOverride: String? = nil,
+                              forceBundleIDConfirmation: Bool = false) {
         let existing = Set(library.map(\.id))
         let valid = itemIDs.filter { existing.contains($0) }
         guard !valid.isEmpty else { return }
-        installChoiceRequest = SubAppInstallChoiceRequest(itemIDs: valid)
+        installChoiceRequest = SubAppInstallChoiceRequest(itemIDs: valid,
+                                                         bundleIDOverride: bundleIDOverride,
+                                                         forceBundleIDConfirmation: forceBundleIDConfirmation)
     }
 
     /// 导入 IPA 成功后，在已登录 Apple ID 且已配对时自动排队安装；否则给出提示。
-    func scheduleAutoInstall(for itemIDs: [UUID]) {
+    func scheduleAutoInstall(for itemIDs: [UUID],
+                             bundleIDOverride: String? = nil,
+                             forceBundleIDConfirmation: Bool = false) {
         guard !itemIDs.isEmpty else { return }
         guard activeAccount != nil, PairingStore.hasClassicPairing else {
             if let current = statusMessage, !current.isEmpty {
@@ -1318,9 +1340,16 @@ final class SideloadManager: ObservableObject {
             } else {
                 statusMessage = "登录账号并完成配对后安装"
             }
+            errorMessage = "无法自动安装：请先登录 Apple ID 并导入经典配对文件。"
             return
         }
-        autoInstallQueue.append(contentsOf: itemIDs)
+        let trimmedOverride = bundleIDOverride?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let override = (trimmedOverride?.isEmpty ?? true) ? nil : trimmedOverride
+        autoInstallQueue.append(contentsOf: itemIDs.map {
+            AutoInstallRequest(itemID: $0,
+                               bundleIDOverride: override,
+                               forceBundleIDConfirmation: forceBundleIDConfirmation)
+        })
         guard !autoInstallWorkerRunning else { return }
         autoInstallWorkerRunning = true
         Task { @MainActor in
@@ -1333,8 +1362,11 @@ final class SideloadManager: ObservableObject {
                         return
                     }
                 }
-                guard self.library.contains(where: { $0.id == next }) else { continue }
-                _ = await self.renewItem(id: next, silent: false)
+                guard self.library.contains(where: { $0.id == next.itemID }) else { continue }
+                _ = await self.renewItem(id: next.itemID,
+                                         silent: false,
+                                         bundleIDOverride: next.bundleIDOverride,
+                                         forceBundleIDConfirmation: next.forceBundleIDConfirmation)
             }
             self.autoInstallWorkerRunning = false
         }
@@ -1402,8 +1434,14 @@ final class SideloadManager: ObservableObject {
             request.cachePolicy = .reloadIgnoringLocalCacheData
             let (tempURL, response) = try await URLSession.shared.download(for: request)
             defer { try? FileManager.default.removeItem(at: tempURL) }
-            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                return "下载失败：HTTP \(http.statusCode)"
+            if let http = response as? HTTPURLResponse {
+                guard (200...299).contains(http.statusCode) else {
+                    return "下载失败：HTTP \(http.statusCode)"
+                }
+                if let mime = http.mimeType?.lowercased(),
+                   mime.contains("text/html") || mime.contains("text/plain") || mime.contains("application/json") {
+                    return "下载内容是网页而不是 IPA，请检查直链。"
+                }
             }
             busyText = "解析 IPA…"
             let info = try SideloadIPAInspector.inspect(tempURL)
@@ -1414,6 +1452,8 @@ final class SideloadManager: ObservableObject {
             statusMessage = "已导入 \(item.name)（\(item.bundleIdentifier)）"
             if autoInstall { scheduleAutoInstall(for: [item.id]) }
             return nil
+        } catch ZipReader.ZipError.invalidArchive {
+            return "下载内容不是有效 IPA，请检查直链。"
         } catch {
             return "IPA 无效：\(error.localizedDescription)"
         }
@@ -2663,7 +2703,10 @@ final class SideloadManager: ObservableObject {
         return expiry <= Date().addingTimeInterval(Double(renewLeadDays) * 24 * 3600)
     }
 
-    func renewItem(id: UUID, silent: Bool = false) async -> Bool {
+    func renewItem(id: UUID,
+                   silent: Bool = false,
+                   bundleIDOverride: String? = nil,
+                   forceBundleIDConfirmation: Bool = false) async -> Bool {
         guard !isBusy else {
             if !silent { errorMessage = "正在处理，请稍后再试。" }
             return false
@@ -2675,7 +2718,10 @@ final class SideloadManager: ObservableObject {
             isBusy = false
             busyText = nil
         }
-        return await renewItemUnlocked(id: id, silent: silent)
+        return await renewItemUnlocked(id: id,
+                                       silent: silent,
+                                       bundleIDOverride: bundleIDOverride,
+                                       forceBundleIDConfirmation: forceBundleIDConfirmation)
     }
 
     private func dueInstalledExtras(force: Bool) -> [InstalledDeviceApp] {
@@ -2857,7 +2903,10 @@ final class SideloadManager: ObservableObject {
         return (success, failed)
     }
 
-    private func renewItemUnlocked(id: UUID, silent: Bool) async -> Bool {
+    private func renewItemUnlocked(id: UUID,
+                                   silent: Bool,
+                                   bundleIDOverride: String? = nil,
+                                   forceBundleIDConfirmation: Bool = false) async -> Bool {
         guard let index = library.firstIndex(where: { $0.id == id }) else { return false }
         var item = library[index]
         activeInstallItemID = id
@@ -2901,7 +2950,12 @@ final class SideloadManager: ObservableObject {
             guard PairingStore.hasClassicPairing else {
                 throw SideloadUserError("请先在设置 → 设备配对导入经典配对。")
             }
-            return await tryRenewUsingDevice(item: item, index: index, account: account, silent: silent)
+            return await tryRenewUsingDevice(item: item,
+                                             index: index,
+                                             account: account,
+                                             silent: silent,
+                                             requestedBundleID: bundleIDOverride,
+                                             forceBundleIDConfirmation: forceBundleIDConfirmation)
         } catch {
             item.lastError = friendly(error)
             library[index] = item
@@ -2925,7 +2979,12 @@ final class SideloadManager: ObservableObject {
         }
     }
 
-    private func tryRenewUsingDevice(item: SideloadedIPA, index: Int, account: SideloadAccount, silent: Bool) async -> Bool {
+    private func tryRenewUsingDevice(item: SideloadedIPA,
+                                     index: Int,
+                                     account: SideloadAccount,
+                                     silent: Bool,
+                                     requestedBundleID: String? = nil,
+                                     forceBundleIDConfirmation: Bool = false) async -> Bool {
         var updated = item
         defer { SideloadDeviceEngine.closeCachedTunnel() }
         do {
@@ -2986,9 +3045,12 @@ final class SideloadManager: ObservableObject {
                 installMode = choice
                 explicitChoice = true
             }
-            var bundleIDOverride: String?
+            let requestedTrimmed = requestedBundleID?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let hasRequestedOverride = !(requestedTrimmed?.isEmpty ?? true)
+            var bundleIDOverride: String? = hasRequestedOverride ? requestedTrimmed : nil
             let preservingInstalledBundleID = targetMatch != nil && !(explicitChoice && installMode == .fresh)
-            if !silent, confirmBundleIDOnInstall, !preservingInstalledBundleID {
+            if !silent, !hasRequestedOverride, !preservingInstalledBundleID,
+               (confirmBundleIDOnInstall || forceBundleIDConfirmation) {
                 var defaultID = targetMatch?.bundleIdentifier
                     ?? item.signedBundleIdentifier
                     ?? item.bundleIdentifier

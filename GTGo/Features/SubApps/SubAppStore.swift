@@ -200,6 +200,18 @@ enum SubAppStore {
         )
     }
 
+    static func validatedBundleIdentifier(_ raw: String?) throws -> String? {
+        let value = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !value.isEmpty else { return nil }
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_")
+        guard value.count <= 155, value.contains("."),
+              value.unicodeScalars.allSatisfy({ allowed.contains($0) }),
+              !value.lowercased().hasPrefix("com.apple.") else {
+            throw SubAppStoreError.invalidBundleIdentifier
+        }
+        return value
+    }
+
     /// 不重装修改子应用 Bundle ID：改写 Info.plist 与数据容器元数据，保留原数据目录。
     static func renameBundleIdentifier(for app: SubAppRecord, to rawIdentifier: String) throws -> SubAppRecord {
         let newID = rawIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
