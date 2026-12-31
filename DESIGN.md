@@ -106,6 +106,12 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.28.0 URL 安装深链与 Dock 图标切换
+
+- `GTGoApp.handleOpenURL` 新增 `install` / `installipa` 分支：读取 `URLComponents.queryItems` 中的 `url`（回退 `link`、`ipa`，参数名大小写不敏感、空白过滤），先 `switchToTab(.sideload)` 并 `router.enqueue(.sideload)`，非空时 `Task { await SideloadManager.shared.importIPAFromLink(link) }` 复用现有下载、IPA 解析、书库入库与 `scheduleAutoInstall`；参数为空仅打开侧载页。
+- `GTGuestWindowManager.dockButtonTapped:` 增加 Dock 图标重复点击切换：点击当前焦点可见窗口对应图标时调用 `minimizeWindow` 缩回 Dock；再次点击同一图标（`lastDockTappedContainer`）恢复从 Dock 放大显示，不连带最小化其他可见窗口；点击其他应用仍走原有窗口切换动画。
+- 验证：Debug 编译、iOS 27.2 模拟器启动与 Release IPA 打包通过；真机深链与 Dock 手势待验收。
+
 ### 6.27.1 关闭/Dock 动画与整点自动续签
 
 - `GTGuestWindowManager.m`：`closeWindow` 从 Dock 锚点缩回改为向窗口自身中心缩放淡出（`CGAffineTransformScale(identity, 0.10, 0.10)` + alpha 0）；`refreshDock` 在无子应用时不再立即移除 Dock，而是按当前贴边方向以边缘中点为锚点缩放淡出（0.22s，结合 `dockHideGeneration` 取消过期完成回调），新子应用出现时取消隐藏动画并重置 Dock 状态。

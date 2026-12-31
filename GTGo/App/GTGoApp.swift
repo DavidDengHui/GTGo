@@ -411,6 +411,17 @@ struct RootView: View {
             return
         case "sideload":
             router.enqueue(.sideload)
+        case "install", "installipa":
+            switchToTab(.sideload)
+            router.enqueue(.sideload)
+            let keys = ["url", "link", "ipa"]
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            if let link = keys.compactMap({ key in
+                items.first(where: { $0.name.lowercased() == key })?.value?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            }).first(where: { !$0.isEmpty }) {
+                Task { _ = await SideloadManager.shared.importIPAFromLink(link) }
+            }
         case "applist":
             router.enqueue(.openAppList)
         case "subapps", "subapp", "runsubapp", "run-subapp":

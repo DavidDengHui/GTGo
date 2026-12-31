@@ -700,6 +700,7 @@ static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertAc
 @property (nonatomic, assign) NSInteger dockPanMode;
 @property (nonatomic, assign) BOOL dockHiding;
 @property (nonatomic, assign) NSInteger dockHideGeneration;
+@property (nonatomic, copy, nullable) NSString *lastDockTappedContainer;
 @property (nonatomic, assign) NSInteger dockPanStartSide;
 @property (nonatomic, assign) CGFloat dockPanStartCenterY;
 @property (nonatomic, assign) CGRect dockPanStartFrame;
@@ -1347,8 +1348,20 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
     GTGuestWindowController *target = self.controllers[container];
     if (!target) return;
     GTGuestWindowController *current = self.focusedController;
+    BOOL repeatSameIcon = [self.lastDockTappedContainer isEqualToString:container];
+    self.lastDockTappedContainer = container;
     if (current == target) {
-        [self bringWindowToFrontForContainer:container];
+        if (!target.view.hidden && !target.pipMode && !target.dockAnimating) {
+            [target minimizeWindow];
+        } else if (target.view.hidden) {
+            [self presentDockController:target];
+        } else {
+            [self bringWindowToFrontForContainer:container];
+        }
+        return;
+    }
+    if (repeatSameIcon && target.view.hidden && !target.dockAnimating) {
+        [self presentDockController:target];
         return;
     }
     if (current && !current.view.hidden && !current.pipMode && !current.dockAnimating) {
