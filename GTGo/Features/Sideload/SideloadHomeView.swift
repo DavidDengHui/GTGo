@@ -2224,14 +2224,21 @@ struct SideloadSourceAppDetailView: View {
                             HStack(spacing: 6) {
                                 if downloadingVersionID == version.id {
                                     ProgressView()
+                                        .controlSize(.small)
+                                        .tint(.white)
                                     Text("正在下载安装包…")
                                 } else {
-                                    Label("安装", systemImage: "arrow.down.circle")
+                                    Image(systemName: "arrow.down.circle")
+                                        .symbolRenderingMode(.monochrome)
+                                    Text("安装")
                                 }
                             }
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
+                        .tint(Theme.accentFill)
                         .disabled(manager.isBusy || downloadingVersionID != nil)
                     }
                     .padding(.vertical, 4)

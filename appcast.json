@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.28.1-beta.242",
+              "buildVersion": "242",
+              "date": "2026-12-31T10:26:00Z",
+              "size": 7385584,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.28.1-beta.242/GTGo-beta-6.28.1-242.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.28.1-beta.242/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 修复软件源应用详情「安装」按钮左侧图标在深色模式下与按钮底色混淆不可辨认：图标与文字改为显式白色，按钮使用 Theme.accentFill 填充。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.28.0-beta.241",
               "buildVersion": "241",
               "date": "2026-12-31T10:06:00Z",

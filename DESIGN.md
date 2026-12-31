@@ -106,6 +106,11 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.28.1 软件源安装按钮图标对比度修复
+
+- `SideloadSourceAppDetailView` 每个版本的「安装」按钮改为显式 `Image(systemName: "arrow.down.circle")` + `Text("安装")`，`HStack` 统一 `.font(.body.weight(.semibold)).foregroundStyle(.white)`，按钮 `.tint(Theme.accentFill)`；下载中 `ProgressView` 同步 `.tint(.white)`，修复深色模式下左侧图标与按钮底色混淆不可辨认。
+- 验证：Debug 编译与 Release IPA 打包通过。
+
 ### 6.28.0 URL 安装深链与 Dock 图标切换
 
 - `GTGoApp.handleOpenURL` 新增 `install` / `installipa` 分支：读取 `URLComponents.queryItems` 中的 `url`（回退 `link`、`ipa`，参数名大小写不敏感、空白过滤），先 `switchToTab(.sideload)` 并 `router.enqueue(.sideload)`，非空时 `Task { await SideloadManager.shared.importIPAFromLink(link) }` 复用现有下载、IPA 解析、书库入库与 `scheduleAutoInstall`；参数为空仅打开侧载页。
