@@ -35,7 +35,7 @@ struct SideloadHomeView: View {
             appToolsSection
             sourcesSection
             ipaLibrarySection
-            if let status = manager.statusMessage, !status.isEmpty {
+            if let status = manager.visibleStatusMessage, !status.isEmpty {
                 Section {
                     Text(status)
                         .font(.footnote)
@@ -243,12 +243,12 @@ struct SideloadHomeView: View {
             }
         }
         .alert("操作未完成", isPresented: Binding(
-            get: { manager.errorMessage != nil },
+            get: { manager.visibleErrorMessage != nil },
             set: { if !$0 { manager.errorMessage = nil } }
         )) {
             Button("好", role: .cancel) { manager.errorMessage = nil }
         } message: {
-            Text(manager.errorMessage ?? "")
+            Text(manager.visibleErrorMessage ?? "")
         }
         .alert("修改子应用名称", isPresented: $showRenameSubAppName) {
             TextField("应用名称", text: $renameSubAppNameDraft)
@@ -291,8 +291,8 @@ struct SideloadHomeView: View {
             Text(subAppActionNotice ?? "")
         }
         .overlay {
-            BusyOverlay(isVisible: manager.isBusy || subApps.isBusy,
-                        text: manager.isBusy ? (manager.busyText ?? "") : (subApps.busyText ?? ""))
+            BusyOverlay(isVisible: manager.showsBusyOverlay || subApps.isBusy,
+                        text: manager.showsBusyOverlay ? (manager.busyText ?? "") : (subApps.busyText ?? ""))
         }
     }
 
@@ -1197,7 +1197,7 @@ struct SideloadSettingsView: View {
             #endif
         }
         .overlay {
-            BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
+            BusyOverlay(isVisible: manager.showsBusyOverlay, text: manager.busyText ?? "")
         }
         .alert(alertTitle, isPresented: Binding(
             get: { alertMessage != nil },
@@ -1353,7 +1353,7 @@ struct SideloadSettingsView: View {
                     alertMessage = ok ? (manager.statusMessage ?? "已更新描述文件。") : (manager.errorMessage ?? "续签失败。")
                 }
             } label: {
-                Label(manager.isBusy ? "正在续签…" : "续签本机 GT Go", systemImage: "arrow.triangle.2.circlepath")
+                Label(manager.showsBusyOverlay ? "正在续签…" : "续签本机 GT Go", systemImage: "arrow.triangle.2.circlepath")
             }
             .disabled(manager.isBusy)
         } header: {
@@ -1445,13 +1445,13 @@ struct SideloadLoginView: View {
                     } label: {
                         HStack {
                             Spacer()
-                            Text(manager.isBusy ? "正在登录…" : "登录")
+                            Text(manager.showsBusyOverlay ? "正在登录…" : "登录")
                             Spacer()
                         }
                     }
                     .disabled(manager.isBusy || appleID.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty)
                 }
-                if manager.isBusy {
+                if manager.showsBusyOverlay {
                     Section {
                         HStack(spacing: 10) {
                             ProgressView()
@@ -1650,7 +1650,7 @@ struct SideloadAppDetailView: View {
                             }
                         } label: {
                             HStack(spacing: 8) {
-                                if manager.isBusy {
+                                if manager.showsBusyOverlay {
                                     ProgressView()
                                         .controlSize(.small)
                                 }
@@ -1686,7 +1686,7 @@ struct SideloadAppDetailView: View {
             }
         }
         .overlay {
-            BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
+            BusyOverlay(isVisible: manager.showsBusyOverlay, text: manager.busyText ?? "")
         }
     }
 }
@@ -1734,9 +1734,9 @@ struct IPAURLImportSheet: View {
                         }
                     } label: {
                         HStack(spacing: 8) {
-                            if manager.isBusy { ProgressView().controlSize(.small) }
+                            if manager.showsBusyOverlay { ProgressView().controlSize(.small) }
                             Spacer()
-                            Text(manager.isBusy ? (manager.busyText ?? "下载中…") : "下载并导入")
+                            Text(manager.showsBusyOverlay ? (manager.busyText ?? "下载中…") : "下载并导入")
                                 .font(.body.weight(.semibold))
                             Spacer()
                         }
@@ -1904,7 +1904,7 @@ struct SideloadSourcesSheet: View {
                 #endif
             }
             .overlay {
-                BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
+                BusyOverlay(isVisible: manager.showsBusyOverlay, text: manager.busyText ?? "")
             }
         }
         .compatSheetDetentsMediumLarge()
@@ -2137,7 +2137,7 @@ struct SideloadSourceDetailView: View {
             #endif
         }
         .overlay {
-            BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
+            BusyOverlay(isVisible: manager.showsBusyOverlay, text: manager.busyText ?? "")
         }
     }
 }
@@ -2250,7 +2250,7 @@ struct SideloadSourceAppDetailView: View {
             iconStore.load(bundleIDs: [app.bundleIdentifier])
         }
         .overlay {
-            BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
+            BusyOverlay(isVisible: manager.showsBusyOverlay, text: manager.busyText ?? "")
         }
         .alert(alertTitle, isPresented: Binding(
             get: { alertMessage != nil },
@@ -2485,7 +2485,7 @@ struct InstalledSideloadAppDetailView: View {
                                 Task { _ = await manager.renewInstalledApp(app) }
                             } label: {
                                 HStack(spacing: 8) {
-                                    if manager.isBusy {
+                                    if manager.showsBusyOverlay {
                                         ProgressView().controlSize(.small)
                                     }
                                     Label(isSelf ? "续签本机 GT Go" : "更新描述",
@@ -2882,16 +2882,16 @@ struct AccountAppsSheet: View {
                 }
             }
             .alert("操作未完成", isPresented: Binding(
-                get: { manager.errorMessage != nil },
+                get: { manager.visibleErrorMessage != nil },
                 set: { if !$0 { manager.errorMessage = nil } }
             )) {
                 Button("好", role: .cancel) {}
             } message: {
-                Text(manager.errorMessage ?? "")
+                Text(manager.visibleErrorMessage ?? "")
             }
         }
         .overlay {
-            BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
+            BusyOverlay(isVisible: manager.showsBusyOverlay, text: manager.busyText ?? "")
         }
         .compatSheetDetentsLarge()
         .compatSheetDragIndicator()
@@ -3423,7 +3423,7 @@ struct InstalledAppsSheet: View {
                 Text(operationMessage)
             }
             .overlay {
-                BusyOverlay(isVisible: manager.isBusy, text: manager.busyText ?? "")
+                BusyOverlay(isVisible: manager.showsBusyOverlay, text: manager.busyText ?? "")
             }
         }
         .compatSheetDetentsLarge()

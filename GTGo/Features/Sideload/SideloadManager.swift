@@ -275,7 +275,10 @@ final class SideloadManager: ObservableObject {
     private var externalIconLookupAttempted = Set<String>()
     @Published private(set) var installedIconCache: [String: UIImage] = [:]
     private var activeAppCacheScanID: UUID?
-    private var didAttemptAutoSelfRenew = false
+    private var hourlyRenewTimer: Timer?
+    private var hourlyProbeActive = false
+    private var suppressSilentRenewNotifications = false
+    private var lastHourlyProbeHour: Date?
     private var autoInstallQueue: [UUID] = []
     private var autoInstallWorkerRunning = false
     private var isDemoMode: Bool {
@@ -285,6 +288,10 @@ final class SideloadManager: ObservableObject {
         false
         #endif
     }
+
+    var showsBusyOverlay: Bool { isBusy && !hourlyProbeActive }
+    var visibleStatusMessage: String? { hourlyProbeActive ? nil : statusMessage }
+    var visibleErrorMessage: String? { hourlyProbeActive ? nil : errorMessage }
 
     private static let activeAccountIDKey = "sideload.activeAccountID"
     private static let bundleOwnersKey = "sideload.bundleOwners"
@@ -303,6 +310,7 @@ final class SideloadManager: ObservableObject {
         #if DEBUG
         if isDemoMode { installDemoData() }
         #endif
+        scheduleNextHourlyProbe()
     }
 
     func reloadLocalCertificates() {
@@ -814,32 +822,11 @@ final class SideloadManager: ObservableObject {
 
     func handleForeground() async {
         SideloadRenewScheduler.scheduleIfNeeded()
+        if hourlyRenewTimer == nil { scheduleNextHourlyProbe() }
         if notificationsEnabled && !library.isEmpty && !isDemoMode {
             requestNotificationPermissionIfNeeded()
         }
         rescheduleNotifications()
-        guard autoRenewEnabled, !isBusy else { return }
-        var due = dueItemIDs()
-        if scheduledRenewal != .off {
-            let windowOK = scheduledRenewal != .custom || SideloadScheduleConfig.window().contains(Date())
-            let interval = SideloadScheduleConfig.interval()
-            let last = defaults.object(forKey: SideloadSettingsKeys.lastScheduledRun) as? Date
-            if windowOK, last == nil || Date().timeIntervalSince(last!) >= interval {
-                defaults.set(Date(), forKey: SideloadSettingsKeys.lastScheduledRun)
-                due.append(contentsOf: scheduledItemIDs())
-            }
-        }
-        let unique = Array(Set(due))
-        if !unique.isEmpty {
-            _ = await renewItems(ids: unique, silent: true, title: "正在自动续签…")
-        }
-        if !didAttemptAutoSelfRenew,
-           SelfAppProfile.current().bundleIdentifier?.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame,
-           let expiry = SelfAppProfile.current().expirationDate,
-           expiry <= Date().addingTimeInterval(Double(renewLeadDays) * 24 * 3600) {
-            didAttemptAutoSelfRenew = true
-            _ = await refreshSelfProfile(silent: true)
-        }
     }
 
     func handleBackground() {
@@ -2750,48 +2737,110 @@ final class SideloadManager: ObservableObject {
         return failed == 0 && selfOK
     }
 
-    func performScheduledRenewal() async -> Bool {
-        if scheduledRenewal == .custom, !SideloadScheduleConfig.window().contains(Date()) {
-            SideloadRenewScheduler.scheduleIfNeeded()
-            return true
+    private func scheduleNextHourlyProbe() {
+        hourlyRenewTimer?.invalidate()
+        let calendar = Calendar.current
+        let now = Date()
+        let hourStart = calendar.dateInterval(of: .hour, for: now)?.start ?? now
+        let next = calendar.date(byAdding: .hour, value: 1, to: hourStart) ?? now.addingTimeInterval(3600)
+        let timer = Timer(fire: next, interval: 0, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                await self?.hourlyProbeTimerFired()
+            }
         }
-        defaults.set(Date(), forKey: SideloadSettingsKeys.lastScheduledRun)
-        guard autoRenewEnabled, !isBusy else { return true }
-        let ids = Array(Set(dueItemIDs() + scheduledItemIDs()))
+        timer.tolerance = 0.5
+        RunLoop.main.add(timer, forMode: .common)
+        hourlyRenewTimer = timer
+    }
+
+    private func hourlyProbeTimerFired() async {
+        hourlyRenewTimer = nil
+        scheduleNextHourlyProbe()
+        await performHourlyAutoRenewProbe()
+    }
+
+    private static func isRenewalLogAction(_ action: String) -> Bool {
+        action.contains("续签") || action == "更新描述文件" || action == "重签并安装"
+    }
+
+    private func hasCompletedRenewalToday(now: Date = Date()) -> Bool {
+        let calendar = Calendar.current
+        return renewalLogs.contains { entry in
+            entry.success && calendar.isDate(entry.date, inSameDayAs: now)
+                && Self.isRenewalLogAction(entry.action)
+        }
+    }
+
+    private func scheduleTimeRequirementMet(now: Date) -> Bool {
+        guard autoRenewEnabled, scheduledRenewal != .off else { return false }
+        if scheduledRenewal == .custom, !SideloadScheduleConfig.window().contains(now) {
+            return false
+        }
+        let interval = SideloadScheduleConfig.interval()
+        if let last = defaults.object(forKey: SideloadSettingsKeys.lastScheduledRun) as? Date,
+           now.timeIntervalSince(last) < interval {
+            return false
+        }
+        return true
+    }
+
+    private func performHourlyAutoRenewProbe() async {
+        guard !hourlyProbeActive, !isBusy else { return }
+        let now = Date()
+        let calendar = Calendar.current
+        guard !hasCompletedRenewalToday(now: now) else { return }
+        let hourStart = calendar.dateInterval(of: .hour, for: now)?.start ?? now
+        if lastHourlyProbeHour == hourStart { return }
+        lastHourlyProbeHour = hourStart
+        guard scheduleTimeRequirementMet(now: now) else { return }
+        guard PairingStore.hasClassicPairing else { return }
+        guard !accounts.isEmpty else { return }
+        let ids = Array(Set(dueItemIDs(now: now) + scheduledItemIDs(now: now)))
         let extras = dueInstalledExtras(force: false)
         let includeSelf = selfRenewDue(force: false)
-        guard !ids.isEmpty || !extras.isEmpty || includeSelf else { return true }
-        var failed = 0
-        if !ids.isEmpty || !extras.isEmpty {
-            isBusy = true
-            busyText = "后台续签 \(ids.count + extras.count) 个…"
-            defer {
-                isBusy = false
-                busyText = nil
-            }
-            if !ids.isEmpty {
-                let result = await renewItems(ids: ids, silent: true, title: nil)
-                failed += result.failed
-            }
-            for app in extras {
-                if Task.isCancelled { break }
-                let ok = await refreshInstalledAppProfileUnlocked(app, silent: true)
-                if !ok { failed += 1 }
-            }
+        guard !ids.isEmpty || !extras.isEmpty || includeSelf else { return }
+        guard await AppUpdateService.appleReachable() else { return }
+        guard LocalLoopback.hasUsableInterface else { return }
+        let loopback = await NetworkStatus.probe(timeout: 1.5)
+        guard loopback.reachable else { return }
+        guard !isBusy, !hourlyProbeActive else { return }
+        guard !hasCompletedRenewalToday() else { return }
+
+        hourlyProbeActive = true
+        let previousStatus = statusMessage
+        let previousError = errorMessage
+        let previousBusyText = busyText
+        let previousIsBusy = isBusy
+        suppressSilentRenewNotifications = true
+        defer {
+            suppressSilentRenewNotifications = false
+            hourlyProbeActive = false
+            isBusy = previousIsBusy
+            busyText = previousBusyText
+            statusMessage = previousStatus
+            errorMessage = previousError
         }
-        var selfOK = true
-        if includeSelf {
+        defaults.set(Date(), forKey: SideloadSettingsKeys.lastScheduledRun)
+        isBusy = true
+        busyText = nil
+        if !ids.isEmpty {
+            _ = await renewItems(ids: ids, silent: true, title: nil)
+        }
+        for app in extras {
+            if Task.isCancelled { break }
+            _ = await refreshInstalledAppProfileUnlocked(app, silent: true)
+        }
+        if includeSelf, !Task.isCancelled {
             isBusy = false
             busyText = nil
-            selfOK = await refreshSelfProfile(silent: true)
+            _ = await refreshSelfProfile(silent: true)
         }
-        if failed > 0, notificationsEnabled {
-            postLocalNotification(title: "定时续签未完成",
-                                  body: "\(failed) 个续签失败，请打开 GT Go。",
-                                  identifier: "sideload.scheduled.fail.\(UUID().uuidString)",
-                                  userInfo: [:])
-        }
-        return failed == 0 && selfOK
+        SideloadRenewScheduler.scheduleIfNeeded()
+    }
+
+    func performScheduledRenewal() async -> Bool {
+        await performHourlyAutoRenewProbe()
+        return true
     }
 
     private func renewItems(ids: [UUID], silent: Bool, title: String?) async -> (success: Int, failed: Int) {
@@ -5247,6 +5296,7 @@ final class SideloadManager: ObservableObject {
 
     private func postLocalNotification(title: String, body: String, identifier: String,
                                        userInfo: [AnyHashable: Any]) {
+        guard !suppressSilentRenewNotifications else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -5576,7 +5626,7 @@ final class SideloadManager: ObservableObject {
     #endif
 }
 
-/// 后台定时续签：BGAppRefresh 由系统调度，回到前台时也会补检查。
+/// 后台定时续签：应用存活时由整点定时器探测，BGAppRefresh 作为系统唤醒兜底。
 enum SideloadRenewScheduler {
     static let taskIdentifier = "com.ddh.GTGo.sideload.renew"
     private static var registered = false
@@ -5600,16 +5650,21 @@ enum SideloadRenewScheduler {
         let schedule = SideloadSchedule.current
         guard auto, schedule != .off else { return }
         let request = BGAppRefreshTaskRequest(identifier: taskIdentifier)
-        let interval = SideloadScheduleConfig.interval()
+        let calendar = Calendar.current
+        let now = Date()
+        let hourStart = calendar.dateInterval(of: .hour, for: now)?.start ?? now
+        var next = calendar.date(byAdding: .hour, value: 1, to: hourStart) ?? now.addingTimeInterval(3600)
         if schedule == .custom {
-            let now = Date()
-            let last = defaults.object(forKey: SideloadSettingsKeys.lastScheduledRun) as? Date
-            let due = last.map { $0.addingTimeInterval(interval) } ?? now.addingTimeInterval(interval)
             let window = SideloadScheduleConfig.window()
-            request.earliestBeginDate = window.nextAllowedDate(after: max(due, now))
-        } else {
-            request.earliestBeginDate = Date(timeIntervalSinceNow: interval)
+            if !window.isAllDay {
+                var attempts = 0
+                while attempts < 48 && !window.contains(next, calendar: calendar) {
+                    next = calendar.date(byAdding: .hour, value: 1, to: next) ?? next.addingTimeInterval(3600)
+                    attempts += 1
+                }
+            }
         }
+        request.earliestBeginDate = next
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {

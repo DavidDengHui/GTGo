@@ -880,7 +880,7 @@ final class AppUpdateService: ObservableObject {
     }
 
     /// 检查公网到 Apple ID 服务是否通畅（收到任意 HTTP 响应即视为可达）。
-    private static func appleReachable() async -> Bool {
+    nonisolated static func appleReachable() async -> Bool {
         for string in ["https://gsa.apple.com/", "https://appleid.apple.com/"] {
             guard let url = URL(string: string) else { continue }
             var request = URLRequest(url: url)

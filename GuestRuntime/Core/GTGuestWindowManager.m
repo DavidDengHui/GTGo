@@ -698,6 +698,8 @@ static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertAc
 @property (nonatomic, assign) CGFloat dockCenterY;
 @property (nonatomic, assign) CGFloat dockExpandedHeight;
 @property (nonatomic, assign) NSInteger dockPanMode;
+@property (nonatomic, assign) BOOL dockHiding;
+@property (nonatomic, assign) NSInteger dockHideGeneration;
 @property (nonatomic, assign) NSInteger dockPanStartSide;
 @property (nonatomic, assign) CGFloat dockPanStartCenterY;
 @property (nonatomic, assign) CGRect dockPanStartFrame;
@@ -718,6 +720,7 @@ static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertAc
 - (void)applyDockWidth:(CGFloat)width height:(CGFloat)height x:(CGFloat)x centerY:(CGFloat)centerY;
 - (CGRect)dockAnchorRectForContainer:(NSString *)container inView:(UIView *)view;
 - (void)presentDockController:(GTGuestWindowController *)controller;
+- (CGAffineTransform)dockEdgeHideTransformForView:(UIView *)dock;
 @end
 
 @implementation GTGuestWindowManager
@@ -739,6 +742,8 @@ static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertAc
         _dockCollapsed = NO;
         _dockAutoCollapseScheduled = NO;
         _dockSide = 1;
+        _dockHiding = NO;
+        _dockHideGeneration = 0;
         _dockCenterY = 0;
         _dockExpandedHeight = 147.0;
         [[NSNotificationCenter defaultCenter] addObserver:self
@@ -996,6 +1001,15 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
     [window bringSubviewToFront:self.dockView];
 }
 
+- (CGAffineTransform)dockEdgeHideTransformForView:(UIView *)dock {
+    if (!dock || CGRectIsEmpty(dock.bounds)) return CGAffineTransformIdentity;
+    CGRect frame = dock.frame;
+    CGPoint center = CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame));
+    CGFloat edgeX = self.dockSide == 1 ? CGRectGetMaxX(frame) : CGRectGetMinX(frame);
+    CGAffineTransform translation = CGAffineTransformMakeTranslation(edgeX - center.x, 0.0);
+    return CGAffineTransformScale(translation, 0.08, 0.16);
+}
+
 - (void)layoutDockAnimated:(BOOL)animated {
     UIWindow *window = [self dockHostWindow];
     if (!window || !self.dockView) return;
@@ -1029,11 +1043,47 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
         if (controller) [ordered addObject:controller];
     }
     if (ordered.count == 0) {
-        [self.dockView removeFromSuperview];
-        self.dockView = nil;
-        self.dockStack = nil;
-        [self.dockButtons removeAllObjects];
+        if (!self.dockView) {
+            [self.dockButtons removeAllObjects];
+            return;
+        }
+        if (self.dockHiding) return;
+        if (!self.dockView.superview) {
+            [self.dockView removeFromSuperview];
+            self.dockView = nil;
+            self.dockStack = nil;
+            [self.dockButtons removeAllObjects];
+            return;
+        }
+        self.dockHiding = YES;
+        NSInteger generation = ++self.dockHideGeneration;
+        UIView *dock = self.dockView;
+        dock.userInteractionEnabled = NO;
+        __weak typeof(self) weakSelf = self;
+        [UIView animateWithDuration:0.22 delay:0
+                            options:UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionBeginFromCurrentState
+                         animations:^{
+            dock.transform = [weakSelf dockEdgeHideTransformForView:dock];
+            dock.alpha = 0.0;
+        } completion:^(BOOL finished) {
+            if (weakSelf.dockHideGeneration != generation) return;
+            weakSelf.dockHiding = NO;
+            if (weakSelf.dockView == dock) {
+                [dock removeFromSuperview];
+                weakSelf.dockView = nil;
+                weakSelf.dockStack = nil;
+                [weakSelf.dockButtons removeAllObjects];
+            }
+        }];
         return;
+    }
+    if (self.dockHiding || self.dockView.transform.a != 1.0 || self.dockView.transform.d != 1.0 || self.dockView.alpha < 0.01) {
+        self.dockHideGeneration += 1;
+        self.dockHiding = NO;
+        [self.dockView.layer removeAllAnimations];
+        self.dockView.transform = CGAffineTransformIdentity;
+        self.dockView.alpha = 1.0;
+        self.dockView.userInteractionEnabled = YES;
     }
     if (!self.dockView) {
         GTGuestDockEffectView *blur = [[GTGuestDockEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterial]];
@@ -2457,14 +2507,13 @@ API_AVAILABLE(ios(16.0))
     _closing = YES;
     __weak typeof(self) weakSelf = self;
     self.dockAnimating = NO;
-    CGRect anchor = [self gtCurrentDockAnchorRect];
-    CGAffineTransform target = [self gtDockTransformForAnchor:anchor];
+    CGAffineTransform target = CGAffineTransformScale(CGAffineTransformIdentity, 0.10, 0.10);
     self.windowView.layer.zPosition = 10;
     [UIView animateWithDuration:0.24 delay:0
                         options:UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionBeginFromCurrentState
                      animations:^{
         weakSelf.windowView.transform = target;
-        weakSelf.windowView.alpha = 0.08;
+        weakSelf.windowView.alpha = 0.0;
     } completion:^(BOOL finished) {
         weakSelf.windowView.transform = CGAffineTransformIdentity;
         weakSelf.windowView.alpha = 1.0;

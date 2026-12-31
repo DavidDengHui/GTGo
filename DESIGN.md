@@ -106,6 +106,12 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.27.1 关闭/Dock 动画与整点自动续签
+
+- `GTGuestWindowManager.m`：`closeWindow` 从 Dock 锚点缩回改为向窗口自身中心缩放淡出（`CGAffineTransformScale(identity, 0.10, 0.10)` + alpha 0）；`refreshDock` 在无子应用时不再立即移除 Dock，而是按当前贴边方向以边缘中点为锚点缩放淡出（0.22s，结合 `dockHideGeneration` 取消过期完成回调），新子应用出现时取消隐藏动画并重置 Dock 状态。
+- `SideloadManager` 自动续签改为应用存活期间每小时整点探测：`scheduleNextHourlyProbe` 用一次性 Timer 对齐下一个整点并在触发后续排；`performHourlyAutoRenewProbe` 依次检查自动续签/定时开关、自定义时间窗与间隔（`lastScheduledRun`）、当天无成功续期日志（动作含续签、更新描述文件或重签并安装，手动/自动均计入）、经典配对与账号、到期/定时/已安装扩展/自续签目标、`AppUpdateService.appleReachable()`、`LocalLoopback.hasUsableInterface` 与 `NetworkStatus.probe` 回环连通；全部满足时以静默模式续期，抑制本地通知并隐藏忙碌遮罩/状态与错误提示，只写入续签日志。任一条件不满足跳过本次；当天成功一次后不再探测。`handleForeground` 不再直接补续签；`BGAppRefreshTask` 调度对齐整点并复用同一探测逻辑作系统唤醒兜底。
+- 验证：Debug 编译通过；真机自动续期条件与窗口/Dock 动画手感待验收。
+
 ### 6.27.0 深链 appsettings/settings 与子应用窗口动画
 
 - `GTGoApp.handleOpenURL` 新增 `settings` / `appsettings` / `app-settings` 分支：`appsettings` 默认调用 `PermissionSettingsRouter.open()` 精准打开系统设置 GT Go 权限页；`settings` 切换到应用内设置 Tab；`?panel=permissions`/`permissions=1`/`panel=1` 等参数或路径包含 permission 时打开设置页并通过 `AppRouter.pendingPermissionSheet` 弹出 `PermissionSheetView`。命中后立即 return，不落入子应用启动目标。
