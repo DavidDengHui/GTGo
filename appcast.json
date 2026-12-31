@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.29.1-beta.244",
+              "buildVersion": "244",
+              "date": "2026-12-31T12:50:00Z",
+              "size": 7391863,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.29.1-beta.244/GTGo-beta-6.29.1-244.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.29.1-beta.244/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 子应用安装或覆盖成功后自动终止该 Bundle ID 正在运行的小窗子应用进程，避免停留在旧版本窗口。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.29.0-beta.243",
               "buildVersion": "243",
               "date": "2026-12-31T12:25:00Z",
