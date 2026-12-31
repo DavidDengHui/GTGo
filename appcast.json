@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.27.1-beta.240",
+              "buildVersion": "240",
+              "date": "2026-12-31T09:28:00Z",
+              "size": 7382143,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.27.1-beta.240/GTGo-beta-6.27.1-240.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.27.1-beta.240/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 关闭子应用改为向窗口中心缩小淡出；Dock 无子应用时向所在边缘缩小消失。\n- 自动续签改为应用存活期间每小时整点探测：设定时间满足、当天无成功续期日志、Apple ID 网络可达、回环通道可用时后台静默续期，仅记录日志不弹提示；当天成功后（手动或自动）不再探测。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.27.0-beta.239",
               "buildVersion": "239",
               "date": "2026-12-31T08:41:00Z",
