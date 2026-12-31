@@ -32,10 +32,6 @@ struct SettingsDashboardView: View {
                 restartSection
             }
             featureSection
-            if pairingEntryEnabled {
-                pairingSection
-            }
-            appearanceSection
 
             Section("关于") {
                 CompatLabeledContent("应用", value: "GT Go")
@@ -88,6 +84,10 @@ struct SettingsDashboardView: View {
                 router.showDevicePairing = false
                 if pairingEntryEnabled { showPairingSheet = true }
             }
+            if router.pendingPermissionSheet {
+                router.pendingPermissionSheet = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { showPermissionSheet = true }
+            }
             if let pending = router.pendingSettingsTab {
                 router.pendingSettingsTab = nil
                 settingsTab = pending
@@ -137,6 +137,11 @@ struct SettingsDashboardView: View {
             guard show else { return }
             router.showDevicePairing = false
             if pairingEntryEnabled { showPairingSheet = true }
+        }
+        .compatOnChange(of: router.pendingPermissionSheet) { _, pending in
+            guard pending else { return }
+            router.pendingPermissionSheet = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { showPermissionSheet = true }
         }
         .compatNavigationDestination(isPresented: $showShortcutMenu) {
             ShortcutMenuSettingsView()
@@ -193,32 +198,6 @@ struct SettingsDashboardView: View {
         let location = tabFlags[.location] ?? AppTab.location.isEnabled()
         let sideload = tabFlags[.sideload] ?? AppTab.sideload.isEnabled()
         return location || sideload
-    }
-
-    private var pairingSection: some View {
-        Section {
-            Button {
-                showPairingSheet = true
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "link.badge.plus")
-                        .frame(width: 26)
-                        .foregroundStyle(Theme.accent)
-                    Text("设备配对")
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    Text(blinkModel.pairing.supportsDirectLink ? "已配对" : (blinkModel.pairing.hasPairing ? "需经典配对" : "未配对"))
-                        .foregroundStyle(.secondary)
-                    rowChevron
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        } header: {
-            Text("设备")
-        } footer: {
-            Text("位置与侧载共用经典配对，直连不占 VPN。")
-        }
     }
 
     // MARK: - 重启入口
@@ -311,30 +290,47 @@ struct SettingsDashboardView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-        } header: {
-            Text("功能")
-        } footer: {
-            Text("点箭头置顶，点行进入设置；修改后重启。")
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private var appearanceSection: some View {
-        Section {
-            if #available(iOS 16.0, *) {
-                Picker(selection: $appearance.mode) {
-                    ForEach(AppAppearanceMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
+            if pairingEntryEnabled {
+                Button {
+                    showPairingSheet = true
                 } label: {
-                    Label("色彩模式", systemImage: "circle.lefthalf.filled")
+                    HStack(spacing: 12) {
+                        Color.clear
+                            .frame(width: 44, height: 28)
+                        Image(systemName: "link.badge.plus")
+                            .frame(width: 26)
+                            .foregroundStyle(Theme.accent)
+                        Text("设备配对")
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        Text(blinkModel.pairing.supportsDirectLink ? "已配对" : (blinkModel.pairing.hasPairing ? "需经典配对" : "未配对"))
+                            .foregroundStyle(.secondary)
+                        rowChevron
+                    }
+                    .contentShape(Rectangle())
                 }
-                .pickerStyle(.menu)
-                .accessibilityIdentifier("appearancePicker")
-            } else {
-                HStack {
-                    Label("色彩模式", systemImage: "circle.lefthalf.filled")
-                    Spacer()
+                .buttonStyle(.plain)
+            }
+            HStack(spacing: 12) {
+                Color.clear
+                    .frame(width: 44, height: 28)
+                Image(systemName: "circle.lefthalf.filled")
+                    .frame(width: 26)
+                    .foregroundStyle(Theme.accent)
+                Text("色彩模式")
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                if #available(iOS 16.0, *) {
+                    Picker("色彩模式", selection: $appearance.mode) {
+                        ForEach(AppAppearanceMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .fixedSize()
+                    .accessibilityIdentifier("appearancePicker")
+                } else {
                     Menu {
                         ForEach(AppAppearanceMode.allCases) { mode in
                             Button {
@@ -357,9 +353,10 @@ struct SettingsDashboardView: View {
                 }
             }
         } header: {
-            Text("外观")
+            Text("功能")
         } footer: {
-            Text("修改后立即生效。")
+            Text("点箭头置顶，点行进入设置；修改后重启。")
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

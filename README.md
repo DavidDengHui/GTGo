@@ -124,7 +124,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.26.9-beta.238（Build 238，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.27.0-beta.239（Build 239，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.27.0 深链与子应用窗口动画：新增 `gtgo://appsettings`（及 `app-settings` 别名，忽略 query/大小写）由宿主调用 `PermissionSettingsRouter.open()` 精准打开 iOS 设置内 GT Go 权限页；新增 `gtgo://settings` 打开应用内设置页，并支持 `?panel=permissions`（或 permissions/panel 等参数）直接弹出应用权限抽屉。子应用窗口新增 Dock 图标锚点过渡动画：Dock 切换时当前窗口缩到 Dock 图标、目标窗口从 Dock 放大到原窗口；最小化缩到 Dock，恢复从 Dock 放大，关闭窗口缩回 Dock 后退出。验证：Debug 编译通过；设置页「设备配对」与「色彩模式」并入「功能」分组，位于「应用快捷菜单」下方，不再单独分块。验证：Debug 编译通过。
 
 6.26.9 残留大小与缓存清理统一：真机应用扫描合并后调用 `measureInstalledAppSizes` 统计应用与残留数据容器体积，修复残留数据「占用未知」；本机应用「缓存清理」改用与存储空间相同的 `DeviceStorageService.scanCaches`，统一覆盖已安装应用、应用扩展与残留容器并跳过 GT Go，缓存项支持扩展标记。验证：Debug 编译通过。
 

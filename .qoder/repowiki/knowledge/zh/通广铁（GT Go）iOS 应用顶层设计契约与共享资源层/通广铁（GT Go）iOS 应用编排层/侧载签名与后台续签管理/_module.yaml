@@ -6,16 +6,12 @@ scope:
 source_files: []
 depends_on: []
 related_to:
-    - path: data_services
-      reason: SideloadManager 调用 ZipWriter.zip 打包应用 bundle，并调用 AppContainerIndex.register 注册已安装应用容器。
     - path: share_extension
-      reason: 分享扩展写入 App Group 的 ShareInbox 目录与待处理目标请求，主应用 Sideload 的 SharedInbox 读取该目录并完成导入。
-    - path: vendor_idevice
-      reason: SideloadDeviceEngine 导入 idevice 并调用 afc_* 系列 C 接口向设备写入 IPA 完成侧载。
+      reason: share_extension 的 ShareViewController 把分享内容写入 App Group 的 ShareInbox 目录，由 sideload_features 的 SharedInbox.swift 读取并导入处理。
+    - path: vendor_sidesign/side_sign
+      reason: SideloadSigningService/SideloadManager/SideloadStore 均 import SideSign，用其引擎完成 IPA 重签名与 Apple 认证。
     - path: file_features/subapps
-      reason: Sideload 与 SubApps 共用 SharedInbox 共享收件箱与 SubAppInstallChoiceRequest 完成子应用转交、安装模式选择与目标同步。
-    - path: vendor_sidesign
-      reason: SideloadSigningService 导入 SideSign 并调用其重签与 GSA 认证能力，SideSign 包聚合 CodeSignKit/GSACryptoKit/AnisetteKit/libdeflate。
+      reason: SubAppRuntime 调用 SideloadManager.shared.activeAccount/ensureGuestSigningCertificate 取签名材料，SubAppManager 读 SideloadStore.ipaURL 与 SideloadManager.shared.library。
 kk_module_id: 00275544-bf7d-47b2-8046-9a66f9c231bd
 kk_ordinal: 3
 kk_cards:

@@ -106,6 +106,16 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.27.0 深链 appsettings/settings 与子应用窗口动画
+
+- `GTGoApp.handleOpenURL` 新增 `settings` / `appsettings` / `app-settings` 分支：`appsettings` 默认调用 `PermissionSettingsRouter.open()` 精准打开系统设置 GT Go 权限页；`settings` 切换到应用内设置 Tab；`?panel=permissions`/`permissions=1`/`panel=1` 等参数或路径包含 permission 时打开设置页并通过 `AppRouter.pendingPermissionSheet` 弹出 `PermissionSheetView`。命中后立即 return，不落入子应用启动目标。
+- `SettingsDashboardView` 监听 `router.pendingPermissionSheet` 并弹出权限抽屉。
+- `GTGuestWindowManager.m`：新增 `dockAnchorRectForContainer:inView:` 计算 Dock 按钮锚点；`minimizeToDockAnimatedWithCompletion:` / `animateGrowFromDockWithCompletion:` 使用 transform+alpha 实现缩到 Dock 与从 Dock 放大；Dock 点击切换应用时当前窗口缩回并隐藏、目标窗口从 Dock 放大或恢复居中/最大化窗口；`minimizeWindow` 与 `closeWindow` 增加过渡动画（`closeWindowImmediately` 用于独占切换不阻塞重启）；`closeWindowForContainer`/`dockMinimizeAllTapped` 复用动画。
+- `SettingsDashboardView`：移除独立「设备」与「外观」Section，将「设备配对」行与「色彩模式」Picker 行并入「功能」分组，排列在「应用快捷菜单」行下方，保持行样式与图标对齐。
+- 验证：Debug 编译通过；真机深链与窗口动画手感待验收。
+
+
+
 ### 6.26.9 残留大小统计与缓存清理统一
 
 - 真机 `refreshInstalledApps`：合并安装应用与残留数据后调用 `measureInstalledAppSizes` 统计每个应用/残留容器体积并写回 `usageBytes`，修复残留数据与已安装应用「占用未知」。

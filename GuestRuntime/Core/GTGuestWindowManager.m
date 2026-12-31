@@ -71,13 +71,17 @@ static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertAc
 @property (nonatomic, assign) BOOL completed;
 @property (nonatomic, assign) BOOL closing;
 @property (nonatomic, assign) BOOL focused;
+@property (nonatomic, assign) BOOL dockAnimating;
 - (instancetype)initWithDisplayName:(NSString *)displayName
                   bundleFolderName:(NSString *)bundleFolderName
                containerFolderName:(NSString *)containerFolderName
                           homePath:(NSString *)homePath;
 - (void)presentFromHostViewController:(UIViewController *)host;
 - (void)closeWindow;
+- (void)closeWindowImmediately;
 - (void)minimizeWindow;
+- (void)minimizeToDockAnimatedWithCompletion:(void (^ _Nullable)(void))completion;
+- (void)animateGrowFromDockWithCompletion:(void (^ _Nullable)(void))completion;
 - (void)minimizeWindowPiP;
 - (void)unminimizeWindowPiP;
 - (void)togglePiPMode;
@@ -712,6 +716,8 @@ static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertAc
 - (void)handleDockTap:(UITapGestureRecognizer *)gesture;
 - (void)layoutDockAnimated:(BOOL)animated;
 - (void)applyDockWidth:(CGFloat)width height:(CGFloat)height x:(CGFloat)x centerY:(CGFloat)centerY;
+- (CGRect)dockAnchorRectForContainer:(NSString *)container inView:(UIView *)view;
+- (void)presentDockController:(GTGuestWindowController *)controller;
 @end
 
 @implementation GTGuestWindowManager
@@ -836,6 +842,46 @@ static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertAc
 - (UIWindow *)dockHostWindow {
     UIWindow *overlay = [self guestOverlayWindow];
     return overlay ?: [self keyWindow];
+}
+
+- (CGRect)dockAnchorRectForContainer:(NSString *)container inView:(UIView *)view {
+    if (!view) return CGRectZero;
+    if (!self.dockCollapsed) {
+        UIButton *button = container.length ? self.dockButtons[container] : nil;
+        if (button && button.window) {
+            CGRect rect = [button convertRect:button.bounds toView:view];
+            if (!CGRectIsEmpty(rect) && rect.size.width > 1.0 && rect.size.height > 1.0 &&
+                isfinite(rect.origin.x) && isfinite(rect.origin.y)) {
+                return rect;
+            }
+        }
+    }
+    if (self.dockView && self.dockView.window) {
+        CGRect rect = [self.dockView convertRect:self.dockView.bounds toView:view];
+        if (!CGRectIsEmpty(rect) && rect.size.width > 1.0 && rect.size.height > 1.0) {
+            return rect;
+        }
+    }
+    CGRect bounds = view.bounds;
+    CGFloat width = 38.0;
+    CGFloat height = 38.0;
+    CGFloat x = self.dockSide == 1 ? bounds.size.width - width - 4.0 : 4.0;
+    return CGRectMake(x, CGRectGetMidY(bounds) - height / 2.0, width, height);
+}
+
+- (void)presentDockController:(GTGuestWindowController *)target {
+    if (!target || self.controllers[target.containerFolderName] != target) return;
+    if (target.view.hidden) {
+        target.view.hidden = NO;
+        [self focusWindowController:target];
+        [target animateGrowFromDockWithCompletion:nil];
+    } else if (!target.pipMode) {
+        [self focusWindowController:target];
+        [target animateGrowFromDockWithCompletion:nil];
+    } else {
+        [self bringWindowToFrontForContainer:target.containerFolderName];
+    }
+    [self refreshDock];
 }
 
 - (void)removeController:(GTGuestWindowController *)controller {
@@ -1248,7 +1294,26 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
 - (void)dockButtonTapped:(UIButton *)sender {
     NSString *container = sender.accessibilityIdentifier;
     if (!container.length) return;
-    [self bringWindowToFrontForContainer:container];
+    GTGuestWindowController *target = self.controllers[container];
+    if (!target) return;
+    GTGuestWindowController *current = self.focusedController;
+    if (current == target) {
+        [self bringWindowToFrontForContainer:container];
+        return;
+    }
+    if (current && !current.view.hidden && !current.pipMode && !current.dockAnimating) {
+        if (!target.view.hidden && !target.pipMode) {
+            target.view.hidden = YES;
+        }
+        __weak typeof(self) weakSelf = self;
+        [current minimizeToDockAnimatedWithCompletion:^{
+            current.view.hidden = YES;
+            [weakSelf windowControllerDidMinimize:current];
+            [weakSelf presentDockController:target];
+        }];
+        return;
+    }
+    [self presentDockController:target];
 }
 
 - (void)dockButtonLongPressed:(UILongPressGestureRecognizer *)gesture {
@@ -2204,11 +2269,94 @@ API_AVAILABLE(ios(16.0))
     }
 }
 
+- (CGFloat)gtDockShrinkScaleForAnchor:(CGRect)anchor {
+    CGRect frame = self.windowView.frame;
+    if (CGRectIsEmpty(anchor) || frame.size.width < 2.0 || frame.size.height < 2.0) return 0.14;
+    CGFloat sx = anchor.size.width / frame.size.width;
+    CGFloat sy = anchor.size.height / frame.size.height;
+    return MAX(0.10, MIN(0.24, MIN(sx, sy)));
+}
+
+- (CGAffineTransform)gtDockTransformForAnchor:(CGRect)anchor {
+    CGRect frame = self.windowView.frame;
+    if (CGRectIsEmpty(anchor) || CGRectIsEmpty(frame)) return CGAffineTransformIdentity;
+    CGFloat scale = [self gtDockShrinkScaleForAnchor:anchor];
+    CGPoint windowCenter = CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame));
+    CGPoint anchorCenter = CGPointMake(CGRectGetMidX(anchor), CGRectGetMidY(anchor));
+    CGAffineTransform translation = CGAffineTransformMakeTranslation(anchorCenter.x - windowCenter.x,
+                                                                      anchorCenter.y - windowCenter.y);
+    return CGAffineTransformScale(translation, scale, scale);
+}
+
+- (CGRect)gtCurrentDockAnchorRect {
+    return [[GTGuestWindowManager shared] dockAnchorRectForContainer:_containerFolderName inView:self.view];
+}
+
+- (void)animateGrowFromDockWithCompletion:(void (^)(void))completion {
+    if (_pipMode || !self.windowView) {
+        self.view.hidden = NO;
+        if (completion) completion();
+        return;
+    }
+    self.dockAnimating = YES;
+    self.view.hidden = NO;
+    [self.view layoutIfNeeded];
+    CGRect anchor = [self gtCurrentDockAnchorRect];
+    self.windowView.layer.zPosition = 10;
+    self.windowView.transform = [self gtDockTransformForAnchor:anchor];
+    self.windowView.alpha = 0.12;
+    __weak typeof(self) weakSelf = self;
+    [UIView animateWithDuration:0.30 delay:0
+         usingSpringWithDamping:0.86 initialSpringVelocity:0.2
+                        options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{
+        weakSelf.windowView.transform = CGAffineTransformIdentity;
+        weakSelf.windowView.alpha = 1.0;
+    } completion:^(BOOL finished) {
+        weakSelf.windowView.transform = CGAffineTransformIdentity;
+        weakSelf.windowView.alpha = 1.0;
+        weakSelf.windowView.layer.zPosition = 0;
+        weakSelf.dockAnimating = NO;
+        [weakSelf.view setNeedsLayout];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf updateSceneFrameIfNeeded];
+        });
+        if (completion) completion();
+    }];
+}
+
+- (void)minimizeToDockAnimatedWithCompletion:(void (^)(void))completion {
+    if (_pipMode || self.view.hidden || !self.windowView || !self.windowView.window || self.dockAnimating) {
+        if (completion) completion();
+        return;
+    }
+    self.dockAnimating = YES;
+    CGRect anchor = [self gtCurrentDockAnchorRect];
+    CGAffineTransform target = [self gtDockTransformForAnchor:anchor];
+    self.windowView.layer.zPosition = 10;
+    __weak typeof(self) weakSelf = self;
+    [UIView animateWithDuration:0.26 delay:0
+                        options:UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{
+        weakSelf.windowView.transform = target;
+        weakSelf.windowView.alpha = 0.10;
+    } completion:^(BOOL finished) {
+        weakSelf.windowView.transform = CGAffineTransformIdentity;
+        weakSelf.windowView.alpha = 1.0;
+        weakSelf.windowView.layer.zPosition = 0;
+        weakSelf.dockAnimating = NO;
+        if (completion) completion();
+    }];
+}
+
 - (void)minimizeWindow {
+    if (_pipMode || self.dockAnimating) return;
     [self focusSelf];
-    if (_pipMode) return;
-    self.view.hidden = YES;
-    [[GTGuestWindowManager shared] windowControllerDidMinimize:self];
+    __weak typeof(self) weakSelf = self;
+    [self minimizeToDockAnimatedWithCompletion:^{
+        weakSelf.view.hidden = YES;
+        [[GTGuestWindowManager shared] windowControllerDidMinimize:weakSelf];
+    }];
 }
 
 - (BOOL)isPseudoExclusiveMode {
@@ -2281,7 +2429,7 @@ API_AVAILABLE(ios(16.0))
     NSString *home = [_homePath copy];
     [self.closeButton setEnabled:NO];
     [self.fullscreenButton setEnabled:NO];
-    [self closeWindow];
+    [self closeWindowImmediately];
     dispatch_async(dispatch_get_main_queue(), ^{
         [GTGuestRuntime relaunchIntoGuestWithBundleName:bundle
                                     containerFolderName:container
@@ -2290,14 +2438,40 @@ API_AVAILABLE(ios(16.0))
     });
 }
 
-- (void)closeWindow {
-    [self focusSelf];
+- (void)closeWindowImmediately {
     if (_closing) return;
     _closing = YES;
     if (self.appSceneVC) {
         [self.appSceneVC terminate];
     }
     [self cleanupWindow];
+}
+
+- (void)closeWindow {
+    if (_closing) return;
+    if (self.view.hidden || _pipMode || self.dockAnimating || !self.windowView.window) {
+        [self closeWindowImmediately];
+        return;
+    }
+    [self focusSelf];
+    _closing = YES;
+    __weak typeof(self) weakSelf = self;
+    self.dockAnimating = NO;
+    CGRect anchor = [self gtCurrentDockAnchorRect];
+    CGAffineTransform target = [self gtDockTransformForAnchor:anchor];
+    self.windowView.layer.zPosition = 10;
+    [UIView animateWithDuration:0.24 delay:0
+                        options:UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{
+        weakSelf.windowView.transform = target;
+        weakSelf.windowView.alpha = 0.08;
+    } completion:^(BOOL finished) {
+        weakSelf.windowView.transform = CGAffineTransformIdentity;
+        weakSelf.windowView.alpha = 1.0;
+        weakSelf.windowView.layer.zPosition = 0;
+        if (weakSelf.appSceneVC) [weakSelf.appSceneVC terminate];
+        [weakSelf cleanupWindow];
+    }];
 }
 
 - (void)cleanupWindow {

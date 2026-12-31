@@ -7,7 +7,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: file_features/subapps
-      reason: 分享扩展读取共享目标列表并向 ShareInbox 写入 targetBundleID 请求，SubApps 通过 SubAppShareTargets.sync 发布目标供其选择。
+      reason: subapps 的 SubAppShareTargets 写入 App Group 的 ShareTargets 清单，share_extension 的 ShareViewController.loadTargets() 读取该清单渲染子应用接收目标并在选中后拉起子应用。
 kk_module_id: 7979c750-c0b8-4b23-99c8-b227ea9cdb8b
 kk_ordinal: 10
 kk_cards:

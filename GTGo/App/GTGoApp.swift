@@ -397,6 +397,18 @@ struct RootView: View {
                 blinkModel.pairing.notePairingLinkError("SideStore 配对无效，请重试。")
             }
             AppRouter.shared.goToDevicePairing()
+        case "settings", "appsettings", "app-settings", "app_settings":
+            if urlRequestsPermissionPanel(url) {
+                selectedTab = TabFeatureFlags.settingsTabTag
+                router.pendingPermissionSheet = true
+                return
+            }
+            if action == "settings" {
+                selectedTab = TabFeatureFlags.settingsTabTag
+                return
+            }
+            PermissionSettingsRouter.open()
+            return
         case "sideload":
             router.enqueue(.sideload)
         case "applist":
@@ -426,6 +438,25 @@ struct RootView: View {
         default:
             break
         }
+    }
+
+    private func urlRequestsPermissionPanel(_ url: URL) -> Bool {
+        let path = url.path.lowercased()
+        if path.contains("permission") { return true }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        for item in items {
+            let key = item.name.lowercased()
+            let value = (item.value ?? "").lowercased()
+            if ["permission", "permissions"].contains(key) {
+                return !["0", "false", "no", "off"].contains(value)
+            }
+            if ["panel", "sheet", "tab", "section", "view"].contains(key) {
+                if value.contains("permission") || value == "1" || value == "true" || value == "yes" {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     private func promptAccessIfNeeded() {

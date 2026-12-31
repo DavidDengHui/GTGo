@@ -8,10 +8,12 @@ scope:
 source_files: []
 depends_on: []
 related_to:
+    - path: location_features
+      reason: access_storage_settings 的 DevicePairingSheetView 使用 location_features 的 PairingService 展示配对状态与导入经典配对。
     - path: attendance_features
-      reason: AttendanceSettingsView 写入 AppStorage 键 hcm.tabPage/hcm.webUA/punch.mode，HCMWebViewPage 读取同键决定落页与 UA。
+      reason: AttendanceSettingsView 与 HCMWebViewPage/WeChatSessionSync 共用 hcm.webUA、hcm.tabPage、hcm.reuseWeChatSession、hcm.wechatContainerPath 等 UserDefaults 键。
     - path: sandbox
-      reason: access_storage_settings 的 Access 视图通过 hotd0g 诊断与沙箱访问状态接口调用 sandbox 暴露的沙箱逃逸服务。
+      reason: HotdogSupport.swift 调用 SandboxEscape.shared().setHotdogCarrierURL 与 probeHotdogService 完成 hotd0g 载体设置与服务诊断。
 kk_module_id: 4928fed5-f676-4715-b955-669bcf0b6736
 kk_ordinal: 2
 kk_cards:

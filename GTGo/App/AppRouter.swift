@@ -56,6 +56,8 @@ final class AppRouter: ObservableObject {
     @Published var navigateToSettingsTab = false
     /// 从位置页跳转设置 Tab 时，进一步推入位置设置页。
     @Published var pendingSettingsTab: AppTab?
+    /// 深链要求打开设置页后直接弹出权限抽屉面板。
+    @Published var pendingPermissionSheet = false
     private var lastExternal: (url: URL, at: Date)?
 
     private var launchResetWorkItem: DispatchWorkItem?

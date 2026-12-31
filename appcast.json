@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.27.0-beta.239",
+              "buildVersion": "239",
+              "date": "2026-12-31T08:41:00Z",
+              "size": 7379493,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.27.0-beta.239/GTGo-beta-6.27.0-239.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.27.0-beta.239/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 新增 gtgo://appsettings（app-settings 别名）由宿主精准打开系统设置内 GT Go 权限页；gtgo://settings 打开应用内设置，支持 ?panel=permissions 直接弹出权限抽屉。\n- 子应用窗口新增 Dock 锚点动画：Dock 切换应用缩小/放大、最小化缩回 Dock、点击 Dock 放大、关闭窗口缩回 Dock。\n- 设置页「设备配对」与「色彩模式」并入「功能」分组，位于「应用快捷菜单」下方。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.26.9-beta.238",
               "buildVersion": "238",
               "date": "2026-12-29T06:17:00Z",

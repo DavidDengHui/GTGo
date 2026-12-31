@@ -7,12 +7,9 @@ source_files: []
 depends_on: []
 related_to:
     - path: file_features/subapps
-      reason: SubAppRuntime 调用 GTGuestWindowManager.shared().launchGuest 启动子应用窗口，由内置运行时承载实际进程。
+      reason: SubAppRuntime 调用 GTGuestRuntime.prepareHostEnvironment/relaunchIntoGuest/prepareGuestBundle 与 GTGuestWindowManager.launchGuest 启动子应用运行时。
     - path: build
-      reason: scripts/build_guest_runtime.sh 编译 GuestRuntime 的 LiveContainer/litehook/TweakLoader 并生成 LiveProcess 扩展产物。
-similar_to:
-    - path: sandbox
-      reason: AppContainerIndex 与 WQContainerLabels 都以 MCM 容器路径推导应用名/Bundle ID，前者面向浏览显示，后者作为 C 层标签映射，用途不同。
+      reason: scripts/build_guest_runtime.sh 编译 GuestRuntime/TweakLoader、Core 并组装 LiveProcess appex 运行时产物。
 kk_module_id: 14ac6d95-e4ae-4783-8544-351d55c78620
 kk_ordinal: 11
 kk_cards:

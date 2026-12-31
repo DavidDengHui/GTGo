@@ -7,7 +7,9 @@ source_files: []
 depends_on: []
 related_to:
     - path: vendor_idevice
-      reason: LocationEngine 与 PairingService 导入 idevice 模块并调用 RSD/CoreDeviceProxy C ABI 下发坐标与配对。
+      reason: Location 的 DirectDeviceTunnel/PairingService/PairingStore 直接调用 idevice_start_session、idevice_from_fd、idevice_pairing_file_from_bytes 等 C ABI。
+    - path: attendance_features
+      reason: attendance_features 的 WeChatJSBridge 读取 UserDefaults 键 fakeLocation.favorites 收藏与打卡地点，该键由 location_features 的 BlinkModel.favorites 写入。
 kk_module_id: 6d488b33-ef43-481c-b4c5-104f2c7bd8c9
 kk_ordinal: 7
 kk_cards:
