@@ -11,6 +11,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (BOOL)hasActiveWindowForContainer:(NSString *)containerFolderName;
 
+/// 关闭指定子应用窗口并终止其运行进程（按数据容器目录名标识）。
+- (void)closeWindowForContainer:(NSString *)containerFolderName;
+
 /// 启动或激活小窗口。completion 在主线程回调；失败时返回错误。
 - (void)launchGuestWithDisplayName:(NSString *)displayName
                   bundleFolderName:(NSString *)bundleFolderName

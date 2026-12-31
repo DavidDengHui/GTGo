@@ -710,7 +710,6 @@ static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertAc
 - (GTGuestWindowController *)frontmostVisibleController;
 - (void)refreshDock;
 - (void)bringWindowToFrontForContainer:(NSString *)containerFolderName;
-- (void)closeWindowForContainer:(NSString *)containerFolderName;
 - (BOOL)anyPseudoExclusiveWindow;
 - (GTGuestWindowController *)frontmostWindowController;
 - (void)dockMinimizeAllTapped;

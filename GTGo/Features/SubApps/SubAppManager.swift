@@ -69,6 +69,15 @@ final class SubAppManager: ObservableObject {
         return candidate
     }
 
+    /// 安装完成后结束对应 Bundle ID 正在运行的子应用进程，避免继续停留在旧版本窗口。
+    func terminateRunningSubApp(bundleIdentifier: String) {
+        let target = bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { return }
+        for app in apps where app.bundleIdentifier.caseInsensitiveCompare(target) == .orderedSame {
+            GTGuestWindowManager.shared().closeWindow(forContainer: app.dataFolderName)
+        }
+    }
+
     /// 从 IPA 书库把指定安装包安装为子应用（默认保留原始 Bundle ID，不走 Apple ID 重签）。
     @discardableResult
     func install(itemIDs: [UUID],
@@ -132,6 +141,7 @@ final class SubAppManager: ObservableObject {
                 }
                 try SubAppStore.save(apps)
                 publishShareTargets()
+                terminateRunningSubApp(bundleIdentifier: record.bundleIdentifier)
                 // 已通过子应用方式安装：从独立应用（IPA 书库）移除，避免误点再次独立安装占用 Apple ID 名额。
                 if SideloadManager.shared.library.contains(where: { $0.id == item.id }) {
                     SideloadManager.shared.deleteIPA(item)
@@ -192,6 +202,7 @@ final class SubAppManager: ObservableObject {
             }
             try SubAppStore.save(apps)
             publishShareTargets()
+            terminateRunningSubApp(bundleIdentifier: record.bundleIdentifier)
             statusMessage = "已安装 \(record.name) \(record.versionDisplay)"
             return true
         } catch {

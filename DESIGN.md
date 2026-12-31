@@ -106,6 +106,12 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.29.1 子应用安装后结束运行进程
+
+- `GTGuestWindowManager.h` 暴露 `closeWindowForContainer:`；`SubAppManager` 新增 `terminateRunningSubApp(bundleIdentifier:)`，按安装记录的 Bundle ID 找到对应 `dataFolderName` 并调用窗口管理器关闭窗口（`closeWindow` → `AppSceneViewController.terminate` 发送 SIGTERM/SIGKILL）。
+- `SubAppManager.install(itemIDs:duplicateMode:bundleIdentifierOverride:)` 与 `install(ipaURL:nameHint:duplicateMode:)` 在记录保存与分享目标同步后调用 `terminateRunningSubApp(bundleIdentifier: record.bundleIdentifier)`，覆盖更新和新装后立即结束该 Bundle ID 的运行中子应用。
+- 验证：Debug 编译与 Release IPA 打包通过。
+
 ### 6.29.0 安装深链选项、液态玻璃包名弹窗与遮罩修复
 
 - `GTGoApp.handleOpenURL` 的 `install`/`installipa` 分支解析 `URLComponents.queryItems`（键名小写并去掉 `-`/`_`）：`url`/`link`/`ipa` 取直链；`type`/`installType`/`mode`/`target`/`kind` 支持 `independent`/`standalone`/`app`/`独立应用` 与 `subapp`/`sub`/`子应用`；`bundleId`/`bundle-id`/`bundle`/`bid`/`appId`/`package`/`包名` 取包名。先切侧载页并 `router.enqueue(.sideload)`，再用 `importIPAFromLink(link, autoInstall: false)` 下载解析入库并捕获错误弹窗提示。指定 `type=subapp` 时直接 `SubAppManager.install(itemIDs:duplicateMode:.overwrite,bundleIdentifierOverride:)`，不弹安装方式抽屉；指定 `type=independent` 时直接 `scheduleAutoInstall(bundleIDOverride:forceBundleIDConfirmation:)`，不弹抽屉且指定包名时跳过包名确认；无 `type` 时 `requestInstallChoice` 弹安装方式抽屉，未指定包名则强制包名确认（已指定则携带到选择结果中跳过确认），即未指定参数时全部手动确认。
