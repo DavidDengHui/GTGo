@@ -366,14 +366,23 @@ struct RootView: View {
             switchToTab(.location)
             blinkModel.handleOpenURL(url)
         case "pairingfile":
-            let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-            if let raw = components?.queryItems?.first(where: { $0.name.lowercased() == "data" })?.value,
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            if let raw = deepLinkQueryValue(items, keys: ["data", "pairing"]),
                let data = PairingService.decodePairingBase64(raw) {
                 _ = blinkModel.pairing.acceptSideStorePairingData(data)
-            } else {
-                blinkModel.pairing.notePairingLinkError("SideStore 配对无效，请重试。")
+                AppRouter.shared.goToDevicePairing()
+                return
             }
+            let wantsExport = deepLinkQueryValue(items, keys: ["callback", "x-success", "x-error", "type", "kind", "format"]) != nil
+                || deepLinkQueryValue(items, keys: ["action"])?.lowercased() == "export"
+            if wantsExport {
+                handlePairingExport(url)
+                return
+            }
+            blinkModel.pairing.notePairingLinkError("SideStore 配对无效，请重试。")
             AppRouter.shared.goToDevicePairing()
+        case "exportpairing", "pairingexport", "getpairing", "pairing":
+            handlePairingExport(url)
         case "settings", "appsettings", "app-settings", "app_settings":
             if urlRequestsPermissionPanel(url) {
                 selectedTab = TabFeatureFlags.settingsTabTag
@@ -484,6 +493,73 @@ struct RootView: View {
         if ["subapp", "sub", "子应用", "子"].contains(value) { return .subApp }
         if ["independent", "standalone", "app", "独立应用", "独立"].contains(value) { return .independent }
         return nil
+    }
+
+    private func deepLinkPairingExportKind(_ items: [URLQueryItem]) -> PairingExportKind {
+        guard let raw = deepLinkQueryValue(items, keys: ["type", "kind", "format", "pairingType", "pairing-type"]) else {
+            return .all
+        }
+        let value = deepLinkNormalizedQueryKey(raw)
+        if ["classic", "lockdown", "classicpairing", "经典", "经典配对"].contains(value) {
+            return .classic
+        }
+        if ["rp", "rppairing", "remote", "remotepairing", "远程", "远程配对", "rp配对"].contains(value) {
+            return .remote
+        }
+        return .all
+    }
+
+    private func deepLinkAppendingQueryItems(_ items: [URLQueryItem], to url: URL) -> URL? {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        var query = components.percentEncodedQuery ?? ""
+        for item in items {
+            let name = item.name.addingPercentEncoding(withAllowedCharacters: unreserved) ?? item.name
+            let value = (item.value ?? "").addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
+            query += (query.isEmpty ? "" : "&") + "\(name)=\(value)"
+        }
+        components.percentEncodedQuery = query
+        return components.url
+    }
+
+    private func handlePairingExport(_ url: URL) {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let selection = deepLinkPairingExportKind(items)
+        let callbackRaw = deepLinkQueryValue(items, keys: ["x-success", "xsuccess", "callback", "callbackUrl", "callback-url", "return", "returnUrl", "return-url", "redirect", "redirectUrl"])
+        let errorCallbackRaw = deepLinkQueryValue(items, keys: ["x-error", "xerror", "errorCallback", "errorCallbackUrl"])
+        do {
+            let data = try PairingStore.exportData(for: selection)
+            if let callbackRaw, let callback = URL(string: callbackRaw),
+               let target = deepLinkAppendingQueryItems([
+                    URLQueryItem(name: "data", value: data.base64EncodedString()),
+                    URLQueryItem(name: "type", value: selection.rawValue),
+                    URLQueryItem(name: "filename", value: selection.fileName)
+               ], to: callback) {
+                UIApplication.shared.open(target)
+                return
+            }
+            let fileURL = try PairingStore.writeExportFile(for: selection)
+            model.share = SharePayload(urls: [fileURL])
+        } catch {
+            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            if let errorCallbackRaw, let callback = URL(string: errorCallbackRaw),
+               let target = deepLinkAppendingQueryItems([
+                    URLQueryItem(name: "error", value: "pairing_export_failed"),
+                    URLQueryItem(name: "message", value: message)
+               ], to: callback) {
+                UIApplication.shared.open(target)
+                return
+            }
+            if let callbackRaw, let callback = URL(string: callbackRaw),
+               let target = deepLinkAppendingQueryItems([
+                    URLQueryItem(name: "error", value: message),
+                    URLQueryItem(name: "error-message", value: message)
+               ], to: callback) {
+                UIApplication.shared.open(target)
+                return
+            }
+            model.alert = AlertPayload(title: "导出配对失败", message: message)
+        }
     }
 
     private func urlRequestsPermissionPanel(_ url: URL) -> Bool {

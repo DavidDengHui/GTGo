@@ -44,6 +44,42 @@ struct PairingFileKind: Equatable, Sendable {
     }
 }
 
+enum PairingExportKind: String, CaseIterable, Sendable {
+    case classic
+    case remote
+    case all
+
+    var title: String {
+        switch self {
+        case .classic: return "经典配对"
+        case .remote: return "RPPairing"
+        case .all: return "完整配对文件"
+        }
+    }
+
+    var fileName: String {
+        switch self {
+        case .classic: return "classic_pairing_file.plist"
+        case .remote: return "rp_pairing_file.plist"
+        case .all: return "pairing_file.plist"
+        }
+    }
+}
+
+enum PairingExportError: LocalizedError {
+    case missing
+    case invalid
+    case unavailable(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .missing: return "尚未配对，无法导出。"
+        case .invalid: return "配对文件无效，无法导出。"
+        case .unavailable(let message): return message
+        }
+    }
+}
+
 enum PairingStore {
     static func fileURL() throws -> URL {
         try LocalStore.directory("Pairing").appendingPathComponent("rp_pairing_file.plist")
@@ -133,6 +169,59 @@ enum PairingStore {
 
     static func save(_ data: Data) throws {
         try LocalStore.write(data, to: fileURL())
+    }
+
+    static func exportData(for selection: PairingExportKind) throws -> Data {
+        guard exists(), let url = try? fileURL(),
+              let raw = try? Data(contentsOf: url), !raw.isEmpty else {
+            throw PairingExportError.missing
+        }
+        let kind = PairingFileKind.of(data: raw)
+        guard kind.isUsable else { throw PairingExportError.invalid }
+        switch selection {
+        case .all:
+            return raw
+        case .classic:
+            guard kind.hasLockdown else {
+                throw PairingExportError.unavailable("当前没有经典配对文件。")
+            }
+            guard let parsed = try? PropertyListSerialization.propertyList(from: raw, options: [], format: nil),
+                  var dict = parsed as? [String: Any] else {
+                throw PairingExportError.invalid
+            }
+            for key in ["public_key", "private_key", "identifier"] { dict.removeValue(forKey: key) }
+            guard !dict.isEmpty else { throw PairingExportError.invalid }
+            return try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
+        case .remote:
+            guard kind.hasRemotePairing else {
+                throw PairingExportError.unavailable("当前没有 RPPairing 配对文件。")
+            }
+            guard let parsed = try? PropertyListSerialization.propertyList(from: raw, options: [], format: nil),
+                  let dict = parsed as? [String: Any] else {
+                throw PairingExportError.invalid
+            }
+            var remote: [String: Any] = [:]
+            for key in ["public_key", "private_key", "identifier"] {
+                if let value = dict[key] { remote[key] = value }
+            }
+            guard remote.count == 3 else { throw PairingExportError.invalid }
+            return try PropertyListSerialization.data(fromPropertyList: remote, format: .xml, options: 0)
+        }
+    }
+
+    static func writeExportFile(for selection: PairingExportKind) throws -> URL {
+        let data = try exportData(for: selection)
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GTGoPairingExport", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete,
+                                                             .posixPermissions: 0o700])
+        let url = dir.appendingPathComponent(selection.fileName)
+        if FileManager.default.fileExists(atPath: url.path) {
+            try? FileManager.default.removeItem(at: url)
+        }
+        try data.write(to: url, options: [.atomic, .completeFileProtection])
+        return url
     }
 
     static func delete() {

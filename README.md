@@ -68,6 +68,7 @@
   - IPA 书库：导入 `.ipa`、解析 Bundle ID/版本/扩展、重签名安装、续签、删除；
   - 本机应用：真机经经典配对调用 installation_proxy 精准读取应用列表与安装信息（模拟器保留本地容器扫描用于界面验证），按 ProfileValidated/SignerIdentity/Entitlements/iTunesMetadata 与 LSApplicationProxy（teamID/signerOrganization/DSID）分类，并按渠道显示侧载签名账号、企业名称与商店 Apple ID/购买者 DSID；支持多选卸载与缓存清理；卸载应用经 Wi-Fi/热点本机回环直连 RSD 安装服务执行；
   - 账户应用查询：显示 Apple Developer 账户下的 App ID（主应用与扩展各占一个，包含未安装到本机的应用）及描述文件数量，可区分已安装/书库/未安装；没有关联描述文件的 App ID（例如随主应用安装的历史扩展 ID）即使本地显示已安装也支持长按注销；免费账号最多 10 个 App ID，约一周后过期，同包名会复用已有 App ID 不重复占用；
+  - 配对文件导出与深链获取：设备配对页新增「导出配对文件…」（经典 / RPPairing / 完整文件）；`gtgo://exportpairing?type=classic|rp|all&x-success=<回调URL>`（别名 `pairingexport`、`getpairing`、`pairing`，也支持 `pairingfile` 无 data 时带回调/type）通过回调追加 `data=<Base64>`、`type`、`filename` 返回配对数据；未提供回调时弹出系统分享面板导出文件；
   - URL 安装深链：`gtgo://install?url=<IPA 直链>`（别名 `installipa`），可选 `type=independent|subapp`（指定独立应用/子应用时跳过安装方式抽屉）与 `bundleId=<Bundle ID>`（指定包名时跳过包名确认弹窗）；参数名支持 `url`/`link`/`ipa`、`type`/`installType`/`mode` 等别名，均未指定时全部手动确认；下载内容为网页或不是有效 IPA 时弹窗提示；
   - 指定应用续签：深链 `gtgo://renew?bundleId=com.example.app`、App Intent 可选「应用 ID」参数；主屏快捷「一键续签」可在侧载设置中选择具体目标应用（默认全部），快捷续签目标列表与实际「独立应用」一致（包含书库已安装应用与当前账号签名的已安装侧载应用）；每次手动、自动与定时续签都会写入「设置 → 侧载设置 → 诊断 → 续签日志」，可查看应用、动作、触发方式、有效期与错误并清空日志；
   - Anisette 模式：自动选择（服务列表故障转移）、手动选择、自定义服务器、本机（首次使用联网下载 ODA/ADI 组件）。远程模式把 Anisette 请求交给服务器；本机模式在设备内用 Unicorn/ADI 生成请求头，**只使用本机 ADI 组件、不再自动回退远程服务器**；本机 ODA 的 Android ADI 库按要求以 Android 平台声明完成 Apple provisioning 并改走 gsa.apple.com，生成登录头时使用 Mac 平台声明，同时每次请求使用独立短连接，修复本机登录在 PTM/TK 阶段返回 HTTP 401/-29003 与间歇连接失败；
@@ -125,7 +126,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.30.2-beta.247（Build 247，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.31.0-beta.248（Build 248，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.31.0 配对文件导出与获取深链：设备配对页新增导出配对文件分享（经典、RPPairing 或完整文件）；新增 `gtgo://exportpairing`（别名 `pairingexport`/`getpairing`/`pairing`，并兼容 `pairingfile` 无 data 时导出），支持 `type=classic|rp|all` 与 `x-success`/`callback` 回调返回 Base64 配对数据，错误可用 `x-error` 或回调错误参数；未提供回调时直接打开系统分享面板。验证：Debug 编译与 Release IPA 打包通过。
 
 6.30.2 人资页仅设置变更时重载：移除启动、进入人资页和回前台时自动同步微信 Cookie 并重载 WebView 的逻辑，页面不再无感刷新；仅调整人资设置（网页标识、复用微信登录、进入页面、自定义打卡位置/地点、清除网页数据）或手动执行同步/强制重载时才重载，打开人资设置自动补齐默认打卡地点也不触发重载。验证：Debug 编译与 Release IPA 打包通过。
 

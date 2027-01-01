@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.31.0-beta.248",
+              "buildVersion": "248",
+              "date": "2027-01-01T08:15:00Z",
+              "size": 7399720,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.31.0-beta.248/GTGo-beta-6.31.0-248.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.31.0-beta.248/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 配对文件可导出（经典/RPPairing/完整文件），并新增 exportpairing 深链供其他应用通过回调获取配对数据。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.30.2-beta.247",
               "buildVersion": "247",
               "date": "2027-01-01T07:58:00Z",

@@ -106,6 +106,13 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.31.0 配对文件导出与获取深链
+
+- `PairingStore` 新增 `PairingExportKind`（classic / remote / all）与 `exportData(for:)`/`writeExportFile(for:)`：classic 校验 `hasLockdown` 并移除 `public_key`/`private_key`/`identifier` 后输出 XML plist；remote 要求 `hasRemotePairing` 并只保留三个 RPPairing 键；all 返回原始完整配对文件；导出文件写入临时目录 `GTGoPairingExport/`（complete protection、0700）。
+- `DevicePairingSheetView` 在已配对状态新增「导出配对文件…」：同时具备两种记录时弹出选择经典/RPPairing/完整文件，否则按现有类型直接导出并通过 `ShareSheet` 分享；错误复用统一失败弹窗。
+- `GTGoApp.handleOpenURL` 新增 `exportpairing`/`pairingexport`/`getpairing`/`pairing` 分支并扩展 `pairingfile`（有 `data` 仍走 SideStore 导入；无 data 且带回调/type/action=export 时走导出）：`type` 支持 classic/lockdown/经典 与 rp/rppairing/remote/远程，默认 all；回调键支持 `x-success`/`callback`/`return`/`redirect` 等，向回调 URL 追加百分号编码的 `data=<标准 Base64>`、`type`、`filename` 并 `UIApplication.open`；失败优先回 `x-error`，否则回调追加 `error`/`error-message`，无回调则写入 `model.share` 弹出系统分享面板；参数名大小写/连字符/下划线归一。
+- 验证：Debug 编译与 Release IPA 打包通过。
+
 ### 6.30.2 人资页仅设置变更时重载
 
 - `RootView` 移除 `syncWeChatSessionOnLaunchIfNeeded()` 与 `syncWeChatSessionOnEntryIfNeeded()` 调用（启动、人资 Tab 进入与回前台不再自动扫描微信 Cookie 并 post `.hcmWebReset`/`.hcmWebReload`），删除对应辅助方法及 `didAutoSyncWeChat`；`WeChatSessionSync` 仅保留设置调整、显式同步、强制重载与清除数据等用户动作触发。

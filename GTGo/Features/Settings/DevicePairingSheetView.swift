@@ -7,6 +7,9 @@ struct DevicePairingSheetView: View {
     @State private var importing = false
     @State private var confirmForget = false
     @State private var importError: String?
+    @State private var exportError: String?
+    @State private var exportURL: URL?
+    @State private var showExportOptions = false
 
     var body: some View {
         CompatNavigationStack {
@@ -56,13 +59,41 @@ struct DevicePairingSheetView: View {
                     importing = false
                 }
             }
-            .alert("导入失败", isPresented: Binding(
-                get: { importError != nil },
-                set: { if !$0 { importError = nil } }
+            .alert(exportError != nil ? "导出失败" : "导入失败", isPresented: Binding(
+                get: { importError != nil || exportError != nil },
+                set: {
+                    if !$0 {
+                        importError = nil
+                        exportError = nil
+                    }
+                }
             )) {
-                Button("好", role: .cancel) {}
+                Button("好", role: .cancel) {
+                    importError = nil
+                    exportError = nil
+                }
             } message: {
-                Text(importError ?? "")
+                Text(exportError ?? importError ?? "")
+            }
+            .sheet(isPresented: Binding(
+                get: { exportURL != nil },
+                set: { if !$0 { exportURL = nil } }
+            )) {
+                if let exportURL {
+                    ShareSheet(items: [exportURL])
+                }
+            }
+            .confirmationDialog("导出配对文件", isPresented: $showExportOptions, titleVisibility: .visible) {
+                if pairing.pairingKind.hasLockdown {
+                    Button("导出经典配对") { exportPairing(.classic) }
+                }
+                if pairing.pairingKind.hasRemotePairing {
+                    Button("导出 RPPairing") { exportPairing(.remote) }
+                }
+                if pairing.pairingKind.hasLockdown && pairing.pairingKind.hasRemotePairing {
+                    Button("导出完整配对文件") { exportPairing(.all) }
+                }
+                Button("取消", role: .cancel) {}
             }
             .confirmationDialog("删除配对文件？", isPresented: $confirmForget, titleVisibility: .visible) {
                 Button("删除配对", role: .destructive) {
@@ -127,6 +158,17 @@ struct DevicePairingSheetView: View {
             Button { importing = true } label: {
                 Label("导入/替换配对文件…", systemImage: "doc.badge.plus")
             }
+            Button {
+                if pairing.pairingKind.hasLockdown && pairing.pairingKind.hasRemotePairing {
+                    showExportOptions = true
+                } else if pairing.pairingKind.hasLockdown {
+                    exportPairing(.classic)
+                } else {
+                    exportPairing(.remote)
+                }
+            } label: {
+                Label("导出配对文件…", systemImage: "square.and.arrow.up")
+            }
             if pairing.hasBackup {
                 Button {
                     pairing.restoreBackup()
@@ -171,6 +213,15 @@ struct DevicePairingSheetView: View {
             Text(text)
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func exportPairing(_ kind: PairingExportKind) {
+        do {
+            exportError = nil
+            exportURL = try PairingStore.writeExportFile(for: kind)
+        } catch {
+            exportError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
 }
