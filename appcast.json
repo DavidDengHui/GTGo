@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.30.0-beta.245",
+              "buildVersion": "245",
+              "date": "2027-01-01T06:50:00Z",
+              "size": 7393067,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.30.0-beta.245/GTGo-beta-6.30.0-245.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.30.0-beta.245/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 自动续签在应用回到前台展示时立即检查，同时保留整点检查；整点任务受侧载功能、自动续签与定时续签开关控制，关闭侧载功能不创建任何检查任务。\n- Dock 折叠态命中区域扩大，折叠图标与展开 Dock 支持任意角度斜向拖动并吸附最近边缘。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.29.1-beta.244",
               "buildVersion": "244",
               "date": "2026-12-31T12:50:00Z",
