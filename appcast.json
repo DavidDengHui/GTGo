@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.31.2-beta.250",
+              "buildVersion": "250",
+              "date": "2027-01-01T14:42:00Z",
+              "size": 7404535,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.31.2-beta.250/GTGo-beta-6.31.2-250.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.31.2-beta.250/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 配对导出回调失败时自动转发给声明对应 Scheme 的 GT Go 子应用，修复 BLink 作为子应用时无反应。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.31.1-beta.249",
               "buildVersion": "249",
               "date": "2027-01-01T09:00:00Z",
