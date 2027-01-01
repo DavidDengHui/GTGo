@@ -73,9 +73,9 @@ struct SubAppRecord: Codable, Identifiable, Hashable, Sendable {
     var iconRelativePath: String?
     var originalIPAFileName: String?
     var sourceItemID: UUID?
-    /// 伪装 dyld 报告的 SDK 版本为子应用构建时的版本；nil 表示默认开启。
+    /// 伪装 dyld 报告的 SDK 版本为子应用构建时的版本；nil 表示默认关闭（与最新 LiveContainer 一致）。
     var spoofSDKVersion: Bool?
-    /// 从 dyld 镜像列表隐藏宿主与注入的 TweakLoader；nil 表示默认开启。
+    /// 从 dyld 镜像列表隐藏宿主与注入的 TweakLoader；nil 表示默认关闭（与最新 LiveContainer 一致）。
     var hideInjection: Bool?
     /// 对应 LiveContainer 的「使用宿主 Bundle ID」：用进程签名权限中的 Bundle ID 覆盖主 Bundle；
     /// nil 表示默认关闭。
@@ -87,8 +87,8 @@ struct SubAppRecord: Codable, Identifiable, Hashable, Sendable {
     var bundlePathComponent: String { bundleFolderName }
     var containerPathComponent: String { dataFolderName }
 
-    var isSDKVersionSpoofEnabled: Bool { spoofSDKVersion ?? true }
-    var isHideInjectionEnabled: Bool { hideInjection ?? true }
+    var isSDKVersionSpoofEnabled: Bool { spoofSDKVersion ?? false }
+    var isHideInjectionEnabled: Bool { hideInjection ?? false }
     var isUseHostBundleIdEnabled: Bool { useHostBundleId ?? false }
     var isTweakLoaderInjectionDisabled: Bool { noTweakLoaderInject ?? false }
 

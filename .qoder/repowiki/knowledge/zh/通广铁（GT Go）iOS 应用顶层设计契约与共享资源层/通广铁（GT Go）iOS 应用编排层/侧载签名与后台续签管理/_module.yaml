@@ -6,12 +6,21 @@ scope:
 source_files: []
 depends_on: []
 related_to:
+    - path: guest_runtime
+      reason: SideloadManager/SideloadSigningService 调用内置运行时完成子应用 IPA 补丁与签名注入
+    - path: support
+      reason: GTIntents 的续签快捷指令直接调用 SideloadManager.shared.renewForShortcut 静默续签侧载应用
+    - path: vendor_sidesign/anisette_kit
+      reason: 侧载登录通过 SideloadAnisetteConfiguration 选择本地 Anisette 模式，由 AnisetteKit 生成 ADI 认证头
     - path: share_extension
-      reason: 分享扩展 ShareViewController 与 SharedInbox.swift 通过 App Group group.com.ddh.GTGo 下的 ShareInbox 目录与 pending.json 交接分享文件，主 App 读取后导入。
+      reason: 扩展把分享内容写入 App Group group.com.ddh.GTGo 收件箱并打开 gtgo://shared，由 Sideload/SharedInbox.swift 的 SharedInboxStore 消费导入
+    - path: vendor_idevice
+      reason: SideloadDeviceEngine 导入 idevice 并调用 afc_make_directory 等 C ABI 执行 6.0 侧载服务传输
     - path: vendor_sidesign/side_sign
-      reason: SideloadManager/SideloadSigningService/SideloadStore 导入 SideSign 完成 IPA 重签名与 Apple 开发者认证。
+      reason: SideloadModels/SideloadStore 导入 SideSign 并提供 Apple ID 登录与 IPA 重签名能力
+similar_to:
     - path: file_features/subapps
-      reason: SubAppShareTargets 经 sideload_features 的 SharedInboxFiles.writeShareTargets 写入共享目标清单，实现子应用与主 App 分享收件的转交。
+      reason: 两者都是 IPA 安装/重签名管道（子应用改名改包名与侧载包名确认、续签），但分别面向保留原 Bundle ID 子应用与独立侧载应用
 kk_module_id: 00275544-bf7d-47b2-8046-9a66f9c231bd
 kk_ordinal: 3
 kk_cards:

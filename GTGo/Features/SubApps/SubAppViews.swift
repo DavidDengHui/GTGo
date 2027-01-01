@@ -244,7 +244,7 @@ struct SubAppCompatibilitySheet: View {
                 } header: {
                     Text("反检测防护")
                 } footer: {
-                    Text("伪装 SDK 版本：按构建 SDK 响应系统库，减少环境检测（推荐）。\n隐藏注入痕迹：隐藏宿主与 TweakLoader 镜像，减少注入检测（推荐）。\n使用宿主 Bundle ID：修复部分应用检测异常。\n不注入 TweakLoader：运行时加载钩子，下次启动生效。")
+                    Text("默认关闭，与最新 LiveContainer 保持一致。\n伪装 SDK 版本：按构建 SDK 响应系统库。\n隐藏注入痕迹：从 dyld 镜像列表隐藏宿主与 TweakLoader。\n使用宿主 Bundle ID：修复部分应用检测异常。\n不注入 TweakLoader：运行时加载钩子，下次启动生效。")
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

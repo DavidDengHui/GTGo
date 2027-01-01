@@ -367,6 +367,17 @@ enum SubAppStore {
         var infoPlist = (try? PropertyListSerialization.propertyList(from: Data(contentsOf: infoPlistURL),
                                                                      options: [],
                                                                      format: nil) as? [String: Any]) ?? [:]
+        var infoPlistChanged = false
+        // 旧版 GTGo 曾给所有缺少场景清单的应用强行注入 GTGuestSceneDelegate；
+        // 与最新 LiveContainer 一样不再改写这类应用的 Info.plist，启动前还原一次。
+        if let manifest = infoPlist["UIApplicationSceneManifest"] as? [String: Any],
+           let configurations = manifest["UISceneConfigurations"] as? [String: Any],
+           let sessions = configurations["UIWindowSceneSessionRoleApplication"] as? [[String: Any]],
+           sessions.contains(where: { ($0["UISceneDelegateClassName"] as? String) == "GTGuestSceneDelegate" }) {
+            infoPlist.removeValue(forKey: "UIApplicationSceneManifest")
+            info.removeValue(forKey: "GTInjectedSceneManifest")
+            infoPlistChanged = true
+        }
         if app.isUseHostBundleIdEnabled {
             if info["LCOrignalBundleIdentifier"] == nil {
                 info["LCOrignalBundleIdentifier"] = app.bundleIdentifier
@@ -375,14 +386,16 @@ enum SubAppStore {
         } else {
             if !infoPlist.isEmpty && (infoPlist["CFBundleIdentifier"] as? String) != app.bundleIdentifier {
                 infoPlist["CFBundleIdentifier"] = app.bundleIdentifier
-                if let plistData = try? PropertyListSerialization.data(fromPropertyList: infoPlist,
-                                                                        format: .binary,
-                                                                        options: 0) {
-                    try? plistData.write(to: infoPlistURL, options: [.atomic])
-                }
+                infoPlistChanged = true
             }
             info["doUseLCBundleId"] = false
             info.removeValue(forKey: "LCOrignalBundleIdentifier")
+        }
+        if infoPlistChanged,
+           let plistData = try? PropertyListSerialization.data(fromPropertyList: infoPlist,
+                                                                 format: .binary,
+                                                                 options: 0) {
+            try? plistData.write(to: infoPlistURL, options: [.atomic])
         }
         let oldDontInject = (info["dontInjectTweakLoader"] as? Bool)
             ?? (info["dontInjectTweakLoader"] as? NSNumber)?.boolValue

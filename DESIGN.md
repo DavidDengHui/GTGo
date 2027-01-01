@@ -106,6 +106,16 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.32.0 子应用环境兼容、文件剪贴板与窗口接缝修复
+
+- 对比最新 LiveContainer（commit `9e6197d`）子应用安装/构建流程：`SubAppRecord.spoofSDKVersion`/`hideInjection` 默认改为关闭，`GTGuestRuntime.prepareGuestBundleAtPath` 不再强制 `hideLiveContainer=YES` 或自动写入伪装 SDK，`SubAppStore.applyCompatibilityOptions` 在启动前按记录写回 `LCAppInfo.plist`。
+- `GTGuestRuntime` 仅在应用以 SDK 26+ 构建、缺少场景清单且未声明 `UIDesignRequiresCompatibility` 时注入最小 UIScene 配置与 `GTGuestSceneDelegate`；旧版注入过 `GTGuestSceneDelegate` 的应用启动前自动移除 `UIApplicationSceneManifest` 并清除 `GTInjectedSceneManifest`。
+- LiveProcess 窗口子应用沿用扩展模式环境：`LCBootstrap` 在 `isLiveProcess` 时把 `TMPDIR` 指向子应用数据容器 `tmp/` 并调用 `GuestExtensionHooksInit`；`TweakLoader` 先过滤自身符号链接与 `.disabled`，无真实 tweak 时不加载 CydiaSubstrate。
+- `DestinationPickerView` 在起始目录与每个子目录列表顶部显示「上一级文件夹」行（非根目录），可导航到并选择上级目录；工具栏「选择此处」继续选择当前目录。
+- 新增 `FileClipboard`（`AppModel.fileClipboard`）内部文件剪贴板：选择态底部「复制/移动」记录路径与模式并退出选择；进入目标文件夹后右上角「…」菜单显示「粘贴 N 项」/「移动 N 项到此处」与「清除剪贴板」，沿用冲突合并确认；同目录目标阻止并提示，移动或完整复制成功后清空剪贴板；文件长按菜单保留直接「复制到…/移动到…」。
+- `GTGuestWindowManager` 在 `applyCornerRadius:`/`updateCornerMasks`/`layoutContentFrames` 中按标题栏可见性分配遮罩圆角：标题栏可见时标题栏仅圆顶部、内容区仅圆底部（接缝无空隙）；标题栏隐藏且非最大化/伪独占时内容区圆四角；最大化/伪独占半径为 0。
+- 验证：Debug 编译与 Release IPA 打包通过；iOS 27.2 模拟器验证目标选择器「上一级文件夹」行与选择态底部操作栏；番茄小说等真机子应用环境待验收。
+
 ### 6.31.2 配对导出回调兼容 BLink 子应用
 
 - `GTGuestWindowManager` 新增 `openURL:forContainer:` 向已运行小窗转发 URL；新增带 `launchURL` 的 `launchGuestWithDisplayName:...` 重载，创建窗口前写入标准 `launchAppUrlScheme`，由 `AppSceneViewController` 启动时消费；`SubAppRuntime.launchSmallWindow` 透传 `launchURL`。

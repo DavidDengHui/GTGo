@@ -55,19 +55,29 @@ private struct DestinationFolderList: View {
     @State private var didDebugPush = false
     #endif
 
+    private var parentURL: URL? {
+        let parent = url.deletingLastPathComponent()
+        return parent.standardizedFileURL.path == url.standardizedFileURL.path ? nil : parent
+    }
+
     var body: some View {
         Group {
             if isLoading {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if entries.isEmpty {
+            } else if entries.isEmpty, parentURL == nil {
                 ScrollView { EmptyHint(symbol: "folder", title: "没有子文件夹", message: "可直接选择此处") }
             } else {
-                List(entries) { entry in
-                    if #available(iOS 16.0, *) {
-                        NavigationLink(value: entry.url) { rowLabel(entry) }
-                    } else {
-                        Button { onOpen(entry.url) } label: { rowLabel(entry) }
-                            .buttonStyle(.plain)
+                List {
+                    if let parentURL {
+                        parentRow(parentURL)
+                    }
+                    ForEach(entries) { entry in
+                        if #available(iOS 16.0, *) {
+                            NavigationLink(value: entry.url) { rowLabel(entry) }
+                        } else {
+                            Button { onOpen(entry.url) } label: { rowLabel(entry) }
+                                .buttonStyle(.plain)
+                        }
                     }
                 }
                 .listStyle(.plain)
@@ -103,6 +113,34 @@ private struct DestinationFolderList: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { onOpen(first.url) }
             }
             #endif
+        }
+    }
+
+    @ViewBuilder
+    private func parentRow(_ parent: URL) -> some View {
+        if #available(iOS 16.0, *) {
+            NavigationLink(value: parent) { parentLabel(parent) }
+        } else {
+            Button { onOpen(parent) } label: { parentLabel(parent) }
+                .buttonStyle(.plain)
+        }
+    }
+
+    private func parentLabel(_ parent: URL) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.up.folder")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("上一级文件夹")
+                    .lineLimit(1)
+                Text(parent.path)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
         }
     }
 

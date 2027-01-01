@@ -94,6 +94,19 @@ struct BrowserView: View {
                 sortMenu
 
                 Menu {
+                    if let clipboard = model.fileClipboard {
+                        Button {
+                            pasteClipboard(clipboard)
+                        } label: {
+                            Label(clipboard.menuTitle, systemImage: clipboard.symbol)
+                        }
+                        Button(role: .destructive) {
+                            model.clearFileClipboard()
+                        } label: {
+                            Label("清除剪贴板", systemImage: "xmark.circle")
+                        }
+                        Divider()
+                    }
                     Button {
                         Task {
                             if await model.createFolder(in: url) {
@@ -264,12 +277,12 @@ struct BrowserView: View {
                 Button("合并并替换") {
                     let current = request
                     mergeRequest = nil
-                    Task { await performTransfer(current.action, entries: current.entries, folder: current.destination, merge: true) }
+                    Task { await performTransfer(current.action, entries: current.entries, folder: current.destination, merge: true, clearsClipboard: current.clearsClipboard) }
                 }
                 Button("保留两者") {
                     let current = request
                     mergeRequest = nil
-                    Task { await performTransfer(current.action, entries: current.entries, folder: current.destination, merge: false) }
+                    Task { await performTransfer(current.action, entries: current.entries, folder: current.destination, merge: false, clearsClipboard: current.clearsClipboard) }
                 }
             }
             Button("取消", role: .cancel) { mergeRequest = nil }
@@ -359,10 +372,16 @@ struct BrowserView: View {
                         model.share(items)
                     },
                     onCopy: {
-                        destinationRequest = DestinationRequest(action: .copy, entries: chosen)
+                        model.setFileClipboard(paths: chosen.map { $0.url.path }, mode: .copy)
+                        selection = []
+                        selectionMode = false
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
                     },
                     onMove: {
-                        destinationRequest = DestinationRequest(action: .move, entries: chosen)
+                        model.setFileClipboard(paths: chosen.map { $0.url.path }, mode: .move)
+                        selection = []
+                        selectionMode = false
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
                     },
                     onDelete: {
                         batchDeleteEntries = chosen
@@ -919,24 +938,50 @@ struct BrowserView: View {
     private func handleDestination(_ request: DestinationRequest, folder: URL) {
         let conflicts = model.folderCollisions(request.entries, in: folder)
         if conflicts.isEmpty {
-            Task { await performTransfer(request.action, entries: request.entries, folder: folder, merge: false) }
+            Task { await performTransfer(request.action, entries: request.entries, folder: folder, merge: false, clearsClipboard: request.clearsClipboard) }
             return
         }
         let pending = MergeRequest(action: request.action, entries: request.entries,
-                                   destination: folder, conflicts: conflicts)
+                                   destination: folder, conflicts: conflicts,
+                                   clearsClipboard: request.clearsClipboard)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             mergeRequest = pending
         }
     }
 
+    private func pasteClipboard(_ clipboard: FileClipboard) {
+        let entries = clipboard.paths.compactMap { path -> FileEntry? in
+            guard FileManager.default.fileExists(atPath: path) else { return nil }
+            return try? FileEntry(url: URL(fileURLWithPath: path))
+        }
+        guard !entries.isEmpty else {
+            model.clearFileClipboard()
+            model.alert = AlertPayload(title: "无法\(clipboard.actionTitle)", message: "剪贴板中的文件已不存在。")
+            return
+        }
+        let sourceParents = Set(entries.map { $0.url.deletingLastPathComponent().standardizedFileURL.path })
+        if sourceParents.count == 1, sourceParents.contains(url.standardizedFileURL.path) {
+            model.alert = AlertPayload(title: "无法\(clipboard.actionTitle)",
+                                       message: "目标文件夹与所选文件当前所在位置相同。")
+            return
+        }
+        let action: FileTransferAction = clipboard.isMove ? .move : .copy
+        handleDestination(DestinationRequest(action: action, entries: entries, clearsClipboard: true), folder: url)
+    }
+
     @MainActor
-    private func performTransfer(_ action: FileTransferAction, entries: [FileEntry], folder: URL, merge: Bool) async {
+    private func performTransfer(_ action: FileTransferAction, entries: [FileEntry], folder: URL, merge: Bool, clearsClipboard: Bool = false) async {
         let result = action == .copy
             ? await model.copy(entries, to: folder, mergeFolders: merge)
             : await model.move(entries, to: folder, mergeFolders: merge)
         if let summary = result?.summary {
             batchMessage = summary
             showBatchMessage = true
+        }
+        if clearsClipboard, let result {
+            if action == .move || (result.failed.isEmpty && result.skipped.isEmpty) {
+                model.clearFileClipboard()
+            }
         }
         selection = []
         selectionMode = false
@@ -1102,6 +1147,13 @@ private struct DestinationRequest: Identifiable {
     let id = UUID()
     let action: FileTransferAction
     let entries: [FileEntry]
+    let clearsClipboard: Bool
+
+    init(action: FileTransferAction, entries: [FileEntry], clearsClipboard: Bool = false) {
+        self.action = action
+        self.entries = entries
+        self.clearsClipboard = clearsClipboard
+    }
 }
 
 private struct MergeRequest: Identifiable {
@@ -1110,6 +1162,15 @@ private struct MergeRequest: Identifiable {
     let entries: [FileEntry]
     let destination: URL
     let conflicts: [String]
+    let clearsClipboard: Bool
+
+    init(action: FileTransferAction, entries: [FileEntry], destination: URL, conflicts: [String], clearsClipboard: Bool = false) {
+        self.action = action
+        self.entries = entries
+        self.destination = destination
+        self.conflicts = conflicts
+        self.clearsClipboard = clearsClipboard
+    }
 }
 
 private enum BrowserPanel: Identifiable {

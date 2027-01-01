@@ -517,7 +517,14 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     
     NSString *newTmpPath = [newHomePath stringByAppendingPathComponent:@"tmp"];
     remove(newTmpPath.UTF8String);
-    symlink(getenv("TMPDIR"), newTmpPath.UTF8String);
+    if (isLiveProcess) {
+        // 与最新 LiveContainer 的 LiveProcess 一致：窗口子应用的 TMPDIR 必须位于自身数据容器内。
+        [fm createDirectoryAtPath:newTmpPath withIntermediateDirectories:YES attributes:nil error:&error];
+        NSString *guestTmp = [newTmpPath stringByAppendingString:@"/"];
+        setenv("TMPDIR", guestTmp.UTF8String, 1);
+    } else {
+        symlink(getenv("TMPDIR"), newTmpPath.UTF8String);
+    }
     
     if([guestAppInfo[@"doSymlinkInbox"] boolValue]) {
         NSString* inboxSymlinkPath = [NSString stringWithFormat:@"%s/%@-Inbox", getenv("TMPDIR"), [appBundle bundleIdentifier]];
@@ -602,6 +609,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     }
     if(isLiveProcess) {
         NSURLSCGuestHooksInit();
+        GuestExtensionHooksInit();
     }
     // ignore setting handler from guest app
     litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, NSSetUncaughtExceptionHandler, hook_do_nothing, nil);

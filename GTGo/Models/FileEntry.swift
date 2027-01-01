@@ -63,3 +63,20 @@ extension URLResourceValues {
 
     var gtLogicalBytes: Int64 { Int64(fileSize ?? 0) }
 }
+
+/// 内部文件剪贴板：只记录路径与操作类型，供跨文件夹粘贴/移动使用。
+struct FileClipboard: Equatable, Sendable {
+    enum Mode: String, Equatable, Sendable {
+        case copy
+        case move
+    }
+
+    let mode: Mode
+    let paths: [String]
+
+    var count: Int { paths.count }
+    var isMove: Bool { mode == .move }
+    var actionTitle: String { mode == .copy ? "粘贴" : "移动" }
+    var menuTitle: String { mode == .copy ? "粘贴 \(count) 项" : "移动 \(count) 项到此处" }
+    var symbol: String { mode == .copy ? "doc.on.clipboard" : "folder.badge.plus" }
+}

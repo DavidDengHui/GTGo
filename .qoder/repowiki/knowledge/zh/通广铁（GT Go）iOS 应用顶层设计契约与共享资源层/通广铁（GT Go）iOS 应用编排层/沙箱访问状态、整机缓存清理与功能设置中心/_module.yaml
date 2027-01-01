@@ -7,7 +7,11 @@ scope:
     - GTGo/Features/Settings/
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: attendance_features
+      reason: 设置中的人资入口与 AppRouter.openHCMPage 路由最终由人资模块的全屏 WKWebView 落页
+    - path: sandbox
+      reason: 沙箱访问状态页与 hotd0g 诊断直接调用 SandboxEscape.shared() 检测逃逸与容器可用性
 kk_module_id: 4928fed5-f676-4715-b955-669bcf0b6736
 kk_ordinal: 2
 kk_cards:

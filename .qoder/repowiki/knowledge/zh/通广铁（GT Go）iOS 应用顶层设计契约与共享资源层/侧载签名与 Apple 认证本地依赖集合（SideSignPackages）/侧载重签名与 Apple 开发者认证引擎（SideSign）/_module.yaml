@@ -5,13 +5,7 @@ scope:
     - Vendor/SideSignPackages/SideSign/
 source_files: []
 depends_on: []
-related_to:
-    - path: vendor_sidesign/libdeflate
-      reason: SideSign 的 Archiver/Archive.swift import libdeflate 对归档条目做 DEFLATE 压缩/解压。
-    - path: file_features/subapps
-      reason: SubAppStore 与 SubAppRuntime 导入 SideSign 对保留原始 Bundle ID 的子应用 IPA 进行签名。
-    - path: vendor_sidesign/code_sign_kit
-      reason: SideSign 的 CodeSignerAPI、Certificates、PKCS12Parser 等文件均 import CodeSignKit 完成 Mach-O 签名与证书解析。
+related_to: []
 kk_module_id: 8461adc4-e663-4133-aa38-f8fb90c77cec
 kk_cards:
     architecture_design:

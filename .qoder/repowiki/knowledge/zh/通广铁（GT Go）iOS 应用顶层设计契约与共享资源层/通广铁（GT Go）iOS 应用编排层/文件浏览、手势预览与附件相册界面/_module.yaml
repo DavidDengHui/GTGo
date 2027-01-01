@@ -8,8 +8,8 @@ scope:
 source_files: []
 depends_on: []
 related_to:
-    - path: data_services
-      reason: BrowserView 通过 @StateObject DirectoryStatsStore 懒加载目录统计，读取 data_services 的统计存储。
+    - path: sandbox
+      reason: 浏览/分析界面经 FileService 的浏览、搜索、哈希、统计与批量操作接口读写广铁通容器文件
 kk_module_id: 1f8441c0-21c5-4f51-b965-b7dea38d908b
 kk_cards:
     architecture_design:

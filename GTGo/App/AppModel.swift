@@ -33,6 +33,7 @@ final class AppModel: ObservableObject {
     @Published var previewURL: URL?
     @Published var previewImage: PreviewImagePayload?
     @Published var info: InfoPayload?
+    @Published var fileClipboard: FileClipboard?
 
     let favorites: FavoritesStore
     let backups: BackupStore
@@ -867,6 +868,18 @@ final class AppModel: ObservableObject {
             presentError(error)
             return false
         }
+    }
+
+    func setFileClipboard(paths: [String], mode: FileClipboard.Mode) {
+        guard !paths.isEmpty else {
+            fileClipboard = nil
+            return
+        }
+        fileClipboard = FileClipboard(mode: mode, paths: paths)
+    }
+
+    func clearFileClipboard() {
+        fileClipboard = nil
     }
 
     /// 目标目录中与待操作文件夹同名的文件夹名（用于询问合并或保留两者）。

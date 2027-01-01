@@ -8,8 +8,8 @@ scope:
 source_files: []
 depends_on: []
 related_to:
-    - path: sandbox
-      reason: sandbox 的 FileService.swift 调用 ZipWriter.zip(directory:to:) 将目录打为 ZIP 归档。
+    - path: file_features/home_search_favorites
+      reason: 收藏视图与主页网格消费 FavoritesStore 的 JSON 持久化及 DirectoryStatsStore 懒加载统计
 kk_module_id: 20d1cab7-2a97-461e-baca-e215bf489207
 kk_ordinal: 4
 kk_cards:

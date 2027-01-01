@@ -1785,9 +1785,9 @@ API_AVAILABLE(ios(16.0))
     _contentContainer.backgroundColor = UIColor.blackColor;
     _contentContainer.clipsToBounds = YES;
     _contentContainer.layer.cornerRadius = [self normalWindowCornerRadius];
+    _contentContainer.layer.cornerCurve = kCACornerCurveContinuous;
     if (@available(iOS 11.0, *)) {
-        _contentContainer.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner |
-                                                kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+        _contentContainer.layer.maskedCorners = kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
     }
     [_windowView addSubview:_contentContainer];
 
@@ -1843,8 +1843,25 @@ API_AVAILABLE(ios(16.0))
 
 - (void)applyCornerRadius:(CGFloat)radius {
     _windowView.layer.cornerRadius = radius;
+    _windowView.layer.cornerCurve = kCACornerCurveContinuous;
     _headerView.layer.cornerRadius = radius;
+    _headerView.layer.cornerCurve = kCACornerCurveContinuous;
     _contentContainer.layer.cornerRadius = radius;
+    _contentContainer.layer.cornerCurve = kCACornerCurveContinuous;
+    [self updateCornerMasks];
+}
+
+- (void)updateCornerMasks {
+    if (@available(iOS 11.0, *)) {
+        _headerView.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+        if (_titleBarHidden && !_pseudoExclusive && !_maximized) {
+            _contentContainer.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner |
+                                                    kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+        } else {
+            // 标题栏可见时内容区只保留底部圆角，避免内容区顶部圆角在标题栏下方露出空隙。
+            _contentContainer.layer.maskedCorners = kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+        }
+    }
 }
 
 - (void)refreshWindowCornerStyle {
@@ -2126,6 +2143,7 @@ API_AVAILABLE(ios(16.0))
     _titleChevronView.frame = CGRectMake(titleWidth - 23.0, (pillHeight - 10.0) / 2.0, 10.0, 10.0);
     _resizeHandle.frame = CGRectMake(width - 34.0, height - 34.0, 34.0, 34.0);
     [_resizeHandle setNeedsDisplay];
+    [self updateCornerMasks];
 }
 
 - (void)viewDidLayoutSubviews {

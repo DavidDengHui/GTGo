@@ -6,7 +6,13 @@ scope:
     - GTGo/Intents/
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: location_features
+      reason: GTIntents 入队 AppRouter.simulateLocation 并读取 PairingStore.hasClassicPairing 判断模拟定位可执行性
+    - path: attendance_features
+      reason: GTIntents 通过 AppRouter.shared.enqueue(.openHCMPage(.mobileSignIn)) 触发人资模块直达移动签到落页
+    - path: file_features/subapps
+      reason: GTIntents 入队 .launchSubApp(bundleID:mode:) 路由触发子应用安装/启动流程
 kk_module_id: 14f19322-b7e9-4545-a831-82c9c7ff929c
 kk_ordinal: 5
 kk_cards:

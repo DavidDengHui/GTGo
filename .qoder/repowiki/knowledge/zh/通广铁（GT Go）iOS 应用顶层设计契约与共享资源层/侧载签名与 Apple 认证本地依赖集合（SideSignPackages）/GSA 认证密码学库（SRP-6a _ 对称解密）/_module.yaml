@@ -5,9 +5,10 @@ scope:
     - Vendor/SideSignPackages/GSACryptoKit/
 source_files: []
 depends_on: []
-related_to:
-    - path: vendor_sidesign/side_sign
-      reason: SideSign 的 Authentication.swift 与 CLI CommandHandler import GSACryptoKit 执行 GrandSlam SRP-6a 登录。
+related_to: []
+similar_to:
+    - path: vendor_sidesign/code_sign_kit
+      reason: 两者都是纯 Swift 基础库，同样采用字节级校验与二进制结构解析，但 CodeSignKit 做 Mach-O 签名而 GSACryptoKit 做 SRP-6a 认证
 kk_module_id: 2023a2e2-22ed-4d15-995d-7a6dbda57b7f
 kk_ordinal: 2
 kk_cards:

@@ -126,10 +126,13 @@ static NSString *GTPatchExecutableAndExtensions(NSString *appPath,
     }
 
     // iOS 26+ 对以新 SDK 构建且缺少场景清单的 App 会直接以 UIScene 生命周期检查终止；
-    // 子应用小窗口在扩展进程中运行，需补最小场景清单（TweakLoader 负责旧式 AppDelegate 兼容）。
+    // 但显式声明 UIDesignRequiresCompatibility 的应用仍走传统生命周期，不应强行改写场景清单。
     BOOL needsSceneManifest = NO;
+    uint32_t builtSDK = GTGuestSDKVersionForExecutable(execPath);
+    BOOL requiresCompatibility = [plist[@"UIDesignRequiresCompatibility"] boolValue];
     if (@available(iOS 26.0, *)) {
-        if (![plist[@"UIApplicationSceneManifest"] isKindOfClass:NSDictionary.class]) {
+        if (builtSDK >= 0x1a0000 && !requiresCompatibility &&
+            ![plist[@"UIApplicationSceneManifest"] isKindOfClass:NSDictionary.class]) {
             NSMutableDictionary *updatedPlist = [plist mutableCopy];
             updatedPlist[@"UIApplicationSceneManifest"] = @{
                 @"UIApplicationSupportsMultipleScenes": @NO,
@@ -341,9 +344,8 @@ static NSString *GTPatchExecutableAndExtensions(NSString *appPath,
 
             NSString *executable = plist[@"CFBundleExecutable"];
             NSString *execPath = [bundlePath stringByAppendingPathComponent:executable ?: @""];
-            if (appInfo[@"hideLiveContainer"] == nil) {
-                appInfo[@"hideLiveContainer"] = @YES;
-            }
+            // 兼容选项默认值与最新 LiveContainer 一致（关闭），由 SubAppStore 显式写入；
+            // 仅在用户启用「伪装 SDK 版本」且尚未计算版本时补写 SDK 值。
             if (appInfo[@"spoofSDKVersion"] == nil) {
                 uint32_t sdkVersion = GTGuestSDKVersionForExecutable(execPath);
                 if (sdkVersion) {

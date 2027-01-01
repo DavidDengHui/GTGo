@@ -93,9 +93,15 @@ static void TweakLoaderConstructor() {
     NSArray<NSURL *> *globalTweaks = [NSFileManager.defaultManager contentsOfDirectoryAtURL:[NSURL fileURLWithPath:globalTweakFolder]
     includingPropertiesForKeys:@[] options:0 error:nil];
     NSString *tweakFolderName = NSUserDefaults.guestAppInfo[@"LCTweakFolder"];
-    
-    if([globalTweaks count] <= 1 && tweakFolderName.length == 0) {
-        // nothing to load
+    BOOL hasLoadableGlobalTweak = NO;
+    for (NSURL *fileURL in globalTweaks) {
+        NSString *name = fileURL.lastPathComponent;
+        if ([name isEqualToString:@"TweakLoader.dylib"] || [name hasSuffix:@".disabled"]) continue;
+        hasLoadableGlobalTweak = YES;
+        break;
+    }
+    if(!hasLoadableGlobalTweak && tweakFolderName.length == 0) {
+        // nothing to load: avoid loading CydiaSubstrate just for the TweakLoader symlink
         return;
     }
 

@@ -7,7 +7,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: file_features/subapps
-      reason: 分享扩展读取 ShareTargets/apps.json 目标清单，由子应用模块 SubAppShareTargets/SubAppManager.publishShareTargets 写入同一 App Group 文件。
+      reason: ShareViewController 的接收目标面板写入子应用目标请求，由 SubAppManager 同步分享目标并按请求启动对应子应用
 kk_module_id: 7979c750-c0b8-4b23-99c8-b227ea9cdb8b
 kk_ordinal: 10
 kk_cards:

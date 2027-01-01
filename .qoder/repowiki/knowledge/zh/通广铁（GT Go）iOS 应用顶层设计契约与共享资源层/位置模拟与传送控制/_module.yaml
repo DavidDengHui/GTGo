@@ -7,7 +7,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: vendor_idevice
-      reason: DirectDeviceTunnel/PairingService/LocationEngine 直接调用 vendor_idevice 的 C ABI（idevice_start_session、idevice_pairing_file_read 等）下发位置。
+      reason: PairingStore/PairingService 导入 idevice，调用 idevice_pairing_file_serialize 等完成远程/经典配对
 kk_module_id: 6d488b33-ef43-481c-b4c5-104f2c7bd8c9
 kk_ordinal: 7
 kk_cards:
