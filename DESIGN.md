@@ -106,6 +106,12 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.30.2 人资页仅设置变更时重载
+
+- `RootView` 移除 `syncWeChatSessionOnLaunchIfNeeded()` 与 `syncWeChatSessionOnEntryIfNeeded()` 调用（启动、人资 Tab 进入与回前台不再自动扫描微信 Cookie 并 post `.hcmWebReset`/`.hcmWebReload`），删除对应辅助方法及 `didAutoSyncWeChat`；`WeChatSessionSync` 仅保留设置调整、显式同步、强制重载与清除数据等用户动作触发。
+- `AttendanceSettingsView.onAppear` 自动填充默认打卡地点时记录 `autoFilledPunchPlaceID`，对应 `punchPlaceId` 变更跳过 `.hcmWebReload`，避免仅打开设置页即重载人资页。
+- 验证：Debug 编译与 Release IPA 打包通过；真机人资页行为待验收。
+
 ### 6.30.1 软件源入口并入应用管理
 
 - `SideloadHomeView` 移除独立 `sourcesSection`，将「软件源」Button 行并入 `appToolsSection`，紧跟在「查看账户应用」行下一行、位于「查看本机应用」之前；保留 `showSources` 弹层、源数量/添加 AltStore 源提示与 chevron 样式，应用管理 footer 改为「管理 App ID、软件源、本机应用与缓存。」。

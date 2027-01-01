@@ -56,7 +56,6 @@ struct RootView: View {
     @ObservedObject private var sideload = SideloadManager.shared
     @ObservedObject private var subApps = SubAppManager.shared
     @State private var didAutoPrompt = false
-    @State private var didAutoSyncWeChat = false
     @State private var selectedTab = TabFeatureFlags.firstEnabledTag
 
     var body: some View {
@@ -104,11 +103,8 @@ struct RootView: View {
             router.path = []
             ShortcutMenuStore.apply()
         }
-        .compatOnChange(of: selectedTab) { _, newValue in
+        .compatOnChange(of: selectedTab) { _, _ in
             ensureValidTab()
-            if newValue == AppTab.attendance.tag {
-                syncWeChatSessionOnEntryIfNeeded()
-            }
         }
         .overlay {
             BusyOverlay(isVisible: model.isBusy, text: model.busyText)
@@ -184,7 +180,6 @@ struct RootView: View {
             }
             consumePending()
             updater.autoCheckOnLaunch()
-            syncWeChatSessionOnLaunchIfNeeded()
             subApps.publishShareTargets()
             processSharedInboxIfNeeded()
             Task { await SideloadManager.shared.handleForeground() }
@@ -264,9 +259,6 @@ struct RootView: View {
                 AppUpdateService.shared.handleForegroundAfterInstallIfNeeded()
                 blinkModel.consumeDeferredFieldworkJumpIfNeeded()
                 consumePending()
-                if selectedTab == AppTab.attendance.tag {
-                    syncWeChatSessionOnEntryIfNeeded()
-                }
                 processSharedInboxIfNeeded()
                 Task { await SideloadManager.shared.handleForeground() }
             } else if phase == .background {
@@ -284,21 +276,6 @@ struct RootView: View {
             router.externalURL = nil
             handleOpenURL(url)
         }
-    }
-
-    private func syncWeChatSessionOnLaunchIfNeeded() {
-        guard !didAutoSyncWeChat else { return }
-        didAutoSyncWeChat = true
-        guard AppTab.attendance.isEnabled(),
-              UserDefaults.standard.bool(forKey: "hcm.reuseWeChatSession") else { return }
-        WeChatSessionSync.shared.importToWebView()
-    }
-
-    /// 每次进入人资页时检查微信容器 Cookie，有变化才导入并重载当前页。
-    private func syncWeChatSessionOnEntryIfNeeded() {
-        guard AppTab.attendance.isEnabled(),
-              UserDefaults.standard.bool(forKey: "hcm.reuseWeChatSession") else { return }
-        WeChatSessionSync.shared.refreshFromWeChatIfChanged()
     }
 
     @ViewBuilder

@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.30.2-beta.247",
+              "buildVersion": "247",
+              "date": "2027-01-01T07:58:00Z",
+              "size": 7391722,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.30.2-beta.247/GTGo-beta-6.30.2-247.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.30.2-beta.247/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 人资页不再在启动、进入或回前台时自动重载，仅调整人资设置或手动同步/重载时刷新。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.30.1-beta.246",
               "buildVersion": "246",
               "date": "2027-01-01T07:12:00Z",

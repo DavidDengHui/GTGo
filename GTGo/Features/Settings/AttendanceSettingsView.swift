@@ -19,6 +19,7 @@ struct AttendanceSettingsView: View {
     @State private var showPunchPlaceSheet = false
     @State private var confirmClearWeb = false
     @State private var clearDone = false
+    @State private var autoFilledPunchPlaceID: String?
 
     private var selectedPunchPlace: Place? {
         favoritePlaces.first { $0.id.uuidString == punchPlaceId }
@@ -157,7 +158,9 @@ struct AttendanceSettingsView: View {
             if punchMode == "fieldwork" { punchMode = HCMPage.mobileSignIn.quickMode }
             favoritePlaces = WeChatJSBridge.favoritePlaces
             if customPunchLocation, punchPlaceId.isEmpty, let first = favoritePlaces.first {
-                punchPlaceId = first.id.uuidString
+                let id = first.id.uuidString
+                autoFilledPunchPlaceID = id
+                punchPlaceId = id
             }
             #if DEBUG
             let env = ProcessInfo.processInfo.environment
@@ -178,7 +181,11 @@ struct AttendanceSettingsView: View {
             }
             NotificationCenter.default.post(name: .hcmWebReload, object: nil)
         }
-        .compatOnChange(of: punchPlaceId) { _, _ in
+        .compatOnChange(of: punchPlaceId) { _, newValue in
+            if autoFilledPunchPlaceID == newValue {
+                autoFilledPunchPlaceID = nil
+                return
+            }
             NotificationCenter.default.post(name: .hcmWebReload, object: nil)
         }
         .navigationTitle("人资设置")
