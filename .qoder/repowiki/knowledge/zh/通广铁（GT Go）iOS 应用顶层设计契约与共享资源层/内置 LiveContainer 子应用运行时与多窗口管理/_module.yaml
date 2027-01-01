@@ -7,9 +7,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: file_features/subapps
-      reason: SubAppRuntime 调用 GTGuestRuntime.prepareHostEnvironment/relaunchIntoGuest/prepareGuestBundle 与 GTGuestWindowManager.launchGuest 启动子应用运行时。
-    - path: build
-      reason: scripts/build_guest_runtime.sh 编译 GuestRuntime/TweakLoader、Core 并组装 LiveProcess appex 运行时产物。
+      reason: SubAppRuntime 通过 GTGuestRuntime.relaunchIntoGuest / prepareGuestBundle 与 GTGuestWindowManager.launchGuest 启动内置 guest 运行时并注入 TweakLoader。
 kk_module_id: 14ac6d95-e4ae-4783-8544-351d55c78620
 kk_ordinal: 11
 kk_cards:

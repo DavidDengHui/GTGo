@@ -8,14 +8,12 @@ scope:
 source_files: []
 depends_on: []
 related_to:
-    - path: guest_runtime
-      reason: GTGoApp.swift 调用 GTGuestWindowManager.shared().minimizeAllWindows()，且 GTGo-Bridging-Header.h 直接引入 GuestRuntime/Core 的运行时头文件。
     - path: support
-      reason: Support 的 GTIntents 通过 AppRouter.shared.enqueue(.browse/.search/.openHCMPage/.simulateLocation 等) 向 app_core 路由入口下发动作。
-    - path: data_services
-      reason: AppModel 持有 FavoritesStore 实例并调用 ZipWriter.zip/ZipReader.entries 处理收藏与归档操作。
+      reason: GTIntents 对各快捷指令调用 AppRouter.shared.enqueue(.browse/.search/.openHCMPage 等)，由 app_core 的路由与待处理动作表消费。
+    - path: share_extension
+      reason: 扩展写 App Group 收件箱后经私有 LaunchServices 拉起主 App；GTGoApp.swift 启动时按同一 App Group suiteName 读取共享收件箱状态。
     - path: attendance_features
-      reason: GTGoApp 处理 AppRouter 的 .openHCMPage 路由并呈现 attendance_features 的 HCMWebViewPage，并通过 UserDefaults 键 hcm.openRequestKey 传递落页。
+      reason: GTGoApp 消费 AppRouter 的 .openHCMPage 待处理动作并分发到 attendance_features 的人资 HCM 页面（如 mobileSignIn）。
 kk_module_id: 04b2f4bc-374d-4d36-916a-b9c70a9c6ef3
 kk_cards:
     architecture_design:

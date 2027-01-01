@@ -106,6 +106,12 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.31.1 移除 blink 深链兼容
+
+- `Config/Info.plist` 的 `CFBundleURLSchemes` 移除 `blink`，只保留 `gtgo`；`GTGoApp.handleOpenURL` 删除 `blink://` scheme 分支，非 `gtgo` scheme 直接忽略；移除 `BlinkModel.handleOpenURL` 空实现及 `gtgo://location` 中的调用。
+- BLink（com.ddh.BLink）独占 `blink://` 回调，GT Go 通过 `gtgo://exportpairing` 深链与其交互。
+- 验证：Debug 编译与 Release IPA 打包通过。
+
 ### 6.31.0 配对文件导出与获取深链
 
 - `PairingStore` 新增 `PairingExportKind`（classic / remote / all）与 `exportData(for:)`/`writeExportFile(for:)`：classic 校验 `hasLockdown` 并移除 `public_key`/`private_key`/`identifier` 后输出 XML plist；remote 要求 `hasRemotePairing` 并只保留三个 RPPairing 键；all 返回原始完整配对文件；导出文件写入临时目录 `GTGoPairingExport/`（complete protection、0700）。

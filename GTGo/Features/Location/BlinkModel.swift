@@ -372,11 +372,6 @@ final class BlinkModel: ObservableObject {
         Task { _ = await prepareLoopbackAndWait() }
     }
 
-    func handleOpenURL(_ url: URL) {
-        // Loopback and cellular flows observe the path themselves; external
-        // URLs only bring the app forward, so no network work happens here.
-    }
-
     private var loopbackUnavailableMessage: String {
         LocalLoopback.hasUsableInterface
             ? "本地回环不可用，请重试。"

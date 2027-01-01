@@ -340,11 +340,6 @@ struct RootView: View {
 
     private func handleOpenURL(_ url: URL) {
         let scheme = url.scheme?.lowercased()
-        if scheme == "blink" {
-            switchToTab(.location)
-            blinkModel.handleOpenURL(url)
-            return
-        }
         guard scheme == "gtgo" else { return }
         let action = (url.host ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))).lowercased()
         switch action {
@@ -364,7 +359,6 @@ struct RootView: View {
             switchToTab(.attendance)
         case "location", "cellular":
             switchToTab(.location)
-            blinkModel.handleOpenURL(url)
         case "pairingfile":
             let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             if let raw = deepLinkQueryValue(items, keys: ["data", "pairing"]),

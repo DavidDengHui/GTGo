@@ -8,12 +8,10 @@ scope:
 source_files: []
 depends_on: []
 related_to:
-    - path: location_features
-      reason: access_storage_settings 的 DevicePairingSheetView 使用 location_features 的 PairingService 展示配对状态与导入经典配对。
     - path: attendance_features
-      reason: AttendanceSettingsView 与 HCMWebViewPage/WeChatSessionSync 共用 hcm.webUA、hcm.tabPage、hcm.reuseWeChatSession、hcm.wechatContainerPath 等 UserDefaults 键。
+      reason: SettingsDashboardView 导航到 AttendanceSettingsView 并在 TabFeatureFlags 中定义 .attendance 页签入口，控制 attendance_features 的落页设置。
     - path: sandbox
-      reason: HotdogSupport.swift 调用 SandboxEscape.shared().setHotdogCarrierURL 与 probeHotdogService 完成 hotd0g 载体设置与服务诊断。
+      reason: StorageOverviewView 通过 FileService 扫描整机应用容器缓存并执行清理操作。
 kk_module_id: 4928fed5-f676-4715-b955-669bcf0b6736
 kk_ordinal: 2
 kk_cards:

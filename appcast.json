@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.31.1-beta.249",
+              "buildVersion": "249",
+              "date": "2027-01-01T09:00:00Z",
+              "size": 7399633,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.31.1-beta.249/GTGo-beta-6.31.1-249.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.31.1-beta.249/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 移除 GT Go 的 blink URL Scheme 与深链兼容，仅保留 gtgo，避免与 BLink 冲突。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.31.0-beta.248",
               "buildVersion": "248",
               "date": "2027-01-01T08:15:00Z",

@@ -35,7 +35,6 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>gtgo</string>
-				<string>blink</string>
 			</array>
 		</dict>
 	</array>

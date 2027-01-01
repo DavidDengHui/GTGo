@@ -126,7 +126,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.31.0-beta.248（Build 248，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.31.1-beta.249（Build 249，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.31.1 移除 blink 深链兼容：从 Info.plist 的 CFBundleURLSchemes 移除 `blink`，仅保留 `gtgo`；删除 `handleOpenURL` 中的 `blink://` 分支与空的 `BlinkModel.handleOpenURL`，避免与 com.ddh.BLink 的 `blink://` 冲突；内部位置功能仍走 `gtgo://location` 等入口。验证：Debug 编译与 Release IPA 打包通过。
 
 6.31.0 配对文件导出与获取深链：设备配对页新增导出配对文件分享（经典、RPPairing 或完整文件）；新增 `gtgo://exportpairing`（别名 `pairingexport`/`getpairing`/`pairing`，并兼容 `pairingfile` 无 data 时导出），支持 `type=classic|rp|all` 与 `x-success`/`callback` 回调返回 Base64 配对数据，错误可用 `x-error` 或回调错误参数；未提供回调时直接打开系统分享面板。验证：Debug 编译与 Release IPA 打包通过。
 

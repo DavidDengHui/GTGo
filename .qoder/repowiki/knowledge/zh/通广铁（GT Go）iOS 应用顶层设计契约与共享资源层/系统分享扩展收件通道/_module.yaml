@@ -7,7 +7,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: file_features/subapps
-      reason: subapps 的 SubAppShareTargets 写入 App Group 的 ShareTargets 清单，share_extension 的 ShareViewController.loadTargets() 读取该清单渲染子应用接收目标并在选中后拉起子应用。
+      reason: ShareViewController 读取 App Group 的 ShareTargets 清单作为接收目标；SubAppShareTargets.sync 通过 SharedInboxFiles.writeShareTargets 写出该清单。
 kk_module_id: 7979c750-c0b8-4b23-99c8-b227ea9cdb8b
 kk_ordinal: 10
 kk_cards:

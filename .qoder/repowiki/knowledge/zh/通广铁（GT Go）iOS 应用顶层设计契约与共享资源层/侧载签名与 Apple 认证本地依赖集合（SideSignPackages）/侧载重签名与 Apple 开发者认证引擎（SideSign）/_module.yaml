@@ -6,10 +6,10 @@ scope:
 source_files: []
 depends_on: []
 related_to:
-    - path: file_features/subapps
-      reason: SubAppStore/SubAppRuntime 均 import SideSign，调用其签名接口为子应用包签名。
+    - path: vendor_sidesign/libdeflate
+      reason: SideSign 依赖 libdeflate 产品做 IPA 重打包时的整缓冲区 DEFLATE 压缩与校验和计算。
     - path: vendor_sidesign/code_sign_kit
-      reason: SideSign 的 Package.swift 依赖本地 path ../CodeSignKit、../GSACryptoKit、../libdeflate，分别用于代码签名注入、SRP-6a 登录与 ZIP 压缩。
+      reason: SideSign 的 Package.swift 依赖 CodeSignKit，Certificates/Compatibility/DeveloperPortalAPI 均 import CodeSignKit 做 Mach-O 解析与签名注入。
 kk_module_id: 8461adc4-e663-4133-aa38-f8fb90c77cec
 kk_cards:
     architecture_design:

@@ -6,12 +6,12 @@ scope:
 source_files: []
 depends_on: []
 related_to:
+    - path: support
+      reason: GTIntents 的静默续签与 IPA 导入快捷指令直接调用 file_features/sideload_features 的 SideloadManager.renewForShortcut / importIPA。
     - path: share_extension
-      reason: share_extension 的 ShareViewController 把分享内容写入 App Group 的 ShareInbox 目录，由 sideload_features 的 SharedInbox.swift 读取并导入处理。
+      reason: ShareViewController 把分享文件写入 App Group 的 ShareInbox 目录，SharedInbox.swift 的 SharedInboxFiles 读取该目录完成导入与清理。
     - path: vendor_sidesign/side_sign
-      reason: SideloadSigningService/SideloadManager/SideloadStore 均 import SideSign，用其引擎完成 IPA 重签名与 Apple 认证。
-    - path: file_features/subapps
-      reason: SubAppRuntime 调用 SideloadManager.shared.activeAccount/ensureGuestSigningCertificate 取签名材料，SubAppManager 读 SideloadStore.ipaURL 与 SideloadManager.shared.library。
+      reason: SideloadSigningService 调用 SideSign 完成 IPA 重签名与证书/描述处理，SubAppRuntime 也同样 import SideSign 签名子应用。
 kk_module_id: 00275544-bf7d-47b2-8046-9a66f9c231bd
 kk_ordinal: 3
 kk_cards:
