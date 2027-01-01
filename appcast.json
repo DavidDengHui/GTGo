@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.30.1-beta.246",
+              "buildVersion": "246",
+              "date": "2027-01-01T07:12:00Z",
+              "size": 7391470,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.30.1-beta.246/GTGo-beta-6.30.1-246.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.30.1-beta.246/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 侧载页移除独立软件源分区，软件源入口移动到应用管理中查看账户应用下方。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.30.0-beta.245",
               "buildVersion": "245",
               "date": "2027-01-01T06:50:00Z",

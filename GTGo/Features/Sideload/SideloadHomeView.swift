@@ -33,7 +33,6 @@ struct SideloadHomeView: View {
             librarySection
             subAppsSection
             appToolsSection
-            sourcesSection
             ipaLibrarySection
             if let status = manager.visibleStatusMessage, !status.isEmpty {
                 Section {
@@ -803,38 +802,6 @@ struct SideloadHomeView: View {
         }
     }
 
-    private var sourcesSection: some View {
-        Section {
-            Button {
-                showSources = true
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "tray.and.arrow.down.fill")
-                        .foregroundStyle(Theme.accent)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("软件源")
-                            .foregroundStyle(.primary)
-                        Text(manager.sources.isEmpty
-                             ? "添加 AltStore 源"
-                             : "已添加 \(manager.sources.count) 个源")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        } header: {
-            Text("软件源")
-        } footer: {
-            Text("支持 AltStore / SideStore 源。")
-        }
-    }
-
     private var appToolsSection: some View {
         Section {
             Button {
@@ -848,6 +815,31 @@ struct SideloadHomeView: View {
                         Text("查看账户应用")
                             .foregroundStyle(.primary)
                         Text(accountAppsSubtitle)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                showSources = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "tray.and.arrow.down.fill")
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 24)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("软件源")
+                            .foregroundStyle(.primary)
+                        Text(manager.sources.isEmpty
+                             ? "添加 AltStore 源"
+                             : "已添加 \(manager.sources.count) 个源")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -895,7 +887,7 @@ struct SideloadHomeView: View {
         } header: {
             Text("应用管理")
         } footer: {
-            Text("管理 App ID、本机应用与缓存。")
+            Text("管理 App ID、软件源、本机应用与缓存。")
         }
     }
 

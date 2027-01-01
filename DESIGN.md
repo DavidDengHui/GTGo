@@ -106,6 +106,11 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.30.1 软件源入口并入应用管理
+
+- `SideloadHomeView` 移除独立 `sourcesSection`，将「软件源」Button 行并入 `appToolsSection`，紧跟在「查看账户应用」行下一行、位于「查看本机应用」之前；保留 `showSources` 弹层、源数量/添加 AltStore 源提示与 chevron 样式，应用管理 footer 改为「管理 App ID、软件源、本机应用与缓存。」。
+- 验证：Debug 编译、iOS 27.2 模拟器界面验证（软件源行显示在查看账户应用下方）与 Release IPA 打包通过。
+
 ### 6.30.0 前台自动续签探测、开关控制与 Dock 任意角度拖动
 
 - `SideloadManager` 新增 `autoRenewSchedulerActive`（`AppTab.sideload.isEnabled() && autoRenewEnabled && scheduledRenewal != .off`）：`init` 只在激活时创建整点 Timer，`refreshHourlyAutoRenewScheduler()` 在开关变化、前后台切换时启动/停止 Timer 并调用 `SideloadRenewScheduler.scheduleIfNeeded()`（同样守卫侧载功能开关，关闭时取消 BGTask）；`handleForeground()` 每次前台展示都会调用 `performHourlyAutoRenewProbe(ignoreHourlyDedupe: true)`，侧载功能关闭时直接返回且不探测；`performHourlyAutoRenewProbe` 开头再次检查激活状态。
