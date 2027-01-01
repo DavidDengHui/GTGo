@@ -516,6 +516,24 @@ struct RootView: View {
         return components.url
     }
 
+    private func openPairingCallback(_ target: URL,
+                                     selection: PairingExportKind,
+                                     errorMessage: String?) {
+        UIApplication.shared.open(target, options: [:]) { success in
+            Task { @MainActor in
+                if success { return }
+                if SubAppManager.shared.deliverCallbackURL(target) { return }
+                if let errorMessage {
+                    model.alert = AlertPayload(title: "导出配对失败", message: errorMessage)
+                } else if let fileURL = try? PairingStore.writeExportFile(for: selection) {
+                    model.share = SharePayload(urls: [fileURL])
+                } else {
+                    model.alert = AlertPayload(title: "导出配对失败", message: "无法打开回调应用，也无法生成配对文件。")
+                }
+            }
+        }
+    }
+
     private func handlePairingExport(_ url: URL) {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let selection = deepLinkPairingExportKind(items)
@@ -529,7 +547,7 @@ struct RootView: View {
                     URLQueryItem(name: "type", value: selection.rawValue),
                     URLQueryItem(name: "filename", value: selection.fileName)
                ], to: callback) {
-                UIApplication.shared.open(target)
+                openPairingCallback(target, selection: selection, errorMessage: nil)
                 return
             }
             let fileURL = try PairingStore.writeExportFile(for: selection)
@@ -541,7 +559,7 @@ struct RootView: View {
                     URLQueryItem(name: "error", value: "pairing_export_failed"),
                     URLQueryItem(name: "message", value: message)
                ], to: callback) {
-                UIApplication.shared.open(target)
+                openPairingCallback(target, selection: selection, errorMessage: message)
                 return
             }
             if let callbackRaw, let callback = URL(string: callbackRaw),
@@ -549,7 +567,7 @@ struct RootView: View {
                     URLQueryItem(name: "error", value: message),
                     URLQueryItem(name: "error-message", value: message)
                ], to: callback) {
-                UIApplication.shared.open(target)
+                openPairingCallback(target, selection: selection, errorMessage: message)
                 return
             }
             model.alert = AlertPayload(title: "导出配对失败", message: message)

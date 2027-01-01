@@ -9,11 +9,11 @@ source_files: []
 depends_on: []
 related_to:
     - path: support
-      reason: GTIntents 对各快捷指令调用 AppRouter.shared.enqueue(.browse/.search/.openHCMPage 等)，由 app_core 的路由与待处理动作表消费。
-    - path: share_extension
-      reason: 扩展写 App Group 收件箱后经私有 LaunchServices 拉起主 App；GTGoApp.swift 启动时按同一 App Group suiteName 读取共享收件箱状态。
+      reason: GTIntents 各 Siri 快捷指令通过 AppRouter.shared.enqueue(.latestChat/.browse/.simulateLocation/.sideload 等) 把动作交给 app_core 的 AppRouter 处理。
+    - path: data_services
+      reason: app_core 的 AppModel 持有 FavoritesStore 并在导出时调用 ZipWriter.zip 生成收藏/目录压缩包。
     - path: attendance_features
-      reason: GTGoApp 消费 AppRouter 的 .openHCMPage 待处理动作并分发到 attendance_features 的人资 HCM 页面（如 mobileSignIn）。
+      reason: app_core 的 AppRouter 定义 .openHCMPage(HCMPage) 路由并在 GTGoApp 中分发到 attendance_features 的 HCMWebViewPage 落页。
 kk_module_id: 04b2f4bc-374d-4d36-916a-b9c70a9c6ef3
 kk_cards:
     architecture_design:

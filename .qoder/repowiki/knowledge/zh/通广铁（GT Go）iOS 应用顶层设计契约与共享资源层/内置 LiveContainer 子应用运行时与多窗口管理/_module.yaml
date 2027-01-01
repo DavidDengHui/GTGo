@@ -7,7 +7,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: file_features/subapps
-      reason: SubAppRuntime 通过 GTGuestRuntime.relaunchIntoGuest / prepareGuestBundle 与 GTGuestWindowManager.launchGuest 启动内置 guest 运行时并注入 TweakLoader。
+      reason: SubAppRuntime 调用 GTGuestRuntime.prepareHostEnvironment / relaunchIntoGuest / prepareGuestBundle 启动内置运行时加载子应用。
 kk_module_id: 14ac6d95-e4ae-4783-8544-351d55c78620
 kk_ordinal: 11
 kk_cards:

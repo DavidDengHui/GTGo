@@ -8,8 +8,8 @@ scope:
 source_files: []
 depends_on: []
 related_to:
-    - path: file_features/home_search_favorites
-      reason: FavoritesView 通过 AppModel.favorites 读写 data_services 的 FavoritesStore 完成收藏 JSON 持久化。
+    - path: sandbox
+      reason: sandbox 的 FileService.swift 调用 ZipWriter.zip(directory:to:) 将目录打为 ZIP 归档。
 kk_module_id: 20d1cab7-2a97-461e-baca-e215bf489207
 kk_ordinal: 4
 kk_cards:

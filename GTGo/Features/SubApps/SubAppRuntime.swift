@@ -64,11 +64,11 @@ final class SubAppRuntime {
                                              homePath: homePath,
                                              launchURL: launchURL)
         case .window:
-            try await launchSmallWindow(app: app, homePath: homePath)
+            try await launchSmallWindow(app: app, homePath: homePath, launchURL: launchURL)
         }
     }
 
-    private func launchSmallWindow(app: SubAppRecord, homePath: String) async throws {
+    private func launchSmallWindow(app: SubAppRecord, homePath: String, launchURL: String?) async throws {
         guard #available(iOS 16.0, *) else {
             throw SubAppRuntimeError.windowRequiresiOS16
         }
@@ -76,7 +76,8 @@ final class SubAppRuntime {
             GTGuestWindowManager.shared().launchGuest(withDisplayName: app.name,
                                                       bundleFolderName: app.bundleFolderName,
                                                       containerFolderName: app.dataFolderName,
-                                                      homePath: homePath) { error in
+                                                      homePath: homePath,
+                                                      launchURL: launchURL) { error in
                 if let error {
                     continuation.resume(throwing: error)
                 } else {

@@ -771,12 +771,30 @@ static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertAc
                containerFolderName:(NSString *)containerFolderName
                           homePath:(NSString *)homePath
                         completion:(void (^)(NSError * _Nullable))completion {
+    [self launchGuestWithDisplayName:displayName
+                    bundleFolderName:bundleFolderName
+                 containerFolderName:containerFolderName
+                            homePath:homePath
+                           launchURL:nil
+                          completion:completion];
+}
+
+- (void)launchGuestWithDisplayName:(NSString *)displayName
+                  bundleFolderName:(NSString *)bundleFolderName
+               containerFolderName:(NSString *)containerFolderName
+                          homePath:(NSString *)homePath
+                         launchURL:(NSString *)launchURL
+                        completion:(void (^)(NSError * _Nullable))completion {
     dispatch_async(dispatch_get_main_queue(), ^{
         GTGuestWindowController *existing = self.controllers[containerFolderName];
         if (existing) {
             [self bringWindowToFrontForContainer:containerFolderName];
+            if (launchURL.length) [self openURL:launchURL forContainer:containerFolderName];
             if (completion) completion(nil);
             return;
+        }
+        if (launchURL.length) {
+            [NSUserDefaults.standardUserDefaults setObject:launchURL forKey:@"launchAppUrlScheme"];
         }
         GTGuestWindowController *controller = [[GTGuestWindowController alloc] initWithDisplayName:displayName
                                                                                  bundleFolderName:bundleFolderName
@@ -791,6 +809,15 @@ static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertAc
         [self focusWindowController:controller];
         [self refreshDock];
     });
+}
+
+- (BOOL)openURL:(NSString *)urlString forContainer:(NSString *)containerFolderName {
+    if (!urlString.length || !containerFolderName.length) return NO;
+    GTGuestWindowController *controller = self.controllers[containerFolderName];
+    if (!controller || !controller.appSceneVC) return NO;
+    [self bringWindowToFrontForContainer:containerFolderName];
+    [controller.appSceneVC openURLScheme:urlString];
+    return YES;
 }
 
 - (UIWindow *)guestOverlayWindow {

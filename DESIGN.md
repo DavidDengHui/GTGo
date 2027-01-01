@@ -106,6 +106,13 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.31.2 配对导出回调兼容 BLink 子应用
+
+- `GTGuestWindowManager` 新增 `openURL:forContainer:` 向已运行小窗转发 URL；新增带 `launchURL` 的 `launchGuestWithDisplayName:...` 重载，创建窗口前写入标准 `launchAppUrlScheme`，由 `AppSceneViewController` 启动时消费；`SubAppRuntime.launchSmallWindow` 透传 `launchURL`。
+- `SubAppManager.deliverCallbackURL(_:)` 按 URL scheme 查找 Info.plist 声明对应 `CFBundleURLSchemes` 的已安装子应用：运行中则转发 URL，否则按默认/全屏模式带 `launchURL` 启动。
+- `GTGoApp.openPairingCallback` 使用 `UIApplication.open` 完成回调：打开失败先尝试 `deliverCallbackURL`（解决 BLink 仅作为 GT Go 子应用时系统无法打开 `blink://` 的问题），仍失败则成功导出回退分享面板、失败弹窗，不再无反应。
+- 验证：Debug 编译与 Release IPA 打包通过。
+
 ### 6.31.1 移除 blink 深链兼容
 
 - `Config/Info.plist` 的 `CFBundleURLSchemes` 移除 `blink`，只保留 `gtgo`；`GTGoApp.handleOpenURL` 删除 `blink://` scheme 分支，非 `gtgo` scheme 直接忽略；移除 `BlinkModel.handleOpenURL` 空实现及 `gtgo://location` 中的调用。

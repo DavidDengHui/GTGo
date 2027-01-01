@@ -7,11 +7,7 @@ scope:
     - GTGo/Features/Settings/
 source_files: []
 depends_on: []
-related_to:
-    - path: attendance_features
-      reason: SettingsDashboardView 导航到 AttendanceSettingsView 并在 TabFeatureFlags 中定义 .attendance 页签入口，控制 attendance_features 的落页设置。
-    - path: sandbox
-      reason: StorageOverviewView 通过 FileService 扫描整机应用容器缓存并执行清理操作。
+related_to: []
 kk_module_id: 4928fed5-f676-4715-b955-669bcf0b6736
 kk_ordinal: 2
 kk_cards:

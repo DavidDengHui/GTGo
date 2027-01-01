@@ -126,7 +126,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.31.1-beta.249（Build 249，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.31.2-beta.250（Build 250，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.31.2 配对导出回调兼容 BLink 子应用：`gtgo://exportpairing` 回调打开失败时不再静默，若已安装声明该 Scheme 的 GT Go 子应用（如 blink -> com.ddh.BLink）则将回调 URL 转发给运行中的小窗或带 launchURL 启动该子应用；仍失败则导出成功时弹分享面板、失败时弹窗提示。窗口子应用启动支持 launchURL 传递，新增 GTGuestWindowManager openURL:forContainer: 转发。验证：Debug 编译与 Release IPA 打包通过。
 
 6.31.1 移除 blink 深链兼容：从 Info.plist 的 CFBundleURLSchemes 移除 `blink`，仅保留 `gtgo`；删除 `handleOpenURL` 中的 `blink://` 分支与空的 `BlinkModel.handleOpenURL`，避免与 com.ddh.BLink 的 `blink://` 冲突；内部位置功能仍走 `gtgo://location` 等入口。验证：Debug 编译与 Release IPA 打包通过。
 

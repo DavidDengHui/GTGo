@@ -69,6 +69,36 @@ final class SubAppManager: ObservableObject {
         return candidate
     }
 
+    /// 将无法由系统打开的 URL 转发给声明了对应 Scheme 的已安装子应用（如 BLink）。
+    func deliverCallbackURL(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), !scheme.isEmpty, scheme != "gtgo" else { return false }
+        guard let target = apps.first(where: { appDeclaresURLScheme($0, scheme: scheme) }) else { return false }
+        if GTGuestWindowManager.shared().openURL(url.absoluteString, forContainer: target.dataFolderName) {
+            return true
+        }
+        let mode: SubAppLaunchMode = {
+            if #available(iOS 16.0, *) { return SubAppPreferences.defaultLaunchMode }
+            return .fullscreen
+        }()
+        Task { await launch(target, mode: mode, launchURL: url.absoluteString) }
+        return true
+    }
+
+    private func appDeclaresURLScheme(_ app: SubAppRecord, scheme: String) -> Bool {
+        guard let bundle = SubAppStore.bundleURL(for: app),
+              let data = try? Data(contentsOf: bundle.appendingPathComponent("Info.plist")),
+              let parsed = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+              let plist = parsed as? [String: Any],
+              let types = plist["CFBundleURLTypes"] as? [[String: Any]] else { return false }
+        for type in types {
+            if let schemes = type["CFBundleURLSchemes"] as? [String],
+               schemes.contains(where: { $0.caseInsensitiveCompare(scheme) == .orderedSame }) {
+                return true
+            }
+        }
+        return false
+    }
+
     /// 安装完成后结束对应 Bundle ID 正在运行的子应用进程，避免继续停留在旧版本窗口。
     func terminateRunningSubApp(bundleIdentifier: String) {
         let target = bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)

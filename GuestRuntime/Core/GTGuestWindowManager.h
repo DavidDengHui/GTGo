@@ -21,6 +21,17 @@ NS_ASSUME_NONNULL_BEGIN
                           homePath:(NSString *)homePath
                         completion:(void (^)(NSError * _Nullable error))completion;
 
+/// 启动或激活小窗并可选传递启动 URL（如子应用回调）。
+- (void)launchGuestWithDisplayName:(NSString *)displayName
+                  bundleFolderName:(NSString *)bundleFolderName
+               containerFolderName:(NSString *)containerFolderName
+                          homePath:(NSString *)homePath
+                         launchURL:(nullable NSString *)launchURL
+                        completion:(void (^)(NSError * _Nullable error))completion;
+
+/// 向已运行的小窗子应用转发 URL；没有活动窗口返回 NO。
+- (BOOL)openURL:(NSString *)urlString forContainer:(NSString *)containerFolderName;
+
 - (void)closeAllWindows;
 
 /// 最小化所有正在运行的小窗子应用（用于「应用列表」快捷操作与 Dock 我的应用）。

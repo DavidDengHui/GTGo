@@ -9,9 +9,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: data_services
-      reason: BrowserView 使用 data_services 的 DirectoryStatsStore 懒加载目录大小/文件统计。
-    - path: sandbox
-      reason: BrowserView / FileAnalysisViews 通过 AppModel 的 FileService(access:) 调用 sandbox 模块的浏览、搜索与哈希接口并读取 DirectoryStatsStore。
+      reason: BrowserView 通过 @StateObject DirectoryStatsStore 懒加载目录统计，读取 data_services 的统计存储。
 kk_module_id: 1f8441c0-21c5-4f51-b965-b7dea38d908b
 kk_cards:
     architecture_design:

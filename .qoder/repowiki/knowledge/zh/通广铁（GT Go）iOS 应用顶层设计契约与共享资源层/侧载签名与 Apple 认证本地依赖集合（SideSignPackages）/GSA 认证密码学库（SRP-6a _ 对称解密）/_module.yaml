@@ -7,7 +7,7 @@ source_files: []
 depends_on: []
 related_to:
     - path: vendor_sidesign/side_sign
-      reason: SideSign 依赖 GSACryptoKit，通过其 SRP-6a 实现 Developer Portal 登录（SRPInitRequest/SRPCompleteRequest）。
+      reason: SideSign 的 Authentication.swift 与 CLI CommandHandler import GSACryptoKit 执行 GrandSlam SRP-6a 登录。
 kk_module_id: 2023a2e2-22ed-4d15-995d-7a6dbda57b7f
 kk_ordinal: 2
 kk_cards:
