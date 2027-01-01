@@ -40,6 +40,9 @@ enum AppTab: String, CaseIterable, Identifiable {
 
     func setEnabled(_ value: Bool) {
         UserDefaults.standard.set(value, forKey: storageKey)
+        NotificationCenter.default.post(name: Notification.Name("GTGoTabFeatureDidChange"),
+                                        object: nil,
+                                        userInfo: ["tab": rawValue])
     }
 }
 

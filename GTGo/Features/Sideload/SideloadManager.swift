@@ -162,7 +162,7 @@ final class SideloadManager: ObservableObject {
         didSet {
             guard oldValue != autoRenewEnabled else { return }
             defaults.set(autoRenewEnabled, forKey: SideloadSettingsKeys.autoRenewEnabled)
-            SideloadRenewScheduler.scheduleIfNeeded()
+            refreshHourlyAutoRenewScheduler()
         }
     }
 
@@ -177,7 +177,7 @@ final class SideloadManager: ObservableObject {
         didSet {
             guard oldValue != scheduledRenewal else { return }
             defaults.set(scheduledRenewal.rawValue, forKey: SideloadSettingsKeys.schedule)
-            SideloadRenewScheduler.scheduleIfNeeded()
+            refreshHourlyAutoRenewScheduler()
         }
     }
 
@@ -277,6 +277,7 @@ final class SideloadManager: ObservableObject {
     @Published private(set) var installedIconCache: [String: UIImage] = [:]
     private var activeAppCacheScanID: UUID?
     private var hourlyRenewTimer: Timer?
+    private var tabFeatureObserver: NSObjectProtocol?
     private var hourlyProbeActive = false
     private var suppressSilentRenewNotifications = false
     private var lastHourlyProbeHour: Date?
@@ -293,6 +294,10 @@ final class SideloadManager: ObservableObject {
         #else
         false
         #endif
+    }
+
+    private var autoRenewSchedulerActive: Bool {
+        AppTab.sideload.isEnabled() && autoRenewEnabled && scheduledRenewal != .off
     }
 
     var showsBusyOverlay: Bool { isBusy && !hourlyProbeActive && !awaitingUserConfirmation }
@@ -316,7 +321,14 @@ final class SideloadManager: ObservableObject {
         #if DEBUG
         if isDemoMode { installDemoData() }
         #endif
-        scheduleNextHourlyProbe()
+        if autoRenewSchedulerActive { scheduleNextHourlyProbe() }
+        tabFeatureObserver = NotificationCenter.default.addObserver(
+            forName: Notification.Name("GTGoTabFeatureDidChange"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.refreshHourlyAutoRenewScheduler() }
+        }
     }
 
     func reloadLocalCertificates() {
@@ -827,16 +839,18 @@ final class SideloadManager: ObservableObject {
     }
 
     func handleForeground() async {
-        SideloadRenewScheduler.scheduleIfNeeded()
-        if hourlyRenewTimer == nil { scheduleNextHourlyProbe() }
+        refreshHourlyAutoRenewScheduler()
+        guard AppTab.sideload.isEnabled() else { return }
         if notificationsEnabled && !library.isEmpty && !isDemoMode {
             requestNotificationPermissionIfNeeded()
         }
         rescheduleNotifications()
+        guard autoRenewSchedulerActive else { return }
+        await performHourlyAutoRenewProbe(ignoreHourlyDedupe: true)
     }
 
     func handleBackground() {
-        SideloadRenewScheduler.scheduleIfNeeded()
+        refreshHourlyAutoRenewScheduler()
     }
 
     // MARK: - Apple ID 登录
@@ -2783,8 +2797,21 @@ final class SideloadManager: ObservableObject {
         return failed == 0 && selfOK
     }
 
+    private func refreshHourlyAutoRenewScheduler() {
+        SideloadRenewScheduler.scheduleIfNeeded()
+        guard autoRenewSchedulerActive else {
+            hourlyRenewTimer?.invalidate()
+            hourlyRenewTimer = nil
+            lastHourlyProbeHour = nil
+            return
+        }
+        if hourlyRenewTimer == nil { scheduleNextHourlyProbe() }
+    }
+
     private func scheduleNextHourlyProbe() {
         hourlyRenewTimer?.invalidate()
+        hourlyRenewTimer = nil
+        guard autoRenewSchedulerActive else { return }
         let calendar = Calendar.current
         let now = Date()
         let hourStart = calendar.dateInterval(of: .hour, for: now)?.start ?? now
@@ -2830,13 +2857,14 @@ final class SideloadManager: ObservableObject {
         return true
     }
 
-    private func performHourlyAutoRenewProbe() async {
+    private func performHourlyAutoRenewProbe(ignoreHourlyDedupe: Bool = false) async {
+        guard autoRenewSchedulerActive else { return }
         guard !hourlyProbeActive, !isBusy else { return }
         let now = Date()
         let calendar = Calendar.current
         guard !hasCompletedRenewalToday(now: now) else { return }
         let hourStart = calendar.dateInterval(of: .hour, for: now)?.start ?? now
-        if lastHourlyProbeHour == hourStart { return }
+        if !ignoreHourlyDedupe, lastHourlyProbeHour == hourStart { return }
         lastHourlyProbeHour = hourStart
         guard scheduleTimeRequirementMet(now: now) else { return }
         guard PairingStore.hasClassicPairing else { return }
@@ -5710,7 +5738,7 @@ enum SideloadRenewScheduler {
         let defaults = UserDefaults.standard
         let auto = defaults.object(forKey: SideloadSettingsKeys.autoRenewEnabled) as? Bool ?? true
         let schedule = SideloadSchedule.current
-        guard auto, schedule != .off else { return }
+        guard AppTab.sideload.isEnabled(), auto, schedule != .off else { return }
         let request = BGAppRefreshTaskRequest(identifier: taskIdentifier)
         let calendar = Calendar.current
         let now = Date()

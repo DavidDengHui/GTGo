@@ -669,14 +669,14 @@ static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertAc
     if (!self.userInteractionEnabled || self.hidden || self.alpha <= 0.01) return nil;
     if (self.collapsedBar && self.edgeSide != 0) {
         CGRect expanded = self.bounds;
-        const CGFloat extra = 20.0;
+        const CGFloat extra = 36.0;
         if (self.edgeSide == 1) {
             expanded.origin.x -= extra;
             expanded.size.width += extra;
         } else {
             expanded.size.width += extra;
         }
-        expanded = CGRectInset(expanded, 0, -8.0);
+        expanded = CGRectInset(expanded, 0, -16.0);
         if (CGRectContainsPoint(expanded, point)) return self;
         return nil;
     }
@@ -1192,83 +1192,68 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
     }
     if (gesture.state == UIGestureRecognizerStateChanged) {
         if (self.dockPanMode == 0) {
-            if (MAX(fabs(translation.x), fabs(translation.y)) < 6.0) return;
-            if (fabs(translation.x) > fabs(translation.y) * 1.2) {
-                if (self.dockCollapsed) {
-                    self.dockPanMode = 3;
-                } else {
-                    CGFloat outward = self.dockPanStartSide == 1 ? translation.x : -translation.x;
-                    self.dockPanMode = outward > 0 ? 4 : 5;
-                }
-            } else if (fabs(translation.y) > fabs(translation.x) * 1.2) {
-                self.dockPanMode = 2;
-            } else {
-                return;
-            }
+            if (hypot(translation.x, translation.y) < 5.0) return;
+            self.dockPanMode = 1;
         }
-        if (self.dockPanMode == 2) {
-            self.dockCenterY = self.dockPanStartCenterY + translation.y;
-            CGFloat width = self.dockCollapsed ? 8.0 : 42.0;
-            CGFloat height = self.dockCollapsed ? 50.0 : self.dockExpandedHeight;
-            CGFloat x = self.dockSide == 1 ? screenWidth - width : 0.0;
-            [self applyDockWidth:width height:height x:x centerY:self.dockCenterY];
-        } else if (self.dockPanMode == 3) {
-            CGFloat x = CGRectGetMinX(self.dockPanStartFrame) + translation.x;
-            x = MAX(0.0, MIN(screenWidth - 8.0, x));
-            CGFloat y = self.dockPanStartCenterY - 25.0;
-            self.dockView.frame = CGRectMake(x, y, 8.0, 50.0);
-        } else if (self.dockPanMode == 4) {
-            CGFloat outward = self.dockPanStartSide == 1 ? translation.x : -translation.x;
-            CGFloat progress = MAX(0.0, MIN(1.0, outward / 34.0));
-            CGFloat width = 42.0 - progress * 34.0;
-            CGFloat height = self.dockExpandedHeight - progress * (self.dockExpandedHeight - 50.0);
-            CGFloat x = self.dockSide == 1 ? screenWidth - width : 0.0;
-            [self applyDockWidth:width height:height x:x centerY:self.dockCenterY];
-        } else if (self.dockPanMode == 5) {
-            CGFloat x = CGRectGetMinX(self.dockPanStartFrame) + translation.x;
-            x = MAX(0.0, MIN(screenWidth - 42.0, x));
-            CGFloat y = self.dockCenterY - self.dockExpandedHeight / 2.0;
-            self.dockView.frame = CGRectMake(x, y, 42.0, self.dockExpandedHeight);
-        }
+        CGFloat width = MAX(CGRectGetWidth(self.dockPanStartFrame), 1.0);
+        CGFloat height = MAX(CGRectGetHeight(self.dockPanStartFrame), 1.0);
+        CGFloat centerX = CGRectGetMidX(self.dockPanStartFrame) + translation.x;
+        CGFloat centerY = CGRectGetMidY(self.dockPanStartFrame) + translation.y;
+        CGFloat x = MAX(0.0, MIN(screenWidth - width, centerX - width / 2.0));
+        [self applyDockWidth:width height:height x:x centerY:centerY];
         return;
     }
     if (gesture.state == UIGestureRecognizerStateEnded || gesture.state == UIGestureRecognizerStateCancelled) {
         NSInteger mode = self.dockPanMode;
         self.dockPanMode = 0;
+        CGRect frame = self.dockView.frame;
+        CGFloat centerX = CGRectGetMidX(frame);
+        CGFloat centerY = CGRectGetMidY(frame);
         if (gesture.state == UIGestureRecognizerStateCancelled) {
-            self.dockCenterY = CGRectGetMidY(self.dockView.frame);
+            self.dockCenterY = centerY;
             [self layoutDockAnimated:YES];
             return;
         }
-        if (mode == 2) {
-            self.dockCenterY = CGRectGetMidY(self.dockView.frame);
+        if (self.dockCollapsed && hypot(translation.x, translation.y) < 9.0) {
+            self.dockCenterY = self.dockPanStartCenterY;
+            self.dockAutoCollapseScheduled = YES;
+            self.dockCollapsed = NO;
             [self layoutDockAnimated:YES];
-        } else if (mode == 3) {
-            CGFloat centerX = CGRectGetMidX(self.dockView.frame);
+            return;
+        }
+        if (mode == 0) {
+            self.dockCenterY = centerY;
+            [self layoutDockAnimated:YES];
+            return;
+        }
+        BOOL wasCollapsed = self.dockCollapsed;
+        if (wasCollapsed) {
             BOOL crossed = self.dockPanStartSide == 1 ? (centerX < screenWidth / 2.0) : (centerX > screenWidth / 2.0);
             CGFloat inward = self.dockPanStartSide == 1 ? -translation.x : translation.x;
             CGFloat inwardVelocity = self.dockPanStartSide == 1 ? -velocity.x : velocity.x;
             if (crossed) {
                 self.dockSide = -self.dockPanStartSide;
                 self.dockCollapsed = YES;
-            } else if (inward > 24.0 || inwardVelocity > 350.0) {
+            } else if (inward > 12.0 || inwardVelocity > 220.0) {
+                self.dockSide = self.dockPanStartSide;
                 self.dockCollapsed = NO;
+            } else {
+                self.dockSide = self.dockPanStartSide;
+                self.dockCollapsed = YES;
             }
-            [self layoutDockAnimated:YES];
-        } else if (mode == 4) {
+        } else {
             CGFloat outward = self.dockPanStartSide == 1 ? translation.x : -translation.x;
             CGFloat outwardVelocity = self.dockPanStartSide == 1 ? velocity.x : -velocity.x;
-            self.dockCollapsed = (outward > 18.0 || outwardVelocity > 320.0);
-            [self layoutDockAnimated:YES];
-        } else if (mode == 5) {
-            CGFloat centerX = CGRectGetMidX(self.dockView.frame);
-            BOOL crossed = self.dockSide == 1 ? (centerX < screenWidth / 2.0) : (centerX > screenWidth / 2.0);
-            if (crossed) self.dockSide = -self.dockSide;
-            self.dockCollapsed = NO;
-            [self layoutDockAnimated:YES];
-        } else {
-            [self layoutDockAnimated:YES];
+            if (outward > 18.0 || outwardVelocity > 320.0) {
+                self.dockSide = self.dockPanStartSide;
+                self.dockCollapsed = YES;
+            } else {
+                self.dockSide = centerX < screenWidth / 2.0 ? -1 : 1;
+                self.dockCollapsed = NO;
+            }
         }
+        self.dockCenterY = centerY;
+        [self layoutDockAnimated:YES];
     }
 }
 

@@ -106,6 +106,13 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.30.0 前台自动续签探测、开关控制与 Dock 任意角度拖动
+
+- `SideloadManager` 新增 `autoRenewSchedulerActive`（`AppTab.sideload.isEnabled() && autoRenewEnabled && scheduledRenewal != .off`）：`init` 只在激活时创建整点 Timer，`refreshHourlyAutoRenewScheduler()` 在开关变化、前后台切换时启动/停止 Timer 并调用 `SideloadRenewScheduler.scheduleIfNeeded()`（同样守卫侧载功能开关，关闭时取消 BGTask）；`handleForeground()` 每次前台展示都会调用 `performHourlyAutoRenewProbe(ignoreHourlyDedupe: true)`，侧载功能关闭时直接返回且不探测；`performHourlyAutoRenewProbe` 开头再次检查激活状态。
+- `AppTab.setEnabled` 发送 `GTGoTabFeatureDidChange` 通知，`SideloadManager` 监听后立即刷新定时器与 BGTask，关闭侧载功能时不会遗留任何自动续签检查任务。
+- Dock 手势：`GTGuestDockEffectView` 折叠态命中区改为边缘向内 36pt、垂直扩展 16pt；`handleDockPan:` 取消方向锁定，折叠与展开状态均按手指二维位移自由拖动（`applyDockWidth` 夹在屏幕内），松手按最近边缘吸附并保留 `dockCenterY`：折叠态横跨半屏切换贴边侧、小位移（<9pt）视作点按展开、朝内拖动超过 12pt 或速度超过 220 则展开；展开态朝外拖动超过 18pt 或速度超过 320 则折叠，否则吸附最近侧并保持展开。
+- 验证：Debug 编译通过；Release IPA 打包通过。
+
 ### 6.29.1 子应用安装后结束运行进程
 
 - `GTGuestWindowManager.h` 暴露 `closeWindowForContainer:`；`SubAppManager` 新增 `terminateRunningSubApp(bundleIdentifier:)`，按安装记录的 Bundle ID 找到对应 `dataFolderName` 并调用窗口管理器关闭窗口（`closeWindow` → `AppSceneViewController.terminate` 发送 SIGTERM/SIGKILL）。
