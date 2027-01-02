@@ -245,13 +245,15 @@ final class SubAppManager: ObservableObject {
                              spoofSDKVersion: Bool,
                              hideInjection: Bool,
                              useHostBundleId: Bool,
-                             noTweakLoaderInject: Bool) {
+                             noTweakLoaderInject: Bool,
+                             antiDetection: Bool) {
         guard let index = apps.firstIndex(where: { $0.id == app.id }) else { return }
         var updated = apps[index]
         updated.spoofSDKVersion = spoofSDKVersion
         updated.hideInjection = hideInjection
         updated.useHostBundleId = useHostBundleId
         updated.noTweakLoaderInject = noTweakLoaderInject
+        updated.antiDetection = antiDetection
         apps[index] = updated
         try? SubAppStore.save(apps)
         SubAppStore.applyCompatibilityOptions(for: updated)

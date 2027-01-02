@@ -75,7 +75,7 @@ struct SubAppRecord: Codable, Identifiable, Hashable, Sendable {
     var sourceItemID: UUID?
     /// 伪装 dyld 报告的 SDK 版本为子应用构建时的版本；nil 表示默认关闭（与最新 LiveContainer 一致）。
     var spoofSDKVersion: Bool?
-    /// 从 dyld 镜像列表隐藏宿主与注入的 TweakLoader；nil 表示默认关闭（与最新 LiveContainer 一致）。
+    /// 从 dyld 镜像列表隐藏宿主与注入的 TweakLoader；nil 表示默认开启（用于规避注入检测）。
     var hideInjection: Bool?
     /// 对应 LiveContainer 的「使用宿主 Bundle ID」：用进程签名权限中的 Bundle ID 覆盖主 Bundle；
     /// nil 表示默认关闭。
@@ -83,14 +83,26 @@ struct SubAppRecord: Codable, Identifiable, Hashable, Sendable {
     /// 对应 LiveContainer 的「不注入 TweakLoader」：不在主 Mach-O 写入加载命令，
     /// 改为运行时由引导代码 dlopen；nil 表示默认关闭。
     var noTweakLoaderInject: Bool?
+    /// 防正版检测：伪装子应用 Info.plist 的 CFBundleIdentifier（追加表情后缀）并按该包名重签；
+    /// nil 表示默认开启，兼容番茄小说等应用对官方包名/自签名环境的检测。
+    var antiDetection: Bool?
 
     var bundlePathComponent: String { bundleFolderName }
     var containerPathComponent: String { dataFolderName }
 
     var isSDKVersionSpoofEnabled: Bool { spoofSDKVersion ?? false }
-    var isHideInjectionEnabled: Bool { hideInjection ?? false }
+    var isHideInjectionEnabled: Bool { hideInjection ?? true }
     var isUseHostBundleIdEnabled: Bool { useHostBundleId ?? false }
     var isTweakLoaderInjectionDisabled: Bool { noTweakLoaderInject ?? false }
+    var isAntiDetectionEnabled: Bool { antiDetection ?? true }
+
+    /// 正版检测兼容：沿用证书侧载实测可绕过「当前版本不安全」的包名表情后缀方案。
+    static let antiDetectionBundleIDSuffix = "😡😡😡😡😡"
+    var effectiveLaunchBundleIdentifier: String {
+        guard isAntiDetectionEnabled, !isUseHostBundleIdEnabled else { return bundleIdentifier }
+        if bundleIdentifier.hasSuffix(Self.antiDetectionBundleIDSuffix) { return bundleIdentifier }
+        return bundleIdentifier + Self.antiDetectionBundleIDSuffix
+    }
 
     var versionDisplay: String {
         build.isEmpty || build == version ? version : "\(version) (\(build))"

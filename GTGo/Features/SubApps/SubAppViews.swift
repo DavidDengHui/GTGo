@@ -212,6 +212,7 @@ struct SubAppCompatibilitySheet: View {
     @State private var hideInjection: Bool
     @State private var useHostBundleId: Bool
     @State private var noTweakLoaderInject: Bool
+    @State private var antiDetection: Bool
 
     init(app: SubAppRecord) {
         self.app = app
@@ -219,32 +220,42 @@ struct SubAppCompatibilitySheet: View {
         _hideInjection = State(initialValue: app.isHideInjectionEnabled)
         _useHostBundleId = State(initialValue: app.isUseHostBundleIdEnabled)
         _noTweakLoaderInject = State(initialValue: app.isTweakLoaderInjectionDisabled)
+        _antiDetection = State(initialValue: app.isAntiDetectionEnabled)
     }
 
     var body: some View {
         CompatNavigationStack {
             List {
                 Section {
+                    Toggle("防正版检测（伪装 Bundle ID）", isOn: $antiDetection)
+                        .compatOnChange(of: antiDetection) { _, newValue in
+                            save(spoof: spoofSDKVersion, hide: hideInjection, hostBundleId: useHostBundleId,
+                                 noInject: noTweakLoaderInject, antiDetection: newValue)
+                        }
                     Toggle("伪装 SDK 版本", isOn: $spoofSDKVersion)
                         .compatOnChange(of: spoofSDKVersion) { _, newValue in
-                            save(spoof: newValue, hide: hideInjection, hostBundleId: useHostBundleId, noInject: noTweakLoaderInject)
+                            save(spoof: newValue, hide: hideInjection, hostBundleId: useHostBundleId,
+                                 noInject: noTweakLoaderInject, antiDetection: antiDetection)
                         }
                     Toggle("隐藏注入痕迹", isOn: $hideInjection)
                         .compatOnChange(of: hideInjection) { _, newValue in
-                            save(spoof: spoofSDKVersion, hide: newValue, hostBundleId: useHostBundleId, noInject: noTweakLoaderInject)
+                            save(spoof: spoofSDKVersion, hide: newValue, hostBundleId: useHostBundleId,
+                                 noInject: noTweakLoaderInject, antiDetection: antiDetection)
                         }
                     Toggle("使用宿主 Bundle ID", isOn: $useHostBundleId)
                         .compatOnChange(of: useHostBundleId) { _, newValue in
-                            save(spoof: spoofSDKVersion, hide: hideInjection, hostBundleId: newValue, noInject: noTweakLoaderInject)
+                            save(spoof: spoofSDKVersion, hide: hideInjection, hostBundleId: newValue,
+                                 noInject: noTweakLoaderInject, antiDetection: antiDetection)
                         }
                     Toggle("不注入 TweakLoader", isOn: $noTweakLoaderInject)
                         .compatOnChange(of: noTweakLoaderInject) { _, newValue in
-                            save(spoof: spoofSDKVersion, hide: hideInjection, hostBundleId: useHostBundleId, noInject: newValue)
+                            save(spoof: spoofSDKVersion, hide: hideInjection, hostBundleId: useHostBundleId,
+                                 noInject: newValue, antiDetection: antiDetection)
                         }
                 } header: {
                     Text("反检测防护")
                 } footer: {
-                    Text("默认关闭，与最新 LiveContainer 保持一致。\n伪装 SDK 版本：按构建 SDK 响应系统库。\n隐藏注入痕迹：从 dyld 镜像列表隐藏宿主与 TweakLoader。\n使用宿主 Bundle ID：修复部分应用检测异常。\n不注入 TweakLoader：运行时加载钩子，下次启动生效。")
+                    Text("防正版检测与隐藏注入默认开启，启动前可在本页关闭。\n防正版检测：为 Info.plist 追加表情后缀并按新包名重签，用于绕过番茄小说等应用的官方包名/自签名检测。\n伪装 SDK 版本：按构建 SDK 响应系统库。\n隐藏注入痕迹：从 dyld 镜像列表隐藏宿主与 TweakLoader。\n使用宿主 Bundle ID：修复部分应用检测异常。\n不注入 TweakLoader：运行时加载钩子，下次启动生效。")
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -261,12 +272,13 @@ struct SubAppCompatibilitySheet: View {
         .compatSheetDragIndicator()
     }
 
-    private func save(spoof: Bool, hide: Bool, hostBundleId: Bool, noInject: Bool) {
+    private func save(spoof: Bool, hide: Bool, hostBundleId: Bool, noInject: Bool, antiDetection: Bool) {
         manager.updateCompatibility(for: app,
                                     spoofSDKVersion: spoof,
                                     hideInjection: hide,
                                     useHostBundleId: hostBundleId,
-                                    noTweakLoaderInject: noInject)
+                                    noTweakLoaderInject: noInject,
+                                    antiDetection: antiDetection)
     }
 }
 

@@ -1,9 +1,9 @@
 # 知识卡导出索引文件
 schema_version: 1
 locale: zh-CN
-commit: 3a920020db214a490f04b397b4a18b429cc597b0
+commit: ea1e542438991df8b8b6b058c862db401ae786d6
 branch: gtgo-side
-exported_at: "2027-01-01T19:03:33Z"
+exported_at: "2027-01-02T02:41:41Z"
 modules:
     app_core:
         dir_name: GT Go 广铁通沙箱逃逸文件助手 iOS 应用
@@ -52,8 +52,8 @@ modules:
             - path: file_features/home_search_favorites
               reason: 收藏视图与主页网格消费 FavoritesStore 的 JSON 持久化及 DirectoryStatsStore 懒加载统计
     file_features:
-        dir_name: GT GoiOS 应用编排层
-        title: GT GoiOS 应用编排层
+        dir_name: GT Go iOS 应用编排层
+        title: GT Go iOS 应用编排层
         scope:
             - GTGo/Features/
         source_files: []
@@ -160,8 +160,8 @@ modules:
             - path: vendor_idevice
               reason: PairingStore/PairingService 导入 idevice，调用 idevice_pairing_file_serialize 等完成远程/经典配对
     root:
-        dir_name: GT GoiOS 应用顶层设计契约与共享资源层
-        title: GT GoiOS 应用顶层设计契约与共享资源层
+        dir_name: GT Go iOS 应用顶层设计契约与共享资源层
+        title: GT Go iOS 应用顶层设计契约与共享资源层
         scope:
             - .gitignore
             - DESIGN.md

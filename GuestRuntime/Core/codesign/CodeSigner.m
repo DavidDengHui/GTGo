@@ -268,11 +268,21 @@ static void fixMachO(NSURL *file) {
     });
 }
 
-static void signFilesWithIdentity(NSArray<NSURL *> *files, SecIdentityRef identity, NSProgress *progress,
-                                  void (^completion)(BOOL, NSError *)) {
+static NSString *appBundleIdentifierForURL(NSURL *appURL) {
+    NSString *infoPath = [appURL.path stringByAppendingPathComponent:@"Info.plist"];
+    NSDictionary *plist = [NSDictionary dictionaryWithContentsOfFile:infoPath];
+    NSString *identifier = plist[@"CFBundleIdentifier"];
+    if ([identifier isKindOfClass:NSString.class] && identifier.length > 0) {
+        return identifier;
+    }
+    return NSBundle.mainBundle.bundleIdentifier;
+}
+
+static void signFilesWithIdentity(NSArray<NSURL *> *files, SecIdentityRef identity, NSString *bundleIdentifier,
+                                  NSProgress *progress, void (^completion)(BOOL, NSError *)) {
     NSDictionary *parameters = @{
         (__bridge id)kSecCodeSignerIdentity: CFBridgingRelease(identity),
-        (__bridge id)kSecCodeSignerIdentifier: NSBundle.mainBundle.bundleIdentifier
+        (__bridge id)kSecCodeSignerIdentifier: bundleIdentifier.length ? bundleIdentifier : (NSBundle.mainBundle.bundleIdentifier ?: @"")
     };
     progress.totalUnitCount = files.count;
     NSMutableArray<NSString *> *failures = [NSMutableArray array];
@@ -295,15 +305,15 @@ static void signFilesWithIdentity(NSArray<NSURL *> *files, SecIdentityRef identi
     }
 }
 
-static void signFiles(NSArray<NSURL *> *files, NSData *data, NSString *password, NSProgress *progress,
-                      void (^completion)(BOOL, NSError *)) {
+static void signFiles(NSArray<NSURL *> *files, NSData *data, NSString *password, NSString *bundleIdentifier,
+                      NSProgress *progress, void (^completion)(BOOL, NSError *)) {
     NSError *error;
     SecIdentityRef identity = copyPKCS12Identity(data, password, &error);
     if (!identity) {
         completion(NO, error);
         return;
     }
-    signFilesWithIdentity(files, identity, progress, completion);
+    signFilesWithIdentity(files, identity, bundleIdentifier, progress, completion);
 }
 
 @implementation SecuritySigner
@@ -317,7 +327,7 @@ static void signFiles(NSArray<NSURL *> *files, NSData *data, NSString *password,
             completionHandler(NO, error ?: securityError(errSecCSNoMainExecutable, @"No Mach-O executables found"));
             return;
         }
-        signFiles(files, key, pass, progress, completionHandler);
+        signFiles(files, key, pass, appBundleIdentifierForURL(appURL), progress, completionHandler);
     });
     return progress;
 }
@@ -336,7 +346,7 @@ static void signFiles(NSArray<NSURL *> *files, NSData *data, NSString *password,
             completionHandler(NO, error);
             return;
         }
-        signFilesWithIdentity(files, identity, progress, completionHandler);
+        signFilesWithIdentity(files, identity, appBundleIdentifierForURL(appURL), progress, completionHandler);
     });
     return progress;
 }
@@ -344,7 +354,7 @@ static void signFiles(NSArray<NSURL *> *files, NSData *data, NSString *password,
 + (NSProgress *)signWithFileURLs:(NSArray<NSURL *> *)fileURLs key:(NSData *)key pass:(NSString *)pass completionHandler:(void (^)(BOOL, NSError *))completionHandler {
     NSProgress *progress = [NSProgress progressWithTotalUnitCount:fileURLs.count];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        signFiles(fileURLs, key, pass, progress, completionHandler);
+        signFiles(fileURLs, key, pass, NSBundle.mainBundle.bundleIdentifier, progress, completionHandler);
     });
     return progress;
 }
@@ -359,8 +369,9 @@ static void signFiles(NSArray<NSURL *> *files, NSData *data, NSString *password,
             });
             return;
         }
+        NSString *identifier = appBundleIdentifierForURL(appURL);
         NSDictionary *parameters = @{
-            (__bridge id)kSecCodeSignerIdentifier: NSBundle.mainBundle.bundleIdentifier ?: @"com.ddh.GTGo",
+            (__bridge id)kSecCodeSignerIdentifier: identifier.length ? identifier : (NSBundle.mainBundle.bundleIdentifier ?: @"com.ddh.GTGo"),
             (__bridge id)kSecCodeSignerIdentity: NSNull.null
         };
         NSMutableArray<NSString *> *failures = [NSMutableArray array];

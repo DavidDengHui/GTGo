@@ -1,6 +1,6 @@
 schema_version: 1
 module_path: root
-title: GT GoiOS 应用顶层设计契约与共享资源层
+title: GT Go iOS 应用顶层设计契约与共享资源层
 scope:
     - .gitignore
     - DESIGN.md
@@ -16,19 +16,19 @@ kk_module_id: e9d0938d-4f1d-4ef0-a429-83faff3354be
 kk_cards:
     architecture_design:
         id: 2f3df625-155a-44e6-8f1f-46f84530c1f1
-        title: GT GoiOS 应用顶层设计契约与共享资源层
+        title: GT Go iOS 应用顶层设计契约与共享资源层
     coding_conventions:
         id: f680f841-ad37-451a-8a0d-1ada8c5658ff
-        title: GT GoiOS 应用顶层设计契约与共享资源层
+        title: GT Go iOS 应用顶层设计契约与共享资源层
     overview:
         id: b82e7939-d6e0-4a91-b64e-60c3d0184fc2
-        title: GT GoiOS 应用顶层设计契约与共享资源层
+        title: GT Go iOS 应用顶层设计契约与共享资源层
     tech_stack:
         id: dbac3707-b205-49a1-b157-7eccf641bfdf
-        title: GT GoiOS 应用顶层设计契约与共享资源层
+        title: GT Go iOS 应用顶层设计契约与共享资源层
     unique_setup_and_commands:
         id: d7194f28-7b23-435d-bece-7dab0d51e723
-        title: GT GoiOS 应用顶层设计契约与共享资源层
+        title: GT Go iOS 应用顶层设计契约与共享资源层
     build_system:
         id: a8dd645c-6870-46aa-95dd-dbfed26392fd
         title: Xcode 原生构建、内置 LiveContainer 子应用运行时编译、GTGoShare 分享扩展与面向侧载的未签名 IPA 打包体系

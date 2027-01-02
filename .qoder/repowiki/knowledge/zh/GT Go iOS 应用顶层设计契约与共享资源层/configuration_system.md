@@ -1,6 +1,6 @@
 ## 概述
 
-GT Go（GTGo）的配置系统基于 iOS 原生机制，未引入第三方配置框架或 YAML/TOML 运行时配置文件。配置分为五层：**Xcode 构建时配置**（Info.plist + entitlements + PrivacyInfo）、**UserDefaults 功能 Tab 开关与顺序**、**UserDefaults 快捷菜单与模块级运行时偏好**、**appcast.json + AppUpdateService 更新检查**，以及**DEBUG 编译条件下的环境变量注入**。功能 Tab 已收敛为文件、考勤 WebView、位置三类，设置 Tab 始终存在。
+通广铁（GTGo）的配置系统基于 iOS 原生机制，未引入第三方配置框架或 YAML/TOML 运行时配置文件。配置分为五层：**Xcode 构建时配置**（Info.plist + entitlements + PrivacyInfo）、**UserDefaults 功能 Tab 开关与顺序**、**UserDefaults 快捷菜单与模块级运行时偏好**、**appcast.json + AppUpdateService 更新检查**，以及**DEBUG 编译条件下的环境变量注入**。功能 Tab 已收敛为文件、考勤 WebView、位置三类，设置 Tab 始终存在。
 
 ## 构建时配置
 
@@ -9,7 +9,7 @@ GT Go（GTGo）的配置系统基于 iOS 原生机制，未引入第三方配置
 应用元数据的声明入口，版本号与构建号使用 Xcode 变量引用：
 
 - `CFBundleShortVersionString` → `$(MARKETING_VERSION)`，`CFBundleVersion` → `$(CURRENT_PROJECT_VERSION)`，`CFBundleIdentifier` → `$(PRODUCT_BUNDLE_IDENTIFIER)`
-- `CFBundleDisplayName` / `CFBundleName` 固定为「GT Go」
+- `CFBundleDisplayName` / `CFBundleName` 固定为「通广铁」
 - `CFBundleURLTypes` 注册两个 scheme：`gtgo` 与 `blink`，`CFBundleURLName` 为 `com.ddh.GTGo`
 - `LSApplicationQueriesSchemes` 声明 `localdevvpn`、`livecontainer`、`sidestore`、`altstore`，供更新安装时的侧载工具探测与本地 VPN 检测
 - `NSBonjourServices` 声明 `_remotepairing-pairable-host._tcp`；`UIBackgroundModes` 声明 `location`

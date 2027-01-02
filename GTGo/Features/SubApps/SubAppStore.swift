@@ -196,7 +196,8 @@ enum SubAppStore {
             spoofSDKVersion: existing?.spoofSDKVersion,
             hideInjection: existing?.hideInjection,
             useHostBundleId: existing?.useHostBundleId,
-            noTweakLoaderInject: existing?.noTweakLoaderInject
+            noTweakLoaderInject: existing?.noTweakLoaderInject,
+            antiDetection: existing?.antiDetection
         )
     }
 
@@ -368,28 +369,30 @@ enum SubAppStore {
                                                                      options: [],
                                                                      format: nil) as? [String: Any]) ?? [:]
         var infoPlistChanged = false
-        // 旧版 GTGo 曾给所有缺少场景清单的应用强行注入 GTGuestSceneDelegate；
-        // 与最新 LiveContainer 一样不再改写这类应用的 Info.plist，启动前还原一次。
-        if let manifest = infoPlist["UIApplicationSceneManifest"] as? [String: Any],
-           let configurations = manifest["UISceneConfigurations"] as? [String: Any],
-           let sessions = configurations["UIWindowSceneSessionRoleApplication"] as? [[String: Any]],
-           sessions.contains(where: { ($0["UISceneDelegateClassName"] as? String) == "GTGuestSceneDelegate" }) {
-            infoPlist.removeValue(forKey: "UIApplicationSceneManifest")
-            info.removeValue(forKey: "GTInjectedSceneManifest")
-            infoPlistChanged = true
-        }
+        let launchBundleID = app.effectiveLaunchBundleIdentifier
         if app.isUseHostBundleIdEnabled {
             if info["LCOrignalBundleIdentifier"] == nil {
                 info["LCOrignalBundleIdentifier"] = app.bundleIdentifier
             }
             info["doUseLCBundleId"] = true
+            info.removeValue(forKey: "GTAntiDetectionOriginalBundleID")
         } else {
-            if !infoPlist.isEmpty && (infoPlist["CFBundleIdentifier"] as? String) != app.bundleIdentifier {
-                infoPlist["CFBundleIdentifier"] = app.bundleIdentifier
+            if !infoPlist.isEmpty && (infoPlist["CFBundleIdentifier"] as? String) != launchBundleID {
+                infoPlist["CFBundleIdentifier"] = launchBundleID
                 infoPlistChanged = true
             }
             info["doUseLCBundleId"] = false
             info.removeValue(forKey: "LCOrignalBundleIdentifier")
+            if launchBundleID != app.bundleIdentifier {
+                // 保留原始偏好设置域，避免伪装包名后丢失已有偏好与登录态。
+                info["GTAntiDetectionOriginalBundleID"] = app.bundleIdentifier
+            } else {
+                info.removeValue(forKey: "GTAntiDetectionOriginalBundleID")
+            }
+        }
+        if infoPlistChanged {
+            // Info.plist 变化后不需要重新改写 Mach-O，但必须按新包名重新签名。
+            info.removeValue(forKey: "GTSignedBundleIdentifier")
         }
         if infoPlistChanged,
            let plistData = try? PropertyListSerialization.data(fromPropertyList: infoPlist,

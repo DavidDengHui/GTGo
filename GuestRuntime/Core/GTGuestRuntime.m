@@ -106,6 +106,54 @@ static uint32_t GTGuestSDKVersionForExecutable(NSString *execPath) {
     return sdkVersion;
 }
 
+/// iOS 26/27 对以 SDK 26+ 构建的 App 强制执行 UIScene 生命周期检查（即使声明了
+/// UIDesignRequiresCompatibility）；缺少场景清单时注入最小配置 + GTGuestSceneDelegate。
+/// 已安装应用每次启动前都检查，兼容曾被旧版清理逻辑移除清单的情况。
+static NSString *GTEnsureSceneManifest(NSString *appPath,
+                                       NSMutableDictionary *appInfo,
+                                       NSDictionary *plist) {
+    if (![plist[@"UIApplicationSceneManifest"] isKindOfClass:NSDictionary.class]) {
+        NSString *executable = plist[@"CFBundleExecutable"];
+        if (![executable isKindOfClass:NSString.class] || executable.length == 0) return nil;
+        NSString *execPath = [appPath stringByAppendingPathComponent:executable];
+        uint32_t builtSDK = GTGuestSDKVersionForExecutable(execPath);
+        if (@available(iOS 26.0, *)) {
+            if (builtSDK >= 0x1a0000) {
+                NSMutableDictionary *updatedPlist = [plist mutableCopy];
+                updatedPlist[@"UIApplicationSceneManifest"] = @{
+                    @"UIApplicationSupportsMultipleScenes": @NO,
+                    @"UISceneConfigurations": @{
+                        @"UIWindowSceneSessionRoleApplication": @[
+                            @{
+                                @"UISceneConfigurationName": @"Default Configuration",
+                                @"UISceneDelegateClassName": @"GTGuestSceneDelegate"
+                            }
+                        ]
+                    }
+                };
+                NSString *infoPath = [appPath stringByAppendingPathComponent:@"Info.plist"];
+                NSData *originalData = [NSData dataWithContentsOfFile:infoPath];
+                NSPropertyListFormat format = NSPropertyListXMLFormat_v1_0;
+                if (originalData) {
+                    (void)[NSPropertyListSerialization propertyListWithData:originalData
+                                                                    options:0
+                                                                     format:&format
+                                                                      error:nil];
+                }
+                NSData *updatedData = [NSPropertyListSerialization dataWithPropertyList:updatedPlist
+                                                                                 format:format
+                                                                                options:0
+                                                                                  error:nil];
+                if (!updatedData || ![updatedData writeToFile:infoPath atomically:YES]) {
+                    return @"无法写入子应用场景清单";
+                }
+                appInfo[@"GTInjectedSceneManifest"] = @YES;
+            }
+        }
+    }
+    return nil;
+}
+
 static NSString *GTPatchExecutableAndExtensions(NSString *appPath,
                                                 NSMutableDictionary *appInfo,
                                                 NSDictionary *plist) {
@@ -123,46 +171,6 @@ static NSString *GTPatchExecutableAndExtensions(NSString *appPath,
     BOOL needPatch = [appInfo[@"LCPatchRevision"] intValue] < currentPatchRevision;
     if (!needPatch) {
         return nil;
-    }
-
-    // iOS 26+ 对以新 SDK 构建且缺少场景清单的 App 会直接以 UIScene 生命周期检查终止；
-    // 但显式声明 UIDesignRequiresCompatibility 的应用仍走传统生命周期，不应强行改写场景清单。
-    BOOL needsSceneManifest = NO;
-    uint32_t builtSDK = GTGuestSDKVersionForExecutable(execPath);
-    BOOL requiresCompatibility = [plist[@"UIDesignRequiresCompatibility"] boolValue];
-    if (@available(iOS 26.0, *)) {
-        if (builtSDK >= 0x1a0000 && !requiresCompatibility &&
-            ![plist[@"UIApplicationSceneManifest"] isKindOfClass:NSDictionary.class]) {
-            NSMutableDictionary *updatedPlist = [plist mutableCopy];
-            updatedPlist[@"UIApplicationSceneManifest"] = @{
-                @"UIApplicationSupportsMultipleScenes": @NO,
-                @"UISceneConfigurations": @{
-                    @"UIWindowSceneSessionRoleApplication": @[
-                        @{
-                            @"UISceneConfigurationName": @"Default Configuration",
-                            @"UISceneDelegateClassName": @"GTGuestSceneDelegate"
-                        }
-                    ]
-                }
-            };
-            NSString *infoPath = [appPath stringByAppendingPathComponent:@"Info.plist"];
-            NSData *originalData = [NSData dataWithContentsOfFile:infoPath];
-            NSPropertyListFormat format = NSPropertyListXMLFormat_v1_0;
-            if (originalData) {
-                (void)[NSPropertyListSerialization propertyListWithData:originalData
-                                                                options:0
-                                                                 format:&format
-                                                                  error:nil];
-            }
-            NSData *updatedData = [NSPropertyListSerialization dataWithPropertyList:updatedPlist
-                                                                             format:format
-                                                                            options:0
-                                                                              error:nil];
-            if (updatedData) {
-                [updatedData writeToFile:infoPath atomically:YES];
-                needsSceneManifest = YES;
-            }
-        }
     }
 
     // copy-delete-move to avoid kernel cached signature on the old inode
@@ -270,9 +278,6 @@ static NSString *GTPatchExecutableAndExtensions(NSString *appPath,
              atomically:YES];
     }
 
-    if (needsSceneManifest) {
-        appInfo[@"GTInjectedSceneManifest"] = @YES;
-    }
     appInfo[@"LCPatchRevision"] = @(currentPatchRevision);
     return nil;
 }
@@ -353,6 +358,13 @@ static NSString *GTPatchExecutableAndExtensions(NSString *appPath,
                 }
             }
 
+            NSString *sceneError = GTEnsureSceneManifest(bundlePath, appInfo, plist);
+            if (sceneError.length) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    completion(NO, sceneError);
+                });
+                return;
+            }
             BOOL wasPatched = [appInfo[@"LCPatchRevision"] intValue] >= 8;
             NSString *patchError = GTPatchExecutableAndExtensions(bundlePath, appInfo, plist);
             if (patchError.length) {
@@ -368,18 +380,29 @@ static NSString *GTPatchExecutableAndExtensions(NSString *appPath,
                 return;
             }
 
-            if (wasPatched && checkCodeSignature(execPath.UTF8String)) {
+            NSString *currentBundleID = plist[@"CFBundleIdentifier"];
+            BOOL signedBundleIDMatches = currentBundleID.length > 0 &&
+                [appInfo[@"GTSignedBundleIdentifier"] isEqualToString:currentBundleID];
+            if (wasPatched && signedBundleIDMatches && checkCodeSignature(execPath.UTF8String)) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     completion(YES, nil);
                 });
                 return;
             }
 
+            void (^markSigned)(void) = ^{
+                if (currentBundleID.length > 0) {
+                    appInfo[@"GTSignedBundleIdentifier"] = currentBundleID;
+                    [appInfo writeToFile:appInfoPath atomically:YES];
+                }
+            };
+
             if (!certificateData.length) {
 #if TARGET_OS_SIMULATOR
                 [SecuritySigner adhocSignAppBundleAtURL:[NSURL fileURLWithPath:bundlePath]
                                        completionHandler:^(BOOL success, NSError * _Nullable error) {
                     if (success) {
+                        markSigned();
                         completion(YES, nil);
                     } else {
                         completion(NO, error.localizedDescription ?: @"模拟器临时签名失败");
@@ -399,6 +422,7 @@ static NSString *GTPatchExecutableAndExtensions(NSString *appPath,
                     } else if (!checkCodeSignature(execPath.UTF8String)) {
                         completion(NO, @"子应用签名校验失败，请重新导入后重试。");
                     } else {
+                        markSigned();
                         completion(YES, nil);
                     }
                 });

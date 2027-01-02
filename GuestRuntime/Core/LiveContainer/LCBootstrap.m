@@ -1,4 +1,6 @@
 #import "FoundationPrivate.h"
+#import <UIKit/UIKit.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import "LCMachOUtils.h"
 #import "LCSharedUtils.h"
 #import "UIKitPrivate.h"
@@ -33,6 +35,23 @@ bool isLiveProcess = false;
 bool isSharedBundle = false;
 bool isSideStore = false;
 bool sideStoreExist = false;
+
+// 部分应用在 dlopen 初始化阶段会从后台队列首次触发 UIView/CoreGraphics 初始化，
+// 与主线程尚未释放的 dyld 锁形成死锁；在加载子应用前于主线程完成预热。
+static void GTWarmUpGuestUI(void) {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        (void)[UIView appearance];
+        (void)[UIColor colorWithRed:1 green:1 blue:1 alpha:1];
+        (void)[UIFont systemFontOfSize:12];
+        CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceExtendedSRGB);
+        if (colorSpace) {
+            CGColorSpaceRelease(colorSpace);
+        }
+        IMP trampoline = imp_implementationWithBlock(^{});
+        (void)trampoline;
+    });
+}
 
 @implementation NSUserDefaults(LiveContainer)
 + (instancetype)lcUserDefaults {
@@ -302,6 +321,7 @@ NSString *LCRunGuestExtension(NSDictionary *request, int argc, char *argv[], cha
         if (checkJITEnabled()) init_bypassDyldLibValidation();
     }
     DyldHooksInit(false, true, 0);
+    GTWarmUpGuestUI();
     appMainImageIndex = _dyld_image_count();
     __block void *handle = NULL;
     void (^load)(void) = ^{
@@ -461,7 +481,11 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     overwriteExecPath(appExecPath);
     
     // Overwrite NSUserDefaults
-    if([guestAppInfo[@"doUseLCBundleId"] boolValue]) {
+    NSString *antiDetectionOriginalID = guestAppInfo[@"GTAntiDetectionOriginalBundleID"];
+    if(antiDetectionOriginalID.length) {
+        // 防正版检测伪装 CFBundleIdentifier 时沿用原始偏好域，避免丢失已有数据。
+        lcGuestAppId = antiDetectionOriginalID;
+    } else if([guestAppInfo[@"doUseLCBundleId"] boolValue]) {
         lcGuestAppId = guestAppInfo[@"LCOrignalBundleIdentifier"];
     } else {
         lcGuestAppId = appBundle.bundleIdentifier;
@@ -652,6 +676,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     }
     
     // Preload executable to bypass RT_NOLOAD
+    GTWarmUpGuestUI();
     appMainImageIndex = _dyld_image_count();
     __block void *appHandle = 0;
     void (^dlopenBlock)(void) = ^{
