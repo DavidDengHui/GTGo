@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.32.1-beta.256",
+              "buildVersion": "256",
+              "date": "2027-01-02T10:28:46Z",
+              "size": 7466183,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.32.1-beta.256/GTGo-beta-6.32.1-256.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.32.1-beta.256/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 独立应用安装/重签成功后立即写入独立应用列表并持久化新包名、版本、路径与最新描述文件，重启不丢失也不回退旧描述文件。\n- 保存最新重签描述文件缓存并优先采用最新值，避免旧缓存覆盖；启动缓存用于秒显并自动快速刷新，本机应用管理打开自动重扫，及时清理已卸载旧侧载条目。\n- 卸载、批量卸载、残留清理、改名与自定义重签同步双缓存。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.32.1-beta.255",
               "buildVersion": "255",
               "date": "2027-01-02T09:51:37Z",
