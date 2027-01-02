@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.32.1-beta.253",
+              "buildVersion": "253",
+              "date": "2027-01-02T06:15:00Z",
+              "size": 7446498,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.32.1-beta.253/GTGo-beta-6.32.1-253.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.32.1-beta.253/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 修复子应用独占模式启动闪退：为 iOS 26+ SDK 构建且缺少场景清单的子应用恢复注入 GTGuestSceneDelegate 场景清单。\n- 修复番茄小说子应用「当前版本不安全，请到正规应用市场下载」：兼容性防护默认开启「防正版检测（伪装 Bundle ID）」与「隐藏注入痕迹」，启动前为 Info.plist 追加表情后缀并按新包名重签，同时保留原偏好域。\n- 子应用重新签名改用子应用自身 Bundle ID，包名变化后自动重签；加载前在主线程预热 UIKit/CoreGraphics/Blocks，避免后台初始化与 dyld 锁死锁。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.32.1-beta.252",
               "buildVersion": "252",
               "date": "2027-01-02T02:10:00Z",
