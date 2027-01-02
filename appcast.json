@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.32.1-beta.257",
+              "buildVersion": "257",
+              "date": "2027-01-02T11:24:40Z",
+              "size": 7468075,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.32.1-beta.257/GTGo-beta-6.32.1-257.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.32.1-beta.257/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 安装带应用扩展的独立应用时弹窗选择「共用主包名（推荐，不额外注册 App ID）」或「分别注册扩展包名」，避免一次占满免费账号 10 个 App ID 名额。\n- 独立应用列表按已安装 Bundle ID 去重，修复重复 IPA 书库条目导致同一应用显示两行；持久化列表同步清理重复项。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.32.1-beta.256",
               "buildVersion": "256",
               "date": "2027-01-02T10:28:46Z",
