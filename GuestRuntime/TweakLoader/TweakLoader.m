@@ -78,9 +78,9 @@ static void showDlerrAlert(NSString *error) {
 
  __attribute__((constructor))
 static void TweakLoaderConstructor() {
-    const char *tweakFolderC = getenv("LC_GLOBAL_TWEAKS_FOLDER");
-    NSString *globalTweakFolder = @(tweakFolderC);
-    unsetenv("LC_GLOBAL_TWEAKS_FOLDER");
+    const char *tweakFolderC = getenv("LC_TWEAKS_FOLDER_ROOT");
+    NSString *tweakFolderRoot = @(tweakFolderC);
+    unsetenv("LC_TWEAKS_FOLDER_ROOT");
     
     if([NSUserDefaults.guestAppInfo[@"dontInjectTweakLoader"] boolValue]) {
         // don't load any tweak since tweakloader is loaded after all initializers
@@ -90,18 +90,13 @@ static void TweakLoaderConstructor() {
     
     NSMutableArray *errors = [NSMutableArray new];
     
+    NSString *globalTweakFolder = [tweakFolderRoot stringByAppendingPathComponent:@"global"];
     NSArray<NSURL *> *globalTweaks = [NSFileManager.defaultManager contentsOfDirectoryAtURL:[NSURL fileURLWithPath:globalTweakFolder]
     includingPropertiesForKeys:@[] options:0 error:nil];
     NSString *tweakFolderName = NSUserDefaults.guestAppInfo[@"LCTweakFolder"];
-    BOOL hasLoadableGlobalTweak = NO;
-    for (NSURL *fileURL in globalTweaks) {
-        NSString *name = fileURL.lastPathComponent;
-        if ([name isEqualToString:@"TweakLoader.dylib"] || [name hasSuffix:@".disabled"]) continue;
-        hasLoadableGlobalTweak = YES;
-        break;
-    }
-    if(!hasLoadableGlobalTweak && tweakFolderName.length == 0) {
-        // nothing to load: avoid loading CydiaSubstrate just for the TweakLoader symlink
+    
+    if([globalTweaks count] == 0 && tweakFolderName.length == 0) {
+        // nothing to load
         return;
     }
 
@@ -125,10 +120,6 @@ static void TweakLoaderConstructor() {
 
     for (NSURL *fileURL in globalTweaks) {
         NSString *name = fileURL.lastPathComponent;
-        if ([name isEqualToString:@"TweakLoader.dylib"]) {
-            // skip loading myself
-            continue;
-        }
         if ([name hasSuffix:@".disabled"]) {
             NSLog(@"Skipping disabled global tweak %@", name);
             continue;
@@ -142,7 +133,7 @@ static void TweakLoaderConstructor() {
     // Load selected tweak folder, recursively
     if (tweakFolderName.length > 0) {
         NSLog(@"Loading tweaks from the selected folder");
-        NSString *tweakFolder = [globalTweakFolder stringByAppendingPathComponent:tweakFolderName];
+        NSString *tweakFolder = [tweakFolderRoot stringByAppendingPathComponent:tweakFolderName];
         loadTweaksRecursively([NSURL fileURLWithPath:tweakFolder], errors);
     }
 

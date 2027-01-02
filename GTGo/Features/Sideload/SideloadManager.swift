@@ -1763,7 +1763,7 @@ final class SideloadManager: ObservableObject {
         let ownID = Bundle.main.bundleIdentifier ?? "com.ddh.GTGo"
         let profile = SelfAppProfile.current()
         return InstalledDeviceApp(bundleIdentifier: ownID,
-                                  name: (info?["CFBundleDisplayName"] as? String) ?? "通广铁",
+                                  name: (info?["CFBundleDisplayName"] as? String) ?? "GT Go",
                                   version: build,
                                   shortVersion: short,
                                   path: Bundle.main.bundlePath,
@@ -5111,7 +5111,7 @@ final class SideloadManager: ObservableObject {
         #if DEBUG
         if isDemoMode {
             statusMessage = "演示：已续签本机 GT Go"
-            appendRenewalLog(appName: "通广铁", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
+            appendRenewalLog(appName: "GT Go", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
                              success: true, message: "演示：已续签本机 GT Go", silent: silent)
             return true
         }
@@ -5119,7 +5119,7 @@ final class SideloadManager: ObservableObject {
         guard !AppEnvironment.isLiveContainer else {
             let message = "LiveContainer 内由宿主负责续签，请安装独立版 GT Go 后使用自续签。"
             if !silent { errorMessage = message }
-            appendRenewalLog(appName: "通广铁", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
+            appendRenewalLog(appName: "GT Go", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
                              success: false, message: message, silent: silent)
             return false
         }
@@ -5129,14 +5129,14 @@ final class SideloadManager: ObservableObject {
               Bundle.main.bundleIdentifier?.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame else {
             let message = "当前 GT Go 不是原始包名 com.ddh.GTGo，请卸载后重新安装独立版再使用自续签。"
             if !silent { errorMessage = message }
-            appendRenewalLog(appName: "通广铁", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
+            appendRenewalLog(appName: "GT Go", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
                              success: false, message: message, silent: silent)
             return false
         }
         guard let account = activeAccount else {
             let message = "请先在侧载设置登录 Apple ID。"
             if !silent { errorMessage = message }
-            appendRenewalLog(appName: "通广铁", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
+            appendRenewalLog(appName: "GT Go", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
                              success: false, message: message, silent: silent)
             return false
         }
@@ -5144,14 +5144,14 @@ final class SideloadManager: ObservableObject {
            team.caseInsensitiveCompare(account.teamIdentifier) != .orderedSame {
             let message = "当前 GT Go 由团队 \(team) 签名，请先切换到对应 Apple ID 账号。"
             if !silent { errorMessage = message }
-            appendRenewalLog(appName: "通广铁", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
+            appendRenewalLog(appName: "GT Go", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
                              success: false, message: message, silent: silent)
             return false
         }
         guard PairingStore.hasClassicPairing else {
             let message = "请先在设备配对导入经典配对文件。"
             if !silent { errorMessage = message }
-            appendRenewalLog(appName: "通广铁", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
+            appendRenewalLog(appName: "GT Go", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
                              success: false, message: message, silent: silent)
             return false
         }
@@ -5215,10 +5215,10 @@ final class SideloadManager: ObservableObject {
             busyText = "解析安装包…"
             let ipaInfo = try SideloadIPAInspector.inspect(tempURL)
             guard ipaInfo.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame else {
-                throw SideloadUserError("下载的安装包不是通广铁（\(ipaInfo.bundleIdentifier)）。")
+                throw SideloadUserError("下载的安装包不是 GT Go（\(ipaInfo.bundleIdentifier)）。")
             }
             let item = SideloadedIPA(id: UUID(),
-                                     name: "通广铁",
+                                     name: "GT Go",
                                      bundleIdentifier: ipaInfo.bundleIdentifier,
                                      version: ipaInfo.version,
                                      fileName: "",
@@ -5262,7 +5262,7 @@ final class SideloadManager: ObservableObject {
             }
             statusMessage = "已续签，重新打开生效。"
             appendRenewalLog(
-                appName: "通广铁",
+                appName: "GT Go",
                 bundleIdentifier: "com.ddh.GTGo",
                 action: "自续签",
                 success: true,
@@ -5273,7 +5273,7 @@ final class SideloadManager: ObservableObject {
         } catch {
             let message = friendly(error)
             if !silent { errorMessage = message }
-            appendRenewalLog(appName: "通广铁", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
+            appendRenewalLog(appName: "GT Go", bundleIdentifier: "com.ddh.GTGo", action: "自续签",
                              success: false, message: message, silent: silent)
             return false
         }

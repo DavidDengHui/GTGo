@@ -293,7 +293,7 @@ final class PairingService: ObservableObject {
                 self.cancel()
                 self.status = "广播失败，请允许本地网络。"
             }
-        status = "请在系统配对页选择通广铁"
+        status = "请在系统配对页选择 GT Go"
     }
 
     fileprivate func connected() {
@@ -307,7 +307,7 @@ final class PairingService: ObservableObject {
         pin = value
         status = "请输入 6 位配对验证码"
         let content = UNMutableNotificationContent()
-        content.title = "通广铁配对验证码"
+        content.title = "GT Go 配对验证码"
         content.body = value
         content.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(
@@ -439,7 +439,7 @@ final class PairingService: ObservableObject {
         let context = Unmanaged.passRetained(box).toOpaque()
         defer { Unmanaged<PairCallbacks>.fromOpaque(context).release() }
         var file: OpaquePointer?
-        let error = aurora_pairable_host_accept("通广铁", "Mac17,7",
+        let error = aurora_pairable_host_accept("GT Go", "Mac17,7",
             pairingPIN, context, pairingListening, context, pairingConnected, context, &file)
         defer { if let file { rp_pairing_file_free(file) } }
         if let error {

@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "ShareHostIcon.png",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

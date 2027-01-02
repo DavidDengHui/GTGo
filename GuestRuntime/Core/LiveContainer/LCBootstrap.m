@@ -430,7 +430,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     } else {
         tweakFolder = [docPath stringByAppendingPathComponent:@"Tweaks"];
     }
-    setenv("LC_GLOBAL_TWEAKS_FOLDER", tweakFolder.UTF8String, 1);
+    setenv("LC_TWEAKS_FOLDER_ROOT", tweakFolder.UTF8String, 1);
 
     // Update TweakLoader symlink (create Tweaks folder first; GTGo stores guests under Application Support).
     [fm createDirectoryAtPath:tweakFolder withIntermediateDirectories:YES attributes:nil error:nil];
@@ -517,14 +517,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     
     NSString *newTmpPath = [newHomePath stringByAppendingPathComponent:@"tmp"];
     remove(newTmpPath.UTF8String);
-    if (isLiveProcess) {
-        // 与最新 LiveContainer 的 LiveProcess 一致：窗口子应用的 TMPDIR 必须位于自身数据容器内。
-        [fm createDirectoryAtPath:newTmpPath withIntermediateDirectories:YES attributes:nil error:&error];
-        NSString *guestTmp = [newTmpPath stringByAppendingString:@"/"];
-        setenv("TMPDIR", guestTmp.UTF8String, 1);
-    } else {
-        symlink(getenv("TMPDIR"), newTmpPath.UTF8String);
-    }
+    symlink(getenv("TMPDIR"), newTmpPath.UTF8String);
     
     if([guestAppInfo[@"doSymlinkInbox"] boolValue]) {
         NSString* inboxSymlinkPath = [NSString stringWithFormat:@"%s/%@-Inbox", getenv("TMPDIR"), [appBundle bundleIdentifier]];
@@ -609,7 +602,6 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     }
     if(isLiveProcess) {
         NSURLSCGuestHooksInit();
-        GuestExtensionHooksInit();
     }
     // ignore setting handler from guest app
     litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, NSSetUncaughtExceptionHandler, hook_do_nothing, nil);
@@ -732,16 +724,6 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         NSLog(@"[LCBootstrap] %@", appError);
         *path = oldPath;
         return appError;
-    }
-
-    // 抹去宿主/扩展的环境标识，避免反篡改检测通过环境变量识别真实宿主
-    NSString *guestBundleID = appBundle.bundleIdentifier;
-    if (guestBundleID.length) {
-        setenv("__CFBundleIdentifier", guestBundleID.UTF8String, 1);
-    }
-    NSString *guestBundleName = appBundle.infoDictionary[@"CFBundleName"];
-    if (guestBundleName.length) {
-        setenv("__CFBundleName", guestBundleName.UTF8String, 1);
     }
 
     // Go!

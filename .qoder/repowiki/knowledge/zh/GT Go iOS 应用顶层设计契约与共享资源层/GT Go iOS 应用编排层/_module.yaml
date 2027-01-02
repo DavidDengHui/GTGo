@@ -1,0 +1,26 @@
+schema_version: 1
+module_path: file_features
+title: GT GoiOS 应用编排层
+scope:
+    - GTGo/Features/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: d097726c-641a-4835-8eed-1342907c211c
+kk_ordinal: 1
+kk_cards:
+    architecture_design:
+        id: 255b1744-77bf-4c6f-a964-7abffcc4e28c
+        title: GT GoiOS 应用编排层
+    coding_conventions:
+        id: 4205eb4c-4649-4340-9b1d-07e6d140e20c
+        title: GT GoiOS 应用编排层
+    overview:
+        id: 5bbf36fa-e111-4d77-a4f2-7448684e48a6
+        title: GT GoiOS 应用编排层
+    tech_stack:
+        id: b30b929b-0973-4979-a7ee-8450380a77a9
+        title: GT GoiOS 应用编排层
+    unique_setup_and_commands:
+        id: 55488776-0d85-454d-ad5a-78a472abd146
+        title: GT GoiOS 应用编排层

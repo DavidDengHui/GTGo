@@ -155,7 +155,7 @@ final class ShareViewController: UIViewController {
     }
 
     private func buildLayout() {
-        titleLabel.text = "分享到通广铁"
+        titleLabel.text = "分享到 GT Go"
         titleLabel.font = .systemFont(ofSize: 20, weight: .bold)
         titleLabel.textAlignment = .left
 
@@ -282,9 +282,9 @@ final class ShareViewController: UIViewController {
         statusRow.isHidden = false
         statusLabel.textColor = .secondaryLabel
         if target.isMain {
-            statusLabel.text = "已保存 \(savedCount) 个文件\n请打开通广铁完成导入"
+            statusLabel.text = "已保存 \(savedCount) 个文件\n请打开 GT Go 完成导入"
         } else {
-            statusLabel.text = "已保存 \(savedCount) 个文件\n请打开通广铁，将自动启动「\(target.name)」"
+            statusLabel.text = "已保存 \(savedCount) 个文件\n请打开 GT Go，将自动启动「\(target.name)」"
         }
         doneButton.isHidden = false
     }
@@ -333,7 +333,7 @@ final class ShareViewController: UIViewController {
 
         spinner.stopAnimating()
         statusLabel.textColor = .secondaryLabel
-        statusLabel.text = "正在打开通广铁…"
+        statusLabel.text = "正在打开 GT Go…"
 
         guard let openURL = URL(string: "gtgo://shared") else {
             promptOpenApp(savedCount: savedCount, target: target)
@@ -342,7 +342,7 @@ final class ShareViewController: UIViewController {
         GTShareLauncher.openHostApp(with: openURL) { [weak self] opened in
             guard let self else { return }
             if opened {
-                self.statusLabel.text = "正在打开通广铁…"
+                self.statusLabel.text = "正在打开 GT Go…"
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
                     self?.finish()
                 }
@@ -350,7 +350,7 @@ final class ShareViewController: UIViewController {
                 self.extensionContext?.open(openURL) { fallbackOpened in
                     DispatchQueue.main.async {
                         if fallbackOpened {
-                            self.statusLabel.text = "正在打开通广铁…"
+                            self.statusLabel.text = "正在打开 GT Go…"
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
                                 self?.finish()
                             }
@@ -368,7 +368,7 @@ final class ShareViewController: UIViewController {
     private func loadTargets() -> [ShareReceiverTarget] {
         var result: [ShareReceiverTarget] = [
             ShareReceiverTarget(bundleIdentifier: nil,
-                                name: "通广铁",
+                                name: "GT Go",
                                 subtitle: "本体接收 · 打开导入确认窗口",
                                 iconFileName: nil,
                                 isMain: true)
@@ -394,6 +394,9 @@ final class ShareViewController: UIViewController {
     }
 
     private func iconImage(for target: ShareReceiverTarget) -> UIImage? {
+        if target.isMain, let icon = UIImage(named: "ShareHostIcon") {
+            return icon
+        }
         guard let fileName = target.iconFileName, !fileName.isEmpty,
               let iconsDirectory = targetsDirectoryURL()?.appendingPathComponent("icons", isDirectory: true) else {
             return nil

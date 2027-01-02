@@ -773,7 +773,7 @@ struct MapScreen: View {
         Task { @MainActor in
             let coordinate = await LocationRequester().locate()
             guard let coordinate else {
-                model.errorMessage = "请允许通广铁使用定位。"
+                model.errorMessage = "请允许 GT Go 使用定位。"
                 return
             }
             select(coordinate, name: nil, focus: true)

@@ -10,6 +10,7 @@
 #import <CommonCrypto/CommonDigest.h>
 #import "../../litehook/src/litehook.h"
 #import "LCSharedUtils.h"
+#import "../FoundationPrivate.h"
 
 extern void* (*msHookFunction)(void *symbol, void *hook, void **old);
 OSStatus (*orig_SecItemAdd)(CFDictionaryRef attributes, CFTypeRef *result) = SecItemAdd;
@@ -120,11 +121,34 @@ void SecItemGuestHooksInit(void)  {
     containerId = [NSString stringWithUTF8String:getenv("HOME")].lastPathComponent;
     NSDictionary* infoDict = [NSUserDefaults guestContainerInfo];
     int keychainGroupId = [infoDict[@"keychainGroupId"] intValue];
-    NSString* groupId = [LCSharedUtils teamIdentifier];
-    if(keychainGroupId == 0) {
-        accessGroup = [NSString stringWithFormat:@"%@.com.kdt.livecontainer.shared", groupId];
-    } else {
-        accessGroup = [NSString stringWithFormat:@"%@.com.kdt.livecontainer.shared.%d", groupId, keychainGroupId];
+    NSString *suffix = keychainGroupId == 0
+        ? @"com.ddh.GTGo.shared"
+        : [NSString stringWithFormat:@"com.ddh.GTGo.shared.%d", keychainGroupId];
+    // 不同重签名工具对 entitlements 的团队前缀处理不同（有的改写为真实 Team ID，有的原样保留），
+    // 直接从自身签名权限中挑选后缀匹配的分组，确保 guest Keychain 钩子可用。
+    accessGroup = nil;
+    void *taskSelf = SecTaskCreateFromSelf(NULL);
+    if (taskSelf) {
+        CFErrorRef taskError = NULL;
+        CFTypeRef groupsValue = SecTaskCopyValueForEntitlement(taskSelf, CFSTR("keychain-access-groups"), &taskError);
+        CFRelease(taskSelf);
+        if (taskError) CFRelease(taskError);
+        if (groupsValue) {
+            if (CFGetTypeID(groupsValue) == CFArrayGetTypeID()) {
+                for (id candidate in (__bridge NSArray *)groupsValue) {
+                    if ([candidate isKindOfClass:NSString.class] &&
+                        [(NSString *)candidate hasSuffix:[@"." stringByAppendingString:suffix]]) {
+                        accessGroup = [candidate copy];
+                        break;
+                    }
+                }
+            }
+            CFRelease(groupsValue);
+        }
+    }
+    if (!accessGroup.length) {
+        NSString* groupId = [LCSharedUtils teamIdentifier];
+        accessGroup = [NSString stringWithFormat:@"%@.%@", groupId, suffix];
     }
     
     // check if the keychain access group is available

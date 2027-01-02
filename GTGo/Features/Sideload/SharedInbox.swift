@@ -18,7 +18,7 @@ struct SharedSubAppTarget: Codable, Identifiable, Equatable, Sendable {
     var id: String { bundleIdentifier }
 }
 
-/// 分享扩展选择的目标：nil 表示由通广铁本体接收，否则发送到对应子应用。
+/// 分享扩展选择的目标：nil 表示由 GT Go 本体接收，否则发送到对应子应用。
 struct SharedPendingShareTarget: Codable, Equatable, Sendable {
     let targetBundleID: String?
     let targetName: String?
@@ -412,7 +412,7 @@ final class SharedInboxStore: ObservableObject {
 
     // MARK: - 分享扩展到子应用
 
-    /// 分享扩展写入的目标（nil 表示由通广铁本体接收）。
+    /// 分享扩展写入的目标（nil 表示由 GT Go 本体接收）。
     func pendingSubAppTarget() -> SharedPendingShareTarget? {
         SharedInboxFiles.readPendingTarget()
     }

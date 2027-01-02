@@ -1,8 +1,8 @@
 {
-  "name": "通广铁（GT Go）",
+  "name": "GT Go",
   "identifier": "com.ddh.gtgo.source",
   "subtitle": "广铁通 2.0 文件与考勤助手：最新附件一键分享",
-  "description": "通广铁（GT Go）官方更新源：IPA 直链指向 GitHub Release，SideStore / AltStore 可直接解析安装。2.0.0 起由 GT Files 改名，Bundle ID 变更为 com.ddh.GTGo，需卸载旧包后安装。",
+  "description": "GT Go 官方更新源：IPA 直链指向 GitHub Release，SideStore / AltStore 可直接解析安装。2.0.0 起由 GT Files 改名，Bundle ID 变更为 com.ddh.GTGo，需卸载旧包后安装。",
   "iconURL": "https://raw.githubusercontent.com/DavidDengHui/GTGo/main/icon.png",
   "headerURL": "https://raw.githubusercontent.com/DavidDengHui/GTGo/main/icon.png",
   "website": "https://github.com/DavidDengHui/GTGo",
@@ -12,7 +12,7 @@
   ],
   "apps": [
     {
-      "name": "通广铁",
+      "name": "GT Go",
       "bundleIdentifier": "com.ddh.GTGo",
       "developerName": "DavidDengHui",
       "subtitle": "最新附件一键分享 · 考勤 · 搜索 · 收藏",
@@ -127,6 +127,16 @@
         {
           "track": "nightly",
           "releases": [
+            {
+              "version": "6.32.1-beta.252",
+              "buildVersion": "252",
+              "date": "2027-01-02T02:10:00Z",
+              "size": 7443196,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.32.1-beta.252/GTGo-beta-6.32.1-252.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.32.1-beta.252/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 应用对外名称统一为 GT Go。\n- 分享扩展本体入口显示 GT Go 应用图标。\n- 修复人资页下拉快捷按钮与「松手刷新」胶囊不显示。\n- 子应用补齐 Keychain 分组并与最新 LiveContainer 行为对齐。\n最低系统 iOS 15.0。"
+            },
             {
               "version": "6.32.0-beta.251",
               "buildVersion": "251",
@@ -645,7 +655,7 @@
               "minOSVersion": "15.0",
               "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.13.1-beta.200/GTGo-beta-6.13.1-200.ipa",
               "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.13.1-beta.200/com.ddh.GTGo.ipa",
-              "localizedDescription": "gtgo-side 测试分支：\n- 修复独立版 GT Go 点击本机续签误报「LiveContainer 内由宿主负责续签」：不再用宿主子应用环境变量判断 LiveContainer，仅在真实外部 LiveContainer 内才提示。\n- 分享扩展改为接收目标选择面板：可选择由「通广铁」本体接收（自动打开 App 并弹出导入确认窗口），或直接发送到指定子应用（自动启动子应用并把文件放入其收件箱）。\n- 分享面板参考 LiveContainer 改用 LaunchServices 拉起宿主 App，选择目标后自动跳转，不再停在「已保存」手动打开提示。\n- 修复 iOS 27 整页分享面板布局空白与列表沉底。\n最低系统 iOS 15.0。"
+              "localizedDescription": "gtgo-side 测试分支：\n- 修复独立版 GT Go 点击本机续签误报「LiveContainer 内由宿主负责续签」：不再用宿主子应用环境变量判断 LiveContainer，仅在真实外部 LiveContainer 内才提示。\n- 分享扩展改为接收目标选择面板：可选择由「GT Go」本体接收（自动打开 App 并弹出导入确认窗口），或直接发送到指定子应用（自动启动子应用并把文件放入其收件箱）。\n- 分享面板参考 LiveContainer 改用 LaunchServices 拉起宿主 App，选择目标后自动跳转，不再停在「已保存」手动打开提示。\n- 修复 iOS 27 整页分享面板布局空白与列表沉底。\n最低系统 iOS 15.0。"
             },
             {
               "version": "6.13.1-beta.199",
@@ -812,7 +822,7 @@
               "size": 6099820,
               "minOSVersion": "15.0",
               "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.7.0-beta.183/com.ddh.GTGo.ipa",
-              "localizedDescription": "gtgo-side 测试分支：\n- 修复中文应用名安装失败：Apple 开发者 App ID 名称（appIdName）统一为 ASCII 安全字符，避免「Bundle identifier unavailable: invalid value appIdName」；\n- 新增系统分享扩展「通广铁」：分享 IPA 自动导入 IPA 书库，分享 AltStore JSON 自动导入为本机软件源，其他文件保存到「共享文件」并可在文件功能中操作；\n- 侧载主页移除与设置页重复的续签设置，续签设置仅保留在「设置 → 侧载设置」；提前续签天数支持 1–7 天；\n- 修复详情页操作与后台处理并发时的忙碌提示，安装操作在忙碌时禁用并显示进度。\n最低系统 iOS 15.0；系统分享扩展 App Group 权限与真实 Apple ID 的 App Group 配置待真机验收。"
+              "localizedDescription": "gtgo-side 测试分支：\n- 修复中文应用名安装失败：Apple 开发者 App ID 名称（appIdName）统一为 ASCII 安全字符，避免「Bundle identifier unavailable: invalid value appIdName」；\n- 新增系统分享扩展「GT Go」：分享 IPA 自动导入 IPA 书库，分享 AltStore JSON 自动导入为本机软件源，其他文件保存到「共享文件」并可在文件功能中操作；\n- 侧载主页移除与设置页重复的续签设置，续签设置仅保留在「设置 → 侧载设置」；提前续签天数支持 1–7 天；\n- 修复详情页操作与后台处理并发时的忙碌提示，安装操作在忙碌时禁用并显示进度。\n最低系统 iOS 15.0；系统分享扩展 App Group 权限与真实 Apple ID 的 App Group 配置待真机验收。"
             },
             {
               "version": "6.6.0-beta.182",
@@ -1955,7 +1965,7 @@
               "size": 2906332,
               "minOSVersion": "16.0",
               "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v2.0.3-beta.42/GTGo-beta-2.0.3-42.ipa",
-              "localizedDescription": "纯新身份包：App Group 仅 group.com.ddh.GTGo（entitlements 已嵌入 IPA，侧载重签时注册）。含本地化名称修正（中文/默认 通广铁、英文 GT Go）、容器防崩溃加固、接口未开放友好提示。\nSHA-256 508c42de9dcfbac98c11413ca65c0034f25ef5cb4dd6a0a317430712add333ad"
+              "localizedDescription": "纯新身份包：App Group 仅 group.com.ddh.GTGo（entitlements 已嵌入 IPA，侧载重签时注册）。含本地化名称修正（中文/默认 GT Go、英文 GT Go）、容器防崩溃加固、接口未开放友好提示。\nSHA-256 508c42de9dcfbac98c11413ca65c0034f25ef5cb4dd6a0a317430712add333ad"
             },
             {
               "version": "2.0.1-beta.38",
@@ -1973,7 +1983,7 @@
               "size": 2883231,
               "minOSVersion": "16.0",
               "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v2.0.0-beta.37/GTGo-beta-2.0.0-37.ipa",
-              "localizedDescription": "项目改名 GT Go / 通广铁（com.ddh.GTGo、group.com.ddh.GTGo、gtgo://）。考勤：日历与排班打卡时间段、签到/外勤与允许打卡地点、补签/确认/活动/出差、我的申请、消息、修改密码与密码登录。旧包为不同 identity，需卸载后安装。"
+              "localizedDescription": "项目改名 GT Go / GT Go（com.ddh.GTGo、group.com.ddh.GTGo、gtgo://）。考勤：日历与排班打卡时间段、签到/外勤与允许打卡地点、补签/确认/活动/出差、我的申请、消息、修改密码与密码登录。旧包为不同 identity，需卸载后安装。"
             }
           ]
         }
@@ -1984,7 +1994,7 @@
       "bundleIdentifier": "com.ddh.GTFiles",
       "developerName": "DavidDengHui",
       "subtitle": "广铁通助手 1.0.0 正式版（旧版）",
-      "localizedDescription": "旧版广铁通文件助手：最新聊天与流程附件一键分享、递归搜索、目录浏览与收藏；Bundle ID 为 com.ddh.GTFiles，与通广铁为不同应用 identity。",
+      "localizedDescription": "旧版广铁通文件助手：最新聊天与流程附件一键分享、递归搜索、目录浏览与收藏；Bundle ID 为 com.ddh.GTFiles，与 GT Go 为不同应用 identity。",
       "iconURL": "https://raw.githubusercontent.com/DavidDengHui/GTGo/main/icon.png",
       "tintColor": "#1296DB",
       "category": "utilities",

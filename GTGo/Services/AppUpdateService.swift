@@ -580,7 +580,7 @@ final class AppUpdateService: ObservableObject {
             if suffixed == nil, bid.lowercased().hasSuffix(".native") { suffixed = app }
             if named == nil {
                 let name = (app["name"] as? String) ?? ""
-                if name.contains("通广铁") || name.contains("GT Go") { named = app }
+                if name.contains("GT Go") { named = app }
             }
         }
         guard let app = matched ?? suffixed ?? named else { return nil }

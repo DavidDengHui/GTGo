@@ -1,10 +1,10 @@
-# GT Go · 通广铁
+# GT Go
 
 广铁通 2.0 的 iOS 文件快捷助手：一键分享最新聊天/流程附件，搜索、浏览与收藏应用文件，并支持桌面长按快捷项与快捷指令。
 
 界面遵循 [DESIGN.md](DESIGN.md) 设计规范：极简、原生控件优先、无自定义动态背景，导航为「文件 / 位置 / 侧载 / 人资」可开关、可置顶排序的功能选项卡加常驻设置页（全新安装默认只启用文件与位置；文件页大标题为「文件」，「最新」分组标题为「广铁通2.0」，Tab 名称仍为「文件」）。
 
-- 名称：英文 **GT Go**，中文 **通广铁**（默认显示中文）
+- 名称：**GT Go**
 - Bundle ID：`com.ddh.GTGo`
 - App Group：`group.com.ddh.GTGo`（IPA 以 ad-hoc 签名嵌入 entitlements，侧载工具重签时注册/保留）
 - 快捷指令 / URL Scheme：`gtgo://`（latestChat / latestProcess / search / favorites / browse / attendance / location / subapps / subapp）
@@ -52,11 +52,11 @@
   - **缓存清理**：本机应用抽屉内提供「缓存清理」界面（原理同 WQ Files），统计每个应用 `Library/Caches` 与 `tmp` 占用，支持搜索与多选清理并显示可释放总量；全选/反选/全不选收在左上角「选择」菜单长按菜单中，不再单独放置按钮框；清理前二次确认，清空缓存与临时文件但不删除应用数据；
   - **应用图标与分类**：本机应用通过 LaunchServices 元数据与 App Store iTunes Lookup（参考 WQ Files）补齐图标；渠道分类依据安装服务返回的 `ProfileValidated`、`SignerIdentity`、`Entitlements`（`get-task-allow`）与 `iTunesMetadata` 精确区分侧载、企业、商店，卸载后残留容器单独标记为残留数据；
   - **本机 GT Go 自续签与证书**：侧载设置新增「本机续签」：使用当前 Apple ID 从官方 appcast 下载 GT Go IPA，重签并覆盖安装本机（仅原始包名 `com.ddh.GTGo` 独立安装版，需同一签名团队与经典配对文件；到期前自动检查）；修复独立版点击本机续签误报「LiveContainer 内由宿主负责续签」：宿主不再常驻设置 `LC_HOME_PATH`，仅真实外部 LiveContainer 或子应用路径内才判定为 LiveContainer；侧载设置显示本地全部证书（证书名、团队、到期时间、序列号、当前账号/已导入标记），证书列表按序列号去重并优先显示账号证书，所有证书（含登录生成的账号证书）都提供导出按钮，手动导入的证书另提供删除按钮，登录/签发后自动清理同序列号重复 P12 文件；支持导出/导入无密码 P12 证书，重新登录时优先复用远端仍存在的证书；Apple ID 登录时在登录页显示当前登录进度，取消/关闭登录页会取消正在进行的登录与双重认证等待并清理状态；
-  - **分享/导入识别**：分享扩展收到文件后先展示接收目标选择面板，可选「通广铁」本体（自动拉起 App 打开确认窗口）或已安装子应用（自动启动子应用并将文件写入其 `Documents/Inbox`）；主 App 收到后按内容识别（不依赖后缀）并弹出确认框逐项列出将执行的操作：安装包加入书库后选择安装方式、配对文件导入（导入前自动备份旧配对，可在设备配对页还原）、AltStore JSON 加源、其他文件存入共享文件；确认后才执行，取消会忽略并删除本次分享副本；
+  - **分享/导入识别**：分享扩展收到文件后先展示接收目标选择面板，可选「GT Go」本体（自动拉起 App 打开确认窗口）或已安装子应用（自动启动子应用并将文件写入其 `Documents/Inbox`）；主 App 收到后按内容识别（不依赖后缀）并弹出确认框逐项列出将执行的操作：安装包加入书库后选择安装方式、配对文件导入（导入前自动备份旧配对，可在设备配对页还原）、AltStore JSON 加源、其他文件存入共享文件；确认后才执行，取消会忽略并删除本次分享副本；
   - **简化的侧载主页**：Apple ID 账户信息与登录/切换/退出、证书导入导出移至「设置 → 侧载设置」；侧载主页仅保留独立应用列表、子应用列表、应用管理（查看账户应用/查看本机应用）、软件源，右上角 + 点击从文件安装、长按选择从 URL 安装；
   - **子应用（内置 LiveContainer 运行时）**：安装 IPA 时可选择「子应用」；子应用保留原始 Bundle ID，不注册 App ID、不占用 Apple ID 签名名额，保存在 `Library/Application Support/SubApps`；子应用安装成功后自动从独立应用（IPA 书库）移除并删除对应 IPA 文件，避免误点自动安装占用签名名额；重复安装会清理失效的 `tmp` 符号链接；GT Go 内置 LiveContainer 运行时（TweakLoader 注入、guest 引导、GTLiveProcess 扩展与签名流程），不依赖外部 LiveContainer App。全屏模式重启进入 guest；小窗口模式（iOS 16+）在 GT Go 内悬浮运行，支持拖动、缩放、最大化、关闭与切换全屏（iOS 15 仅全屏）。子应用签名使用证书 DER + 私钥 DER 直接创建 `SecIdentity`（`SecIdentityCreate`），不再依赖可能被 Security 拒绝的自建 PKCS#12 导出；6.32 起子应用兼容性防护默认值与最新 LiveContainer 对齐为关闭（不再强制隐藏注入/伪装 SDK），不再给声明 `UIDesignRequiresCompatibility` 的应用（如番茄小说）注入场景清单并自动清理旧版注入，LiveProcess 窗口子应用 `TMPDIR` 指向自身数据容器 `tmp/`，且仅存在真实 tweak 时才加载 CydiaSubstrate；小窗圆角开启时标题栏与内容区接缝不再露出背景；支持深链 `gtgo://subapps` 直接进入子应用列表、`gtgo://subapp?bundle-id=<Bundle ID>&mode=fullscreen|window` 启动指定子应用，以及快捷指令「打开子应用列表」「启动子应用」；应用快捷菜单新增「应用列表」快捷项，任意状态强制打开子应用列表，全屏子应用运行时触发前会弹窗确认是否中断；子应用签名需与 GT Go 同团队证书（登录对应 Apple ID 或导入同团队 P12）；真机 Apple 证书签名与子应用兼容性待真机验收；
   - 已卸载但数据容器仍保留的应用会作为「残留数据」筛出，可查看数据文件夹或确认后删除残留数据；系统应用与隐藏应用的数据容器会被排除；
-  - 系统分享支持（Share Extension「通广铁」）：参考 LiveContainer 使用私有 LaunchServices（`LSApplicationWorkspace` + `_LSOpenConfiguration` 的 `__PayloadURL`）拉起宿主，扩展面板可选本体或子应用接收，选择后自动跳转到对应确认窗口/子应用；从「文件」等 App 分享 IPA 自动进入 IPA 书库，分享 AltStore 格式 JSON 自动加入为本机软件源（支持 `versions` / `releaseTracks`），其他文件自动保存到文件页「共享文件」并复用文件浏览器继续操作；分享扩展与主 App 从嵌入式描述文件动态读取真实 App Group 标识，兼容 SideStore 等签名工具追加的 `.TEAMID` 后缀（SideStore 扩展选项选择「Keep App Extensions (Use Main Profile)」也可正常共享）；
+  - 系统分享支持（Share Extension「GT Go」）：参考 LiveContainer 使用私有 LaunchServices（`LSApplicationWorkspace` + `_LSOpenConfiguration` 的 `__PayloadURL`）拉起宿主，扩展面板可选本体或子应用接收，选择后自动跳转到对应确认窗口/子应用；从「文件」等 App 分享 IPA 自动进入 IPA 书库，分享 AltStore 格式 JSON 自动加入为本机软件源（支持 `versions` / `releaseTracks`），其他文件自动保存到文件页「共享文件」并复用文件浏览器继续操作；分享扩展与主 App 从嵌入式描述文件动态读取真实 App Group 标识，兼容 SideStore 等签名工具追加的 `.TEAMID` 后缀（SideStore 扩展选项选择「Keep App Extensions (Use Main Profile)」也可正常共享）；
   - 支持多 Apple ID 登录、切换与退出当前账号；退出后保留本地证书文件，重新登录时优先复用远端仍存在的证书，证书数量达上限时自动撤销本机以前创建的 `GTGo-` 旧证书后重试；
   - 修复中文应用名创建 App ID 时 `appIdName` 非法导致安装失败（App ID 名称统一规范为 ASCII 安全字符）；续签设置仅保留在「设置 → 侧载设置」，侧载主页不再重复展示；提前续签支持 1–7 天；安装成功后首次按证书弹出信任引导（设置 → 通用 → VPN 与设备管理 → 开发者 App），详情页也附信任说明；
   - 安装上传/安装逻辑对齐 SideInstaller 与 siboot：不再上传压缩 IPA，而是把签名后的 `.app` 目录逐文件通过 AFC（`AfcWrOnly`）传到 `/PublicStaging/<AppName>.app` 并逐文件校验大小，再由 `installation_proxy_install_with_callback` 传入 `PackageType: Developer` 安装并显示 MB/百分比进度，最后清理 staging；安装/续签流程内复用同一持久 CoreDeviceProxy 隧道与心跳（不反复重建心跳）；本机回环连接顺序对齐 SideInstaller；**修复上传初期跳一下后卡死的根因：在 `libidevice_ffi.a` 的 CoreDeviceProxy TCP adapter 中把 MSS 上限钳为 `min(MTU, 8192) - 60`（与 SideInstaller 一致），避免隧道 MTU 过大导致后续分段被设备丢弃**；安装中对应书库行按钮显示「安装中」，进度浮层前缀软件名；
@@ -98,7 +98,7 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 从 GT Files 改名迁移
 
-2.0.0 起项目整体改名：英文 GT Go、中文通广铁、Bundle ID `com.ddh.GTGo`、App Group `group.com.ddh.GTGo`、仓库 `DavidDengHui/GTGo`、快捷指令链接 `gtgo://`。
+2.0.0 起项目整体改名：GT Go、Bundle ID `com.ddh.GTGo`、App Group `group.com.ddh.GTGo`、仓库 `DavidDengHui/GTGo`、快捷指令链接 `gtgo://`。
 旧包（`com.ddh.GTFiles`）与新包是不同应用 identity：需卸载旧 App 后安装新包；旧 App Group 内的收藏等本机数据不会自动迁移。旧快捷指令请改用 `gtgo://` 或重新添加 App Intents 快捷项。
 
 ## 构建未签名 IPA
@@ -126,7 +126,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.32.0-beta.251（Build 251，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.32.1-beta.252（Build 252，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.32.1 应用改名 GT Go 与体验修复：应用对外名称统一为 GT Go（主应用、分享扩展、本地化、关于页、配对/通知/续签文案、软件源、文档与知识库同步，保留业务对象「广铁通 2.0」）；分享扩展接收面板本体入口改用内置 GT Go 应用图标，修复只显示「通」字占位图标；人资页下拉头提升为页面顶层 overlay 并主线程派发下拉事件，恢复下拉快捷按钮与「松手刷新」胶囊显示（震动与刷新逻辑不变）；子应用 Keychain 补齐主应用与 GTLiveProcess 的 128 个 keychain-access-groups、guest 按自身签名权限后缀匹配分组，并撤回 6.32.0 与最新 LC 不一致的 TMPDIR/扩展钩子/环境变量清理，TweakLoader 改为 LC 的 root/global 布局。验证：Debug 编译与 Release IPA 打包通过；iOS 27.2 模拟器确认系统权限弹窗显示 GT Go、分享扩展产物包含 ShareHostIcon、人资页下层页面与 `gtPull` 消息链路正常；GT Go 应用图标分享面板、人资真机下拉胶囊与番茄小说真机环境待验收。
 
 6.32.0 子应用环境兼容与文件操作完善：对比最新 LiveContainer，修复子应用窗口环境异常（默认关闭隐藏注入/伪装 SDK、不给 `UIDesignRequiresCompatibility` 应用注入场景清单并迁移清理旧注入、LiveProcess `TMPDIR` 指向子应用容器、避免仅因 TweakLoader 符号链接加载 CydiaSubstrate）；目标文件夹选择器新增「上一级文件夹」；文件选择态复制/移动改为内部剪贴板，目标文件夹右上角「…」粘贴/移动；修复小窗圆角标题栏与内容区顶部圆角空隙。验证：Debug 编译、iOS 27.2 模拟器界面验证与 Release IPA 打包通过；番茄小说等真机子应用环境待验收。
 

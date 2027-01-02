@@ -4,7 +4,7 @@ repowiki:
   template: architecture
   notes:
     - text: |
-        GT Go（通广铁）是广铁通 2.0 的 iOS 辅助应用：文件快捷访问、位置模拟、人资 WebView、侧载与内置子应用四个可开关、
+        GT Go 是广铁通 2.0 的 iOS 辅助应用：文件快捷访问、位置模拟、人资 WebView、侧载与内置子应用四个可开关、
         可置顶排序的功能 Tab（全新安装默认只启用文件与位置），外加常驻设置 Tab。SwiftUI + 原生组件，iOS 15.0+，Swift/Objective-C 混合。
         Bundle ID: com.ddh.GTGo，App Group: group.com.ddh.GTGo，URL Scheme: gtgo://。
     - text: |

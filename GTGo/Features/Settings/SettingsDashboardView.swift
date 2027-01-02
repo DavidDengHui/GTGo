@@ -35,7 +35,7 @@ struct SettingsDashboardView: View {
 
             Section("关于") {
                 CompatLabeledContent("应用", value: "GT Go")
-                CompatLabeledContent("名称", value: "通广铁")
+                CompatLabeledContent("名称", value: "GT Go")
                 CompatLabeledContent("包名", value: Bundle.main.bundleIdentifier ?? "com.ddh.GTGo")
                 Button {
                     showUpdateSheet = true

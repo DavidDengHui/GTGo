@@ -112,8 +112,6 @@ struct HCMWebViewPage: View {
 
             statusBarTapArea
 
-            pullHeader
-
             guestLoginButton
 
             if reuseWeChatSession && weChatSync.needsWeChatRelogin {
@@ -136,6 +134,10 @@ struct HCMWebViewPage: View {
                     .padding(8)
                     .padding(.top, 56)
             }
+        }
+        .overlay(alignment: .top) {
+            pullHeader
+                .zIndex(1000)
         }
         .alert("登录广铁集团人力资源", isPresented: $showLoginChooser) {
             Button("验证码登录") {
@@ -662,12 +664,22 @@ private struct HCMWebViewHost: UIViewRepresentable {
                 NSLog("[GT_PULL] %@", String(describing: body))
 #endif
                 let peak = (body["pullMax"] as? NSNumber)?.doubleValue ?? 0
+                let deliver: (CGFloat, Bool) -> Void = { distance, isEnd in
+                    let fire: () -> Void = { [weak self] in
+                        self?.host.onPull?(distance, isEnd, CGFloat(peak))
+                    }
+                    if Thread.isMainThread {
+                        fire()
+                    } else {
+                        DispatchQueue.main.async { fire() }
+                    }
+                }
                 if let end = body["pullEnd"] as? Double {
-                    host.onPull?(CGFloat(end), true, CGFloat(peak))
+                    deliver(CGFloat(end), true)
                 } else if let pull = body["pull"] as? Double {
-                    host.onPull?(CGFloat(pull), false, CGFloat(peak))
+                    deliver(CGFloat(pull), false)
                 } else if let pull = body["pull"] as? Int {
-                    host.onPull?(CGFloat(pull), false, CGFloat(peak))
+                    deliver(CGFloat(pull), false)
                 }
                 return
             }
