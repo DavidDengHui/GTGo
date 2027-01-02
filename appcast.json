@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.32.1-beta.255",
+              "buildVersion": "255",
+              "date": "2027-01-02T09:51:37Z",
+              "size": 7452846,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.32.1-beta.255/GTGo-beta-6.32.1-255.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.32.1-beta.255/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 兼容性防护菜单/标题移除省略号；防正版检测与「使用宿主 Bundle ID」互斥并补充开关关联说明。\n- 防正版检测开启时可自定义伪装 Bundle ID，默认显示当前生效的伪装包名，校验后下次启动生效。\n- 修复窗口模式桌面快捷方式/深链启动闪现全屏白板，宿主界面保持可见直到小窗出现；独占模式系统启动过渡仍保留。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.32.1-beta.254",
               "buildVersion": "254",
               "date": "2027-01-02T09:10:00Z",
