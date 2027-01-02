@@ -106,6 +106,13 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.32.1-beta.256 独立应用安装即时写入与启动自动校正
+
+- `SideloadManager` 新增 `recordInstalledAppAfterInstall` 与 `persistInstalledAppCaches`：独立应用安装/重签成功后读取实际安装快照（失败时回退已签副本与入参）并立即更新 `installedApps`，写入完整 `installedApps` 缓存与 `managed-sideload-cache`，同时更新 `AppContainerIndex` 与账户应用安装标记；`tryRenewUsingDevice`、`renewInstalledAppUnlocked`、自定义名称/图标重签、修改包名均统一走该流程，卸载/批量卸载/残留清理也同步双缓存，重启后不会丢失新包名或回退旧信息。
+- 安装/重签结果中的主描述文件数据写入 `RefreshedProfiles/<Bundle ID>`，`installedApps` 立即记录最新 `profileExpiration` 与团队；`scanManagedSideloadAppsFast` 仅在没有任何最新来源时才回退上次缓存的到期时间，避免旧缓存覆盖最新描述文件；`ownerAppleID` 同时匹配书库 `signedBundleIdentifier`。
+- `reloadFromDisk` 加载缓存后标记 `installedAppsCacheStale = true`：`SideloadHomeView` 出现时先秒显缓存并执行快速定向刷新，打开本机应用管理时自动全量重扫；快速刷新与重扫结果写入双缓存，及时清理已卸载的旧侧载条目并补齐新安装应用。
+- 验证：Debug/Release IPA 编译与 iOS 27.2 模拟器启动通过；真机新安装即时入列表、重启信息保持最新与旧侧载清理待验收。
+
 ### 6.32.1-beta.255 子应用兼容性约束、自定义伪装 ID 与窗口启动白板修复
 
 - 兼容性防护入口（子应用菜单、侧载主页长按菜单）与面板导航标题移除末尾省略号，统一为「兼容性防护」。

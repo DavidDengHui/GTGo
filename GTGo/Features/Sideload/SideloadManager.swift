@@ -678,6 +678,7 @@ final class SideloadManager: ObservableObject {
     func ownerAppleID(for app: InstalledDeviceApp) -> String? {
         if let item = library.first(where: {
             $0.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
+                || $0.signedBundleIdentifier?.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
         }) {
             if let id = item.accountID, let matched = accounts.first(where: { $0.id == id }) {
                 return matched.appleID
@@ -795,9 +796,10 @@ final class SideloadManager: ObservableObject {
             }
             installedApps = updated
             installedAppsLastScannedAt = cache.generatedAt
-            installedAppsCacheStale = false
+            // 缓存仅用于秒显；启动后自动重新扫描/快速校正，避免已卸载或旧描述文件长期残留。
+            installedAppsCacheStale = true
             if updated != cache.apps {
-                try? SideloadStore.saveInstalledAppsCache(updated, generatedAt: cache.generatedAt)
+                persistInstalledAppCaches(generatedAt: cache.generatedAt)
             }
         } else {
             if installedAppManagementEnabled { installedAppsCacheStale = true }
@@ -1970,16 +1972,15 @@ final class SideloadManager: ObservableObject {
                 library[libIndex].lastError = nil
                 try? SideloadStore.saveLibrary(library)
             }
-            installedApps.removeAll { $0.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame }
-            if let newApp {
-                var updated = newApp
-                updated.profileExpiration = result.profile.expirationDate
-                installedApps.append(updated)
-            }
-            if !installedApps.isEmpty {
-                try? SideloadStore.saveInstalledAppsCache(installedApps)
-            }
-            AppContainerIndex.shared.register(apps: installedApps)
+            _ = await recordInstalledAppAfterInstall(
+                result: result,
+                itemName: app.name,
+                pairingPath: pairingPath,
+                snapshotApps: snapshot?.apps,
+                fallbackApp: app,
+                removedBundleIDs: [app.bundleIdentifier],
+                account: account
+            )
             SideloadAppCustomizationStore.renameBundleIdentifier(from: app.bundleIdentifier, to: finalID)
             updateAccountAppFlags()
             statusMessage = warning == nil
@@ -2290,6 +2291,7 @@ final class SideloadManager: ObservableObject {
                                                       actionTitle: String) async -> InstalledDeviceApp {
         let snapshot = try? await SideloadDeviceEngine.fetchInstalledAppsSnapshot(pairingPath: pairingPath)
         let finalID = result.signedBundleIdentifier
+        SideloadStore.saveRefreshedProfile(result.profile.data, for: finalID)
         let fetched = snapshot?.apps.first { $0.bundleIdentifier.caseInsensitiveCompare(finalID) == .orderedSame }
         var updated = fetched ?? app
         updated.profileExpiration = result.profile.expirationDate
@@ -2298,8 +2300,7 @@ final class SideloadManager: ObservableObject {
         updated.iconName = customIcon ? "GTGoCustomIcon60x60" : nil
         installedApps.removeAll { $0.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame }
         installedApps.append(updated)
-        try? SideloadStore.saveInstalledAppsCache(installedApps)
-        SideloadStore.saveManagedSideloadAppsCache(installedApps.filter { !$0.isLeftoverData })
+        persistInstalledAppCaches()
         if let libIndex = library.firstIndex(where: { item in
             item.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
                 || item.signedBundleIdentifier?.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
@@ -2439,9 +2440,9 @@ final class SideloadManager: ObservableObject {
             }) {
                 installedApps[appIndex].profileExpiration = refreshed.main.expirationDate
                 installedApps[appIndex].teamIdentifier = refreshed.main.teamIdentifier
-                try? SideloadStore.saveInstalledAppsCache(installedApps)
-                let managed = installedApps.filter { !$0.isLeftoverData && $0.channel == .sideload }
-                SideloadStore.saveManagedSideloadAppsCache(managed)
+                persistInstalledAppCaches()
+                AppContainerIndex.shared.register(apps: installedApps)
+                updateAccountAppFlags()
             }
             if let libIndex = library.firstIndex(where: { item in
                 item.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
@@ -2576,12 +2577,13 @@ final class SideloadManager: ObservableObject {
                     Task { @MainActor in self?.busyText = "\(app.name)：\(text)" }
                 }
             )
-            if let idx = installedApps.firstIndex(where: {
-                $0.bundleIdentifier.caseInsensitiveCompare(app.bundleIdentifier) == .orderedSame
-            }) {
-                installedApps[idx].profileExpiration = result.profile.expirationDate
-                try? SideloadStore.saveInstalledAppsCache(installedApps)
-            }
+            _ = await recordInstalledAppAfterInstall(
+                result: result,
+                itemName: app.name,
+                pairingPath: pairingPath,
+                fallbackApp: app,
+                account: account
+            )
             if let accountIndex = accounts.firstIndex(where: { $0.id == account.id }) {
                 accounts[accountIndex].lastRenewedAt = Date()
                 accounts[accountIndex].lastError = nil
@@ -3145,15 +3147,19 @@ final class SideloadManager: ObservableObject {
                 accounts[accountIndex].lastError = nil
                 try SideloadStore.saveAccounts(accounts)
             }
-            let renewedIDs = Set([
-                result.signedBundleIdentifier.lowercased(),
-                item.bundleIdentifier.lowercased(),
-                item.signedBundleIdentifier?.lowercased()
-            ].compactMap { $0 })
-            if let appIndex = installedApps.firstIndex(where: { renewedIDs.contains($0.bundleIdentifier.lowercased()) }) {
-                installedApps[appIndex].profileExpiration = result.profile.expirationDate
-                try? SideloadStore.saveInstalledAppsCache(installedApps)
+            var removedBundleIDs: [String] = []
+            if explicitChoice && installMode == .overwrite,
+               let targetID = targetMatch?.bundleIdentifier,
+               targetID.caseInsensitiveCompare(result.signedBundleIdentifier) != .orderedSame {
+                removedBundleIDs.append(targetID)
             }
+            _ = await recordInstalledAppAfterInstall(
+                result: result,
+                itemName: item.name,
+                pairingPath: pairingPath,
+                removedBundleIDs: removedBundleIDs,
+                account: account
+            )
             var doneMessage = silent ? "已自动续签 \(item.name)" : "已续签并安装 \(item.name)"
             if result.didRenameBundleIdentifier {
                 doneMessage += "（原包名被占，已改用 \(result.signedBundleIdentifier)）"
@@ -3204,6 +3210,7 @@ final class SideloadManager: ObservableObject {
     /// 只刷新已知的侧载独立应用（自身、书库、已签副本与 SideStore 缓存），
     /// 依次读取安装包、SideStore 描述文件、已签副本，取最新到期时间并回写显示的模型，不触发全量扫描。
     func refreshManagedSideloadAppsFast() async {
+        guard !isBusy else { return }
         let ownID = Bundle.main.bundleIdentifier ?? "com.ddh.GTGo"
         let ownShort = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? ""
         let ownBuild = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? ""
@@ -3247,14 +3254,12 @@ final class SideloadManager: ObservableObject {
             merged.removeAll { $0.channel == .sideload && !$0.isLeftoverData && !fastIDs.contains($0.bundleIdentifier.lowercased()) }
             installedApps = applyInstalledAppMetadata(merged)
             installedAppsLastScannedAt = installedAppsLastScannedAt ?? Date()
-            if !installedApps.isEmpty {
-                try? SideloadStore.saveInstalledAppsCache(installedApps)
-            }
+            persistInstalledAppCaches()
         } else {
             installedApps = fast.map { Self.applyingCurrentAppVersion(to: $0) }
+            persistInstalledAppCaches()
         }
         AppContainerIndex.shared.register(apps: installedApps)
-        try? SideloadStore.saveManagedSideloadAppsCache(fast)
     }
 
     private nonisolated static func scanManagedSideloadAppsFast(candidateIDs: [String],
@@ -3356,7 +3361,11 @@ final class SideloadManager: ObservableObject {
                 consider(profileFileInfo(at: refreshed))
             }
             if let old = previousApp {
-                consider((old.profileExpiration, old.teamIdentifier))
+                if selectedExpiry == nil {
+                    consider((old.profileExpiration, old.teamIdentifier))
+                } else if selectedTeam == nil {
+                    selectedTeam = old.teamIdentifier
+                }
             }
             var iconPath = previousApp?.iconPath
             var iconName = previousApp?.iconName
@@ -3539,9 +3548,7 @@ final class SideloadManager: ObservableObject {
         AppContainerIndex.shared.register(apps: installedApps)
         let now = Date()
         installedAppsLastScannedAt = now
-        if !installedApps.isEmpty {
-            try? SideloadStore.saveInstalledAppsCache(installedApps, generatedAt: now)
-        }
+        persistInstalledAppCaches(generatedAt: now)
         updateAccountAppFlags()
         finishInstalledAppsScan(scanID: scanID)
         return
@@ -3601,9 +3608,7 @@ final class SideloadManager: ObservableObject {
             updateAccountAppFlags()
             let now = Date()
             installedAppsLastScannedAt = now
-            if !installedApps.isEmpty {
-                try? SideloadStore.saveInstalledAppsCache(installedApps, generatedAt: now)
-            }
+            persistInstalledAppCaches(generatedAt: now)
         } catch {
             guard activeInstalledAppsScanID == scanID else { return }
             installedApps = []
@@ -4653,6 +4658,118 @@ final class SideloadManager: ObservableObject {
         }
     }
 
+    /// 同步保存完整应用缓存与轻量侧载缓存，确保重启后独立应用列表、包名与描述文件保持最新。
+    private func persistInstalledAppCaches(generatedAt: Date = Date()) {
+        try? SideloadStore.saveInstalledAppsCache(installedApps, generatedAt: generatedAt)
+        let managed = installedApps.filter { !$0.isLeftoverData && $0.channel == .sideload }
+        SideloadStore.saveManagedSideloadAppsCache(managed)
+    }
+
+    /// 安装/重签成功后立即把实际安装结果写入独立应用列表并持久化，
+    /// 同时刷新描述文件缓存、清理已不存在的旧侧载条目，避免必须等待本机应用重扫或重启丢失最新信息。
+    @discardableResult
+    private func recordInstalledAppAfterInstall(result: ResignedInstallResult,
+                                                itemName: String,
+                                                pairingPath: String?,
+                                                snapshotApps: [InstalledDeviceApp]? = nil,
+                                                fallbackApp: InstalledDeviceApp? = nil,
+                                                removedBundleIDs: [String] = [],
+                                                account: SideloadAccount? = nil) async -> InstalledDeviceApp? {
+        let finalID = result.signedBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !finalID.isEmpty else { return nil }
+        SideloadStore.saveRefreshedProfile(result.profile.data, for: finalID)
+
+        var resolvedSnapshot = snapshotApps
+        if resolvedSnapshot == nil, let pairingPath {
+            resolvedSnapshot = (try? await SideloadDeviceEngine.fetchInstalledAppsSnapshot(pairingPath: pairingPath))?.apps
+        }
+        let snapshotApp = resolvedSnapshot?.first {
+            $0.bundleIdentifier.caseInsensitiveCompare(finalID) == .orderedSame
+        }
+        let sameIDFallback = fallbackApp?.bundleIdentifier.caseInsensitiveCompare(finalID) == .orderedSame
+            ? fallbackApp : nil
+        let existing = sameIDFallback ?? installedApps.first {
+            $0.bundleIdentifier.caseInsensitiveCompare(finalID) == .orderedSame
+        }
+        let backupURL = SideloadStore.appBackupURL(for: finalID)
+        let backupPlist = backupURL.flatMap { InstalledAppInspector.infoPlist(inBundleAt: $0) }
+        let backupIcon: (path: String?, name: String?) = backupURL.map {
+            Self.embeddedIconInfo(bundlePath: $0.path)
+        } ?? (nil, nil)
+
+        let cleanName = itemName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let snapshotName = snapshotApp?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let existingName = existing?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let backupName = ((backupPlist?["CFBundleDisplayName"] as? String)
+            ?? (backupPlist?["CFBundleName"] as? String))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let name = [snapshotName, existingName, backupName, cleanName].first { !$0.isEmpty } ?? finalID
+
+        let snapshotShort = snapshotApp?.shortVersion.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let existingShort = existing?.shortVersion.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let backupShort = (backupPlist?["CFBundleShortVersionString"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let shortVersion = [snapshotShort, existingShort, backupShort].first { !$0.isEmpty } ?? ""
+        let snapshotBuild = snapshotApp?.version.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let existingBuild = existing?.version.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let backupBuild = (backupPlist?["CFBundleVersion"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let buildVersion = [snapshotBuild, existingBuild, backupBuild].first { !$0.isEmpty } ?? shortVersion
+
+        let path = (snapshotApp?.path.isEmpty == false ? snapshotApp?.path : nil)
+            ?? (existing?.path.isEmpty == false ? existing?.path : nil)
+            ?? backupURL?.path ?? ""
+        let container = (snapshotApp?.container.isEmpty == false ? snapshotApp?.container : nil)
+            ?? (existing?.container.isEmpty == false ? existing?.container : nil)
+            ?? ""
+        let owner = account?.appleID
+            ?? existing.flatMap { ownerAppleID(for: $0) }
+            ?? activeAccount?.appleID
+
+        let updated = InstalledDeviceApp(
+            bundleIdentifier: finalID,
+            name: name,
+            version: buildVersion.isEmpty ? shortVersion : buildVersion,
+            shortVersion: shortVersion,
+            path: path,
+            container: container,
+            applicationType: "User",
+            channel: .sideload,
+            signerIdentity: snapshotApp?.signerIdentity ?? existing?.signerIdentity,
+            teamIdentifier: result.profile.teamIdentifier,
+            installDate: snapshotApp?.installDate ?? existing?.installDate ?? Date(),
+            lastUsedDate: snapshotApp?.lastUsedDate ?? existing?.lastUsedDate ?? Date(),
+            usageBytes: snapshotApp?.usageBytes ?? existing?.usageBytes,
+            ownerAppleID: owner,
+            storeFront: snapshotApp?.storeFront ?? existing?.storeFront,
+            isLeftoverData: false,
+            profileExpiration: result.profile.expirationDate,
+            iconPath: snapshotApp?.iconPath ?? existing?.iconPath ?? backupIcon.path,
+            iconName: snapshotApp?.iconName ?? existing?.iconName ?? backupIcon.name
+        )
+
+        var merged = installedApps.filter {
+            $0.bundleIdentifier.caseInsensitiveCompare(finalID) != .orderedSame
+        }
+        for removed in removedBundleIDs where removed.caseInsensitiveCompare(finalID) != .orderedSame {
+            merged.removeAll { $0.bundleIdentifier.caseInsensitiveCompare(removed) == .orderedSame }
+        }
+        if let resolvedSnapshot,
+           resolvedSnapshot.contains(where: { $0.bundleIdentifier.caseInsensitiveCompare(finalID) == .orderedSame }) {
+            let installedIDs = Set(resolvedSnapshot.map { $0.bundleIdentifier.lowercased() })
+            merged.removeAll { app in
+                app.channel == .sideload && !app.isLeftoverData
+                    && !installedIDs.contains(app.bundleIdentifier.lowercased())
+            }
+        }
+        merged.append(updated)
+        installedApps = applyInstalledAppMetadata(merged)
+        persistInstalledAppCaches()
+        AppContainerIndex.shared.register(apps: installedApps)
+        updateAccountAppFlags()
+        return installedApps.first { $0.bundleIdentifier.caseInsensitiveCompare(finalID) == .orderedSame }
+    }
+
     // MARK: - 缓存清理（原理同 WQ Files）
 
     func refreshAppCaches() async {
@@ -4852,6 +4969,10 @@ final class SideloadManager: ObservableObject {
                     failed.append(app.name)
                 }
             }
+            if removed > 0 {
+                persistInstalledAppCaches()
+                AppContainerIndex.shared.register(apps: installedApps)
+            }
         }
         if !installed.isEmpty {
             guard PairingStore.hasClassicPairing else {
@@ -4868,8 +4989,9 @@ final class SideloadManager: ObservableObject {
                 removed += ids.count
                 let idSet = Set(ids)
                 installedApps.removeAll { idSet.contains($0.bundleIdentifier) }
+                persistInstalledAppCaches()
+                AppContainerIndex.shared.register(apps: installedApps)
                 updateAccountAppFlags()
-                try? SideloadStore.saveInstalledAppsCache(installedApps)
                 statusMessage = "已卸载 \(removed) 个应用"
             } catch {
                 errorMessage = friendly(error)
@@ -4893,6 +5015,7 @@ final class SideloadManager: ObservableObject {
                 try FileManager.default.removeItem(atPath: path)
             }.value
             installedApps.removeAll { $0.bundleIdentifier == app.bundleIdentifier && $0.isLeftoverData }
+            persistInstalledAppCaches()
             statusMessage = "已删除 \(app.name) 的残留数据"
             return true
         } catch {
@@ -5093,8 +5216,9 @@ final class SideloadManager: ObservableObject {
             let pairingPath = try PairingStore.fileURL().path
             try await SideloadDeviceEngine.uninstall(bundleID: bundleID, pairingPath: pairingPath)
             installedApps.removeAll { $0.bundleIdentifier == bundleID }
+            persistInstalledAppCaches()
+            AppContainerIndex.shared.register(apps: installedApps)
             updateAccountAppFlags()
-            try? SideloadStore.saveInstalledAppsCache(installedApps)
             statusMessage = "已卸载 \(bundleID)"
             return true
         } catch {
@@ -5258,7 +5382,7 @@ final class SideloadManager: ObservableObject {
                 $0.bundleIdentifier.caseInsensitiveCompare("com.ddh.GTGo") == .orderedSame
             }) {
                 installedApps[appIndex].profileExpiration = result.profile.expirationDate
-                try? SideloadStore.saveInstalledAppsCache(installedApps)
+                persistInstalledAppCaches()
             }
             statusMessage = "已续签，重新打开生效。"
             appendRenewalLog(

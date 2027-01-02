@@ -49,6 +49,10 @@ struct SideloadHomeView: View {
         .task(id: manager.installedApps.count) {
             await manager.preloadInstalledAppIcons(for: manager.installedApps)
         }
+        .task {
+            // 启动后先以已持久化缓存秒显，再用快速定向扫描校正独立应用与描述文件状态。
+            await manager.refreshManagedSideloadAppsFast()
+        }
         .navigationTitle("侧载")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
