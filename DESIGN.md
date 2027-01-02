@@ -106,6 +106,13 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.32.1-beta.258 修复安装确认卡死与扩展签名合并确认
+
+- 修复 `6.32.1-beta.257` 选择 Bundle ID 后弹窗与忙碌遮罩消失、安装卡住的问题：将 `BundleIDConfirmationView` 扩展为合并确认弹窗，可在同一界面编辑 Bundle ID / 选择快捷尾缀并选择扩展签名方式（共用主包名（推荐）或分别注册扩展包名），`SideloadManager.askInstallConfirmation` 一次返回 `bundleID + sharedMainProfileForExtensions`，不再在包名模态退场动画期间连续 present 第二个 UIKit 弹窗导致 continuation 永不恢复与 `awaitingUserConfirmation` 卡住。
+- 新增 `readyTopViewController` 等待当前模态完全退场后再展示确认弹窗，并在获取不到可展示控制器时使用默认共用主包名兜底继续安装；`askInstallChoice` 同步使用该等待逻辑。
+- 说明：WebClip 描述文件会由 iOS 创建独立 Web App 容器并驻留后台（空白窗口），Profile 无法省略该容器或从描述文件直接无容器启动自定义 scheme；该限制属于 iOS 系统行为。
+- 验证：Debug 编译与 iOS 27.2 模拟器合并确认弹窗（Bundle ID 输入框 + 扩展签名方式）验证通过；真机安装确认流程待验收。
+
 ### 6.32.1-beta.257 扩展签名方式选择与独立应用列表去重
 
 - `SideloadSigningService.resignAndInstall` 新增 `sharedMainProfileForExtensions`：为 true 时不解析/注册扩展 App ID，扩展 Bundle ID 经 `mappedExtensionBundleIdentifier` 映射到主包名前缀并共用主描述文件签名（与 SideStore Use Main Profile 一致）；保留原有 `preserveBundleIdentifiers` 续签复用与分别注册扩展 App ID 的路径。

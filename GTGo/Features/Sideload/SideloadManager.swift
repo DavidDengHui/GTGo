@@ -268,10 +268,13 @@ final class SideloadManager: ObservableObject {
     }
 
     private let defaults = UserDefaults.standard
+    private struct InstallConfirmationResult {
+        let bundleID: String
+        let sharedMainProfileForExtensions: Bool
+    }
     private var twoFactorContinuation: CheckedContinuation<TwoFactorResponse, Error>?
     private var installChoiceContinuation: CheckedContinuation<SideloadInstallMode?, Never>?
-    private var bundleIDContinuation: CheckedContinuation<String?, Never>?
-    private var extensionSigningContinuation: CheckedContinuation<Bool?, Never>?
+    private var bundleIDContinuation: CheckedContinuation<InstallConfirmationResult?, Never>?
     private var activeInstalledAppsScanID: UUID?
     private var externalIconBundleCache: [String: URL] = [:]
     private var externalIconLookupAttempted = Set<String>()
@@ -1218,72 +1221,45 @@ final class SideloadManager: ObservableObject {
         continuation?.resume(returning: mode)
     }
 
-    private func resumeBundleID(_ bundleID: String?) {
+    private func resumeBundleID(_ result: InstallConfirmationResult?) {
         awaitingUserConfirmation = false
         let continuation = bundleIDContinuation
         bundleIDContinuation = nil
-        continuation?.resume(returning: bundleID)
+        continuation?.resume(returning: result)
     }
 
-    private func resumeExtensionSigningChoice(_ sharedMainProfile: Bool?) {
-        awaitingUserConfirmation = false
-        let continuation = extensionSigningContinuation
-        extensionSigningContinuation = nil
-        continuation?.resume(returning: sharedMainProfile)
-    }
-
-    /// 安装带扩展的独立应用时询问：扩展共用主描述文件（不额外注册 App ID）或分别注册扩展包名。
-    private func askExtensionSigningChoice(appName: String, extensionIDs: [String]) async -> Bool? {
-        if let pending = extensionSigningContinuation {
-            extensionSigningContinuation = nil
-            pending.resume(returning: nil)
-        }
-        guard Self.topViewController() != nil else { return true }
-        awaitingUserConfirmation = true
-        try? await Task.sleep(nanoseconds: 60_000_000)
-        return await withCheckedContinuation { continuation in
-            guard let top = Self.topViewController() else {
-                awaitingUserConfirmation = false
-                continuation.resume(returning: true)
-                return
+    /// 等待当前模态（如安装方式抽屉或包名弹窗）完全退场，避免新弹窗被附着到正在 dismiss 的控制器上而静默丢失。
+    private static func readyTopViewController() async -> UIViewController? {
+        for _ in 0..<40 {
+            if let top = topViewController(),
+               !top.isBeingDismissed,
+               top.presentedViewController == nil,
+               top.viewIfLoaded?.window != nil {
+                return top
             }
-            extensionSigningContinuation = continuation
-            let count = extensionIDs.count
-            let preview = extensionIDs.prefix(3).joined(separator: "\n")
-            let more = count > 3 ? "\n…等共 \(count) 个扩展" : ""
-            let message = "「\(appName)」包含 \(count) 个应用扩展。\n\n共用主包名：扩展使用主描述文件签名，不额外注册 App ID（推荐，节省名额）。\n分别注册：每个扩展单独创建/复用 App ID，可能占用免费账号 10 个名额。\n\n\(preview)\(more)"
-            let alert = UIAlertController(title: "检测到应用扩展", message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "共用主包名（推荐）", style: .default) { [weak self] _ in
-                self?.resumeExtensionSigningChoice(true)
-            })
-            alert.addAction(UIAlertAction(title: "分别注册扩展包名", style: .destructive) { [weak self] _ in
-                self?.resumeExtensionSigningChoice(false)
-            })
-            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in
-                self?.resumeExtensionSigningChoice(nil)
-            })
-            top.present(alert, animated: true)
+            try? await Task.sleep(nanoseconds: 50_000_000)
         }
+        return nil
     }
 
-    /// 「安装时确认包名」开启时弹窗：可编辑 Bundle ID；快捷加尾缀作为勾选条目，只更新输入框，需手动确认安装。
-    private func askBundleIDConfirmation(appName: String,
-                                        defaultID: String,
-                                        originalID: String,
-                                        teamIdentifier: String) async -> String? {
+    /// 安装确认弹窗：编辑 Bundle ID（需要时）并在同一弹窗选择扩展签名方式（共用主包名 / 分别注册）。
+    private func askInstallConfirmation(appName: String,
+                                       defaultID: String,
+                                       originalID: String,
+                                       teamIdentifier: String,
+                                       extensionBundleIDs: [String] = [],
+                                       showsBundleIDEditor: Bool = true) async -> InstallConfirmationResult? {
         if let pending = bundleIDContinuation {
             bundleIDContinuation = nil
             pending.resume(returning: nil)
         }
-        guard Self.topViewController() != nil else { return defaultID }
         awaitingUserConfirmation = true
         try? await Task.sleep(nanoseconds: 60_000_000)
+        guard let top = await Self.readyTopViewController() else {
+            awaitingUserConfirmation = false
+            return InstallConfirmationResult(bundleID: defaultID, sharedMainProfileForExtensions: true)
+        }
         return await withCheckedContinuation { continuation in
-            guard let top = Self.topViewController() else {
-                awaitingUserConfirmation = false
-                continuation.resume(returning: defaultID)
-                return
-            }
             bundleIDContinuation = continuation
             let suffixCandidate = BundleIDRewriter.mainCandidates(original: originalID, teamIdentifier: teamIdentifier).first ?? defaultID
             let view = BundleIDConfirmationView(
@@ -1291,8 +1267,13 @@ final class SideloadManager: ObservableObject {
                 originalID: originalID,
                 defaultID: defaultID,
                 suffixCandidate: suffixCandidate,
+                extensionBundleIDs: extensionBundleIDs,
+                showsBundleIDEditor: showsBundleIDEditor,
                 onCancel: { [weak self] in self?.resumeBundleID(nil) },
-                onConfirm: { [weak self] value in self?.resumeBundleID(value) }
+                onConfirm: { [weak self] value, shared in
+                    self?.resumeBundleID(InstallConfirmationResult(bundleID: value,
+                                                                   sharedMainProfileForExtensions: shared))
+                }
             )
             let host = UIHostingController(rootView: view)
             host.modalPresentationStyle = .overFullScreen
@@ -1308,15 +1289,13 @@ final class SideloadManager: ObservableObject {
             installChoiceContinuation = nil
             pending.resume(returning: nil)
         }
-        guard Self.topViewController() != nil else { return .overwrite }
         awaitingUserConfirmation = true
         try? await Task.sleep(nanoseconds: 60_000_000)
+        guard let top = await Self.readyTopViewController() else {
+            awaitingUserConfirmation = false
+            return .overwrite
+        }
         return await withCheckedContinuation { continuation in
-            guard let top = Self.topViewController() else {
-                awaitingUserConfirmation = false
-                continuation.resume(returning: .overwrite)
-                return
-            }
             installChoiceContinuation = continuation
             let installedName = installed.name.isEmpty ? installed.bundleIdentifier : installed.name
             var lines = [
@@ -1356,25 +1335,33 @@ final class SideloadManager: ObservableObject {
 
     func debugShowBundleIDConfirmation() {
         Task {
-            let result = await askBundleIDConfirmation(appName: "示例应用",
+            let result = await askInstallConfirmation(appName: "示例应用",
                                                        defaultID: "com.example.demo",
                                                        originalID: "com.example.demo",
                                                        teamIdentifier: "DEMO123456")
-            statusMessage = "调试包名：\(result ?? "已取消")"
+            statusMessage = "调试包名：\(result?.bundleID ?? "已取消")"
         }
     }
 
     func debugShowExtensionSigningChoice() {
         Task {
-            let result = await askExtensionSigningChoice(
+            let result = await askInstallConfirmation(
                 appName: "示例应用",
-                extensionIDs: [
+                defaultID: "com.example.demo",
+                originalID: "com.example.demo",
+                teamIdentifier: "DEMO123456",
+                extensionBundleIDs: [
                     "com.example.demo.ShareExtension",
                     "com.example.demo.WidgetExtension",
                     "com.example.demo.LiveActivityExtension"
-                ]
+                ],
+                showsBundleIDEditor: true
             )
-            statusMessage = result == nil ? "已取消扩展签名方式" : (result == true ? "扩展共用主包名" : "扩展分别注册包名")
+            if let result {
+                statusMessage = result.sharedMainProfileForExtensions ? "扩展共用主包名" : "扩展分别注册包名"
+            } else {
+                statusMessage = "已取消扩展签名方式"
+            }
         }
     }
     #endif
@@ -3135,8 +3122,20 @@ final class SideloadManager: ObservableObject {
             let hasRequestedOverride = !(requestedTrimmed?.isEmpty ?? true)
             var bundleIDOverride: String? = hasRequestedOverride ? requestedTrimmed : nil
             let preservingInstalledBundleID = targetMatch != nil && !(explicitChoice && installMode == .fresh)
-            if !silent, !hasRequestedOverride, !preservingInstalledBundleID,
-               (confirmBundleIDOnInstall || forceBundleIDConfirmation) {
+            let ipaURL = try SideloadStore.ipaURL(for: item)
+            guard FileManager.default.fileExists(atPath: ipaURL.path) else {
+                throw SideloadUserError("原始 IPA 已丢失，请重新导入。")
+            }
+            var extensionIDs = item.extensionBundleIdentifiers
+            if extensionIDs.isEmpty,
+               let inspected = try? SideloadIPAInspector.inspect(ipaURL) {
+                extensionIDs = inspected.extensionBundleIdentifiers
+            }
+            let needsBundleIDPrompt = !silent && !hasRequestedOverride && !preservingInstalledBundleID
+                && (confirmBundleIDOnInstall || forceBundleIDConfirmation)
+            let needsExtensionPrompt = !silent && !preservingInstalledBundleID && !extensionIDs.isEmpty
+            var sharedMainProfileForExtensions = true
+            if needsBundleIDPrompt || needsExtensionPrompt {
                 var defaultID = targetMatch?.bundleIdentifier
                     ?? item.signedBundleIdentifier
                     ?? item.bundleIdentifier
@@ -3147,38 +3146,24 @@ final class SideloadManager: ObservableObject {
                         excluding: Set(matches.map { $0.bundleIdentifier })
                     ).first ?? defaultID
                 }
-                guard let chosen = await askBundleIDConfirmation(appName: item.name,
-                                                                 defaultID: defaultID,
-                                                                 originalID: item.bundleIdentifier,
-                                                                 teamIdentifier: team.identifier) else {
+                guard let confirmation = await askInstallConfirmation(
+                    appName: item.name,
+                    defaultID: defaultID,
+                    originalID: item.bundleIdentifier,
+                    teamIdentifier: team.identifier,
+                    extensionBundleIDs: needsExtensionPrompt ? extensionIDs : [],
+                    showsBundleIDEditor: needsBundleIDPrompt
+                ) else {
                     statusMessage = "已取消安装 \(item.name)"
                     appendRenewalLog(appName: item.name, bundleIdentifier: item.bundleIdentifier,
-                                     action: "书库续签", success: false, message: "用户取消包名确认",
+                                     action: "书库续签", success: false, message: "用户取消安装确认",
                                      silent: silent)
                     return false
                 }
-                bundleIDOverride = chosen
-            }
-            let ipaURL = try SideloadStore.ipaURL(for: item)
-            guard FileManager.default.fileExists(atPath: ipaURL.path) else {
-                throw SideloadUserError("原始 IPA 已丢失，请重新导入。")
-            }
-            var extensionIDs = item.extensionBundleIdentifiers
-            if extensionIDs.isEmpty,
-               let inspected = try? SideloadIPAInspector.inspect(ipaURL) {
-                extensionIDs = inspected.extensionBundleIdentifiers
-            }
-            var sharedMainProfileForExtensions = true
-            if !preservingInstalledBundleID, !extensionIDs.isEmpty, !silent {
-                guard let useSharedMainProfile = await askExtensionSigningChoice(appName: item.name,
-                                                                                 extensionIDs: extensionIDs) else {
-                    statusMessage = "已取消安装 \(item.name)"
-                    appendRenewalLog(appName: item.name, bundleIdentifier: item.bundleIdentifier,
-                                     action: "书库续签", success: false, message: "用户取消扩展签名方式",
-                                     silent: silent)
-                    return false
+                if needsBundleIDPrompt { bundleIDOverride = confirmation.bundleID }
+                if needsExtensionPrompt {
+                    sharedMainProfileForExtensions = confirmation.sharedMainProfileForExtensions
                 }
-                sharedMainProfileForExtensions = useSharedMainProfile
             }
             let udid = try await SideloadDeviceEngine.fetchUDID(pairingPath: pairingPath)
             let result = try await SideloadSigningService.resignAndInstall(

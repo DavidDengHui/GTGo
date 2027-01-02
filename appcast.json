@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.32.1-beta.258",
+              "buildVersion": "258",
+              "date": "2027-01-02T12:19:43Z",
+              "size": 7476224,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.32.1-beta.258/GTGo-beta-6.32.1-258.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.32.1-beta.258/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 热修复：\n- 修复选择 Bundle ID 后弹窗与加载遮罩消失、安装卡住无响应：将包名确认与扩展签名方式合并到同一确认弹窗，可同时修改包名并选择「共用主包名（推荐，不额外注册 App ID）」或「分别注册扩展包名」，一次确认完成。\n- 增加弹窗退场等待与兜底，避免第二个弹窗在动画期间丢失导致安装流程永久挂起。\n- WebClip 桌面快捷方式的后台空白窗口由 iOS WebClip 容器产生，描述文件无法省略。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.32.1-beta.257",
               "buildVersion": "257",
               "date": "2027-01-02T11:24:40Z",
