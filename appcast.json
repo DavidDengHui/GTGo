@@ -20,6 +20,12 @@
       "iconURL": "https://raw.githubusercontent.com/DavidDengHui/GTGo/main/icon.png",
       "tintColor": "#1296DB",
       "category": "utilities",
+      "appPermissions": {
+        "entitlements": [
+          "com.apple.developer.kernel.increased-memory-limit",
+          "com.apple.developer.kernel.extended-virtual-addressing"
+        ]
+      },
       "permissions": [
         "需要 iOS 15.0 及以上，iPhone / iPad 通用（Siri 快捷指令需 iOS 16+，本机配对需 iOS 27+，旧系统可导入配对文件）",
         "通过 SideStore / AltStore 等工具侧载签名安装（保留 App Group group.com.ddh.GTGo）；TrollStore 可直接安装",
@@ -127,6 +133,16 @@
         {
           "track": "nightly",
           "releases": [
+            {
+              "version": "6.34.0-beta.260",
+              "buildVersion": "260",
+              "date": "2027-01-02T16:28:06Z",
+              "size": 7501898,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.34.0-beta.260/GTGo-beta-6.34.0-260.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.34.0-beta.260/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：后台驻留、内存上限与自动续签兜底。\n- GT Go 主应用与 GTLiveProcess 增加 increased-memory-limit / extended-virtual-addressing，独立应用重签自动开启并保留两项内存权限，并补齐 audio 后台模式；宿主与扩展后台模式对齐 LiveContainer。\n- 新增静音循环音频保活：窗口模式宿主、GTLiveProcess 扩展与全屏子应用锁屏后继续驻留后台；窗口列表、最小化与焦点持久化，进程被系统回收后回到前台自动恢复窗口与 Dock。\n- 自动续签新增 BGProcessingTask 兜底，并可在子应用后台驻留期间继续整点探测；仍按经典配对、时间间隔、当天成功续期去重与网络/回环条件执行，跳过不写日志。\n更新后需重新侧载/重签 GT Go 与独立应用使新内存权限生效。最低系统 iOS 15.0；真机锁屏驻留、内存权限分配与自动续签待验收。"
+            },
             {
               "version": "6.33.0-beta.259",
               "buildVersion": "259",
