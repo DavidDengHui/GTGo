@@ -390,19 +390,16 @@ static NSString *GTPatchExecutableAndExtensions(NSString *appPath,
                 return;
             }
 
-            void (^markSigned)(void) = ^{
-                if (currentBundleID.length > 0) {
-                    appInfo[@"GTSignedBundleIdentifier"] = currentBundleID;
-                    [appInfo writeToFile:appInfoPath atomically:YES];
-                }
-            };
+            if (currentBundleID.length > 0) {
+                appInfo[@"GTSignedBundleIdentifier"] = currentBundleID;
+                [appInfo writeToFile:appInfoPath atomically:YES];
+            }
 
             if (!certificateData.length) {
 #if TARGET_OS_SIMULATOR
                 [SecuritySigner adhocSignAppBundleAtURL:[NSURL fileURLWithPath:bundlePath]
                                        completionHandler:^(BOOL success, NSError * _Nullable error) {
                     if (success) {
-                        markSigned();
                         completion(YES, nil);
                     } else {
                         completion(NO, error.localizedDescription ?: @"模拟器临时签名失败");
@@ -422,7 +419,6 @@ static NSString *GTPatchExecutableAndExtensions(NSString *appPath,
                     } else if (!checkCodeSignature(execPath.UTF8String)) {
                         completion(NO, @"子应用签名校验失败，请重新导入后重试。");
                     } else {
-                        markSigned();
                         completion(YES, nil);
                     }
                 });

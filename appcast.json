@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.32.1-beta.254",
+              "buildVersion": "254",
+              "date": "2027-01-02T09:10:00Z",
+              "size": 7446637,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.32.1-beta.254/GTGo-beta-6.32.1-254.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.32.1-beta.254/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 热修复：\n- 修复 6.32.1-beta.253 安装后所有子应用提示「准备失败：子应用签名校验失败，请重新导入后重试」：恢复使用已验证的宿主签名标识（不再用伪装表情包名作为 SecCodeSigner Identifier），签名指纹改为重签前写入 LCAppInfo，避免破坏资源封印。\n- 保留独占模式场景清单修复、防正版检测伪装 Bundle ID、隐藏注入痕迹与加载前预热逻辑。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.32.1-beta.253",
               "buildVersion": "253",
               "date": "2027-01-02T06:15:00Z",
