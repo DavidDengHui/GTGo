@@ -83,9 +83,11 @@ struct SubAppRecord: Codable, Identifiable, Hashable, Sendable {
     /// 对应 LiveContainer 的「不注入 TweakLoader」：不在主 Mach-O 写入加载命令，
     /// 改为运行时由引导代码 dlopen；nil 表示默认关闭。
     var noTweakLoaderInject: Bool?
-    /// 防正版检测：伪装子应用 Info.plist 的 CFBundleIdentifier（追加表情后缀）并按该包名重签；
+    /// 防正版检测：伪装子应用 Info.plist 的 CFBundleIdentifier（默认追加表情后缀）；
     /// nil 表示默认开启，兼容番茄小说等应用对官方包名/自签名环境的检测。
     var antiDetection: Bool?
+    /// 防正版检测时自定义的伪装 Bundle ID；nil 表示使用「原始 Bundle ID + 表情后缀」。
+    var antiDetectionBundleID: String?
 
     var bundlePathComponent: String { bundleFolderName }
     var containerPathComponent: String { dataFolderName }
@@ -94,14 +96,45 @@ struct SubAppRecord: Codable, Identifiable, Hashable, Sendable {
     var isHideInjectionEnabled: Bool { hideInjection ?? true }
     var isUseHostBundleIdEnabled: Bool { useHostBundleId ?? false }
     var isTweakLoaderInjectionDisabled: Bool { noTweakLoaderInject ?? false }
-    var isAntiDetectionEnabled: Bool { antiDetection ?? true }
+    var isAntiDetectionEnabled: Bool { (antiDetection ?? true) && !isUseHostBundleIdEnabled }
 
     /// 正版检测兼容：沿用证书侧载实测可绕过「当前版本不安全」的包名表情后缀方案。
     static let antiDetectionBundleIDSuffix = "😡😡😡😡😡"
+
+    static func defaultAntiDetectionBundleID(for original: String) -> String {
+        if original.hasSuffix(antiDetectionBundleIDSuffix) { return original }
+        return original + antiDetectionBundleIDSuffix
+    }
+
+    static func antiDetectionBundleIDValidationError(_ raw: String) -> String? {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return "请输入伪装 Bundle ID。" }
+        guard value.count <= 155 else { return "Bundle ID 不能超过 155 个字符。" }
+        guard value.contains(".") else { return "Bundle ID 需包含点号，例如 com.dragon.read😡😡😡😡😡。" }
+        guard !value.unicodeScalars.contains(where: {
+            CharacterSet.whitespacesAndNewlines.contains($0) ||
+            CharacterSet.controlCharacters.contains($0) ||
+            $0 == "/"
+        }) else {
+            return "Bundle ID 不能包含空格、控制字符或斜杠。"
+        }
+        guard !value.lowercased().hasPrefix("com.apple.") else { return "不能使用 com.apple. 前缀。" }
+        return nil
+    }
+
+    var defaultAntiDetectionBundleID: String {
+        Self.defaultAntiDetectionBundleID(for: bundleIdentifier)
+    }
+
+    /// 当前生效的防正版检测伪装包名（不受开关影响，供设置页输入框展示）。
+    var effectiveAntiDetectionBundleID: String {
+        let custom = antiDetectionBundleID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return custom.isEmpty ? defaultAntiDetectionBundleID : custom
+    }
+
     var effectiveLaunchBundleIdentifier: String {
         guard isAntiDetectionEnabled, !isUseHostBundleIdEnabled else { return bundleIdentifier }
-        if bundleIdentifier.hasSuffix(Self.antiDetectionBundleIDSuffix) { return bundleIdentifier }
-        return bundleIdentifier + Self.antiDetectionBundleIDSuffix
+        return effectiveAntiDetectionBundleID
     }
 
     var versionDisplay: String {

@@ -197,7 +197,8 @@ enum SubAppStore {
             hideInjection: existing?.hideInjection,
             useHostBundleId: existing?.useHostBundleId,
             noTweakLoaderInject: existing?.noTweakLoaderInject,
-            antiDetection: existing?.antiDetection
+            antiDetection: existing?.antiDetection,
+            antiDetectionBundleID: existing?.antiDetectionBundleID
         )
     }
 

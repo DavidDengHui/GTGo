@@ -213,6 +213,8 @@ struct SubAppCompatibilitySheet: View {
     @State private var useHostBundleId: Bool
     @State private var noTweakLoaderInject: Bool
     @State private var antiDetection: Bool
+    @State private var antiDetectionBundleID: String
+    @State private var antiDetectionBundleIDError: String?
 
     init(app: SubAppRecord) {
         self.app = app
@@ -221,6 +223,7 @@ struct SubAppCompatibilitySheet: View {
         _useHostBundleId = State(initialValue: app.isUseHostBundleIdEnabled)
         _noTweakLoaderInject = State(initialValue: app.isTweakLoaderInjectionDisabled)
         _antiDetection = State(initialValue: app.isAntiDetectionEnabled)
+        _antiDetectionBundleID = State(initialValue: app.effectiveAntiDetectionBundleID)
     }
 
     var body: some View {
@@ -228,6 +231,7 @@ struct SubAppCompatibilitySheet: View {
             List {
                 Section {
                     Toggle("防正版检测（伪装 Bundle ID）", isOn: $antiDetection)
+                        .disabled(useHostBundleId)
                         .compatOnChange(of: antiDetection) { _, newValue in
                             save(spoof: spoofSDKVersion, hide: hideInjection, hostBundleId: useHostBundleId,
                                  noInject: noTweakLoaderInject, antiDetection: newValue)
@@ -243,9 +247,12 @@ struct SubAppCompatibilitySheet: View {
                                  noInject: noTweakLoaderInject, antiDetection: antiDetection)
                         }
                     Toggle("使用宿主 Bundle ID", isOn: $useHostBundleId)
+                        .disabled(antiDetection)
                         .compatOnChange(of: useHostBundleId) { _, newValue in
+                            let resolvedAntiDetection = newValue ? false : antiDetection
+                            if newValue { antiDetection = false }
                             save(spoof: spoofSDKVersion, hide: hideInjection, hostBundleId: newValue,
-                                 noInject: noTweakLoaderInject, antiDetection: antiDetection)
+                                 noInject: noTweakLoaderInject, antiDetection: resolvedAntiDetection)
                         }
                     Toggle("不注入 TweakLoader", isOn: $noTweakLoaderInject)
                         .compatOnChange(of: noTweakLoaderInject) { _, newValue in
@@ -255,8 +262,37 @@ struct SubAppCompatibilitySheet: View {
                 } header: {
                     Text("反检测防护")
                 } footer: {
-                    Text("防正版检测与隐藏注入默认开启，启动前可在本页关闭。\n防正版检测：为 Info.plist 追加表情后缀并按新包名重签，用于绕过番茄小说等应用的官方包名/自签名检测。\n伪装 SDK 版本：按构建 SDK 响应系统库。\n隐藏注入痕迹：从 dyld 镜像列表隐藏宿主与 TweakLoader。\n使用宿主 Bundle ID：修复部分应用检测异常。\n不注入 TweakLoader：运行时加载钩子，下次启动生效。")
+                    Text("防正版检测与隐藏注入默认开启，启动前可在本页关闭。\n防正版检测与「使用宿主 Bundle ID」都会改写子应用包名，二者互斥：开启一个时另一个不可用。\n防正版检测：改写 Info.plist 的 Bundle ID，用于绕过番茄小说等应用的官方包名/自签名检测。\n伪装 SDK 版本：按构建 SDK 响应系统库。\n隐藏注入痕迹：从 dyld 镜像列表隐藏宿主与 TweakLoader，可与「不注入 TweakLoader」同时开启。\n不注入 TweakLoader：改为运行时加载钩子，下次启动生效。")
                         .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if antiDetection && !useHostBundleId {
+                    Section {
+                        TextField("伪装 Bundle ID", text: $antiDetectionBundleID)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .compatOnChange(of: antiDetectionBundleID) { _, newValue in
+                                let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if let error = SubAppRecord.antiDetectionBundleIDValidationError(trimmed) {
+                                    antiDetectionBundleIDError = error
+                                } else {
+                                    antiDetectionBundleIDError = nil
+                                    save(spoof: spoofSDKVersion, hide: hideInjection, hostBundleId: useHostBundleId,
+                                         noInject: noTweakLoaderInject, antiDetection: antiDetection,
+                                         antiDetectionBundleID: trimmed)
+                                }
+                            }
+                        if let antiDetectionBundleIDError {
+                            Text(antiDetectionBundleIDError)
+                                .font(.footnote)
+                                .foregroundColor(.red)
+                        }
+                    } header: {
+                        Text("自定义伪装 Bundle ID")
+                    } footer: {
+                        Text("默认显示当前伪装后的具体 Bundle ID（原包名 + 😡😡😡😡😡）；可改为其他非官方包名，需包含点号且不能以 com.apple. 开头，修改后下次启动生效。")
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             .listStyle(.insetGrouped)
@@ -272,13 +308,15 @@ struct SubAppCompatibilitySheet: View {
         .compatSheetDragIndicator()
     }
 
-    private func save(spoof: Bool, hide: Bool, hostBundleId: Bool, noInject: Bool, antiDetection: Bool) {
+    private func save(spoof: Bool, hide: Bool, hostBundleId: Bool, noInject: Bool,
+                      antiDetection: Bool, antiDetectionBundleID: String? = nil) {
         manager.updateCompatibility(for: app,
                                     spoofSDKVersion: spoof,
                                     hideInjection: hide,
                                     useHostBundleId: hostBundleId,
                                     noTweakLoaderInject: noInject,
-                                    antiDetection: antiDetection)
+                                    antiDetection: antiDetection,
+                                    antiDetectionBundleID: antiDetectionBundleID ?? self.antiDetectionBundleID)
     }
 }
 
@@ -495,7 +533,7 @@ struct SubAppsSheet: View {
                 Button {
                     compatibilityApp = app
                 } label: {
-                    Label("兼容性防护…", systemImage: "shield.lefthalf.filled")
+                    Label("兼容性防护", systemImage: "shield.lefthalf.filled")
                 }
                 Button {
                     beginRenameName(app)
@@ -572,7 +610,7 @@ struct SubAppsSheet: View {
             Button {
                 compatibilityApp = app
             } label: {
-                Label("兼容性防护…", systemImage: "shield.lefthalf.filled")
+                Label("兼容性防护", systemImage: "shield.lefthalf.filled")
             }
             Button {
                 beginRenameName(app)

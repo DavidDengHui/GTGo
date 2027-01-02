@@ -432,7 +432,9 @@ struct RootView: View {
             router.enqueue(.openAppList)
         case "subapps", "subapp", "runsubapp", "run-subapp":
             if let target = AppRouter.subAppLaunchTarget(from: url) {
-                router.beginSubAppLaunch()
+                if target.mode == .fullscreen {
+                    router.beginSubAppLaunch()
+                }
                 router.enqueue(.launchSubApp(bundleID: target.bundleID, mode: target.mode))
             } else {
                 switchToTab(.sideload)

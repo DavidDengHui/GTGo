@@ -759,7 +759,7 @@ struct SideloadHomeView: View {
         Button {
             subAppCompatibilityTarget = app
         } label: {
-            Label("兼容性防护…", systemImage: "shield.lefthalf.filled")
+            Label("兼容性防护", systemImage: "shield.lefthalf.filled")
         }
         Button {
             beginRenameSubAppName(app)

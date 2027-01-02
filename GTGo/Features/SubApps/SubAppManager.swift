@@ -246,14 +246,22 @@ final class SubAppManager: ObservableObject {
                              hideInjection: Bool,
                              useHostBundleId: Bool,
                              noTweakLoaderInject: Bool,
-                             antiDetection: Bool) {
+                             antiDetection: Bool,
+                             antiDetectionBundleID: String?) {
         guard let index = apps.firstIndex(where: { $0.id == app.id }) else { return }
         var updated = apps[index]
         updated.spoofSDKVersion = spoofSDKVersion
         updated.hideInjection = hideInjection
+        // 防正版检测与宿主 Bundle ID 都会改写包名，二者互斥。
+        let resolvedAntiDetection = antiDetection && !useHostBundleId
         updated.useHostBundleId = useHostBundleId
         updated.noTweakLoaderInject = noTweakLoaderInject
-        updated.antiDetection = antiDetection
+        updated.antiDetection = resolvedAntiDetection
+        let trimmedSpoofID = antiDetectionBundleID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if SubAppRecord.antiDetectionBundleIDValidationError(trimmedSpoofID) == nil {
+            updated.antiDetectionBundleID = trimmedSpoofID == SubAppRecord.defaultAntiDetectionBundleID(for: updated.bundleIdentifier)
+                ? nil : trimmedSpoofID
+        }
         apps[index] = updated
         try? SubAppStore.save(apps)
         SubAppStore.applyCompatibilityOptions(for: updated)

@@ -106,6 +106,15 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.32.1-beta.255 子应用兼容性约束、自定义伪装 ID 与窗口启动白板修复
+
+- 兼容性防护入口（子应用菜单、侧载主页长按菜单）与面板导航标题移除末尾省略号，统一为「兼容性防护」。
+- `SubAppRecord` 新增可选 `antiDetectionBundleID` 与 `defaultAntiDetectionBundleID`/`antiDetectionBundleIDValidationError(_:)`/`effectiveAntiDetectionBundleID`；`effectiveLaunchBundleIdentifier` 在防正版检测开启且未使用宿主 Bundle ID 时返回自定义伪装包名（默认原 Bundle ID 追加 `😡😡😡😡😡`）。校验要求非空、≤155 字符、包含点号、不含空格/控制字符/斜杠、不以 `com.apple.` 开头；`SubAppManager.updateCompatibility` 仅在合法时保存自定义值（等于默认值则归一为 nil），非法输入不覆盖上次有效值。
+- 防正版检测与「使用宿主 Bundle ID」均会改写子应用包名，二者互斥：`SubAppCompatibilitySheet` 中开启一个时另一个禁用并同步状态，`SubAppManager.updateCompatibility` 强制 `antiDetection && !useHostBundleId`，`SubAppRecord.isAntiDetectionEnabled` 同时排除宿主 Bundle ID 开启场景以兼容旧记录；隐藏注入痕迹与不注入 TweakLoader 可同时开启，面板说明补全各开关用途与关联。
+- 防正版检测开启且未使用宿主 Bundle ID 时显示「自定义伪装 Bundle ID」输入框，默认预填当前生效伪装包名（已有自定义值或默认表情后缀），合法修改即时保存并在下次启动经 `applyCompatibilityOptions` 写入 Info.plist、清除签名指纹后重签生效。
+- `AppRouter.handleExternalURL` 与 `GTGoApp.handleOpenURL` 仅在 `.fullscreen` 启动时调用 `beginSubAppLaunch()` 显示全屏空白遮罩；窗口模式桌面 WebClip/深链启动直接进入小窗流程，宿主界面保持可见直到小窗出现，不再闪现全屏白板。独占模式仍受 iOS 启动宿主应用与系统 LaunchScreen 约束，无法完全移除启动过渡。
+- 验证：Release IPA 打包通过；iOS 27.2 模拟器验证兼容性面板（无省略号、互斥禁用、自定义 ID 预填当前 `com.dragon.read.customspoof`）与自定义 ID 窗口启动番茄小说隐私页；窗口模式桌面快捷方式/深链无额外全屏白板。
+
 ### 6.32.1 应用名称统一 GT Go、分享图标与人资下拉修复
 
 - 应用名称统一为 `GT Go`：`Config/Info.plist`、`Config/GTGoShare-Info.plist`、`zh-Hans.lproj/InfoPlist.strings`、分享扩展标题与状态文案、设置关于页、定位/配对提示、侧载自续签与更新匹配、文档、软件源与 RepoWiki 均不再使用旧中文名；业务对象「广铁通 2.0」保留。

@@ -68,7 +68,9 @@ final class AppRouter: ObservableObject {
         if let last = lastExternal, last.url == url, now.timeIntervalSince(last.at) < 1.5 { return }
         lastExternal = (url, now)
         if let target = Self.subAppLaunchTarget(from: url) {
-            beginSubAppLaunch()
+            if target.mode == .fullscreen {
+                beginSubAppLaunch()
+            }
             pending = .launchSubApp(bundleID: target.bundleID, mode: target.mode)
             return
         }
