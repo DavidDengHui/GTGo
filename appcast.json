@@ -134,6 +134,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.35.0-beta.261",
+              "buildVersion": "261",
+              "date": "2027-01-02T17:04:00Z",
+              "size": 7502800,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.35.0-beta.261/GTGo-beta-6.35.0-261.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.35.0-beta.261/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：自动续签跳过原因日志。自动续签被条件跳过时也写入续签日志并注明具体原因（正在执行任务、今日已成功续期、未到间隔/时间窗口、未导入经典配对、未登录 Apple ID、没有到期应用、网络或回环不可用、后台任务被中断），按小时+原因去重；续签日志中以灰色「跳过」状态显示。最低系统 iOS 15.0；自动跳过日志界面与真机自动续签待验收。"
+            },
+            {
               "version": "6.34.0-beta.260",
               "buildVersion": "260",
               "date": "2027-01-02T16:28:06Z",
