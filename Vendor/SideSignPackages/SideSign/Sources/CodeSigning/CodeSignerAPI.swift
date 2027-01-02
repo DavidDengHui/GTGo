@@ -116,7 +116,8 @@ public struct AppBundleSigner: CodeSignerAPI, Sendable {
                     }
                 } else if key != "application-identifier"               &&
                           key != "com.apple.developer.team-identifier"  &&
-                          key != "get-task-allow" 
+                          key != "get-task-allow" &&
+                          key != "com.apple.security.application-groups"
                 {
                     filteredEntitlements.removeValue(forKey: key)
                 }

@@ -535,6 +535,7 @@ enum SideloadSigningService {
             fromInfoPlistAt: appURL.appendingPathComponent("Info.plist")
         ) ?? originalMain
         let extensionEntries = BundleIDRewriter.extensionEntries(inAppAt: appURL)
+        let requestedAppGroups = requestedAppGroupIdentifiers(in: appURL)
         var existingAppIDs = try await portal.fetchAppIDs(for: team, session: session)
         let initiallyExistingAppIDs = existingAppIDs
 
@@ -578,19 +579,32 @@ enum SideloadSigningService {
                   }) else {
                 throw SideloadUserError("当前 Apple ID 下未找到已注册的主 App ID\(mainCandidates.first.map { " \($0)" } ?? "")，无法保持原包名续签；请确认登录的是签名该应用的 Apple ID。")
             }
-            let prepared = await prepareOwnAppGroup(appID: existingMain,
-                                                    bundleID: existingMain.bundleIdentifier,
-                                                    team: team,
-                                                    session: session,
-                                                    portal: portal)
+            let ownPrepared = await prepareOwnAppGroup(appID: existingMain,
+                                                       bundleID: existingMain.bundleIdentifier,
+                                                       team: team,
+                                                       session: session,
+                                                       portal: portal)
+            let prepared = await prepareAppGroups(requestedAppGroups,
+                                                  for: ownPrepared,
+                                                  bundleIdentifier: existingMain.bundleIdentifier,
+                                                  team: team,
+                                                  session: session,
+                                                  portal: portal)
             resolvedMain = (prepared, existingMain.bundleIdentifier, false)
         } else {
-            resolvedMain = try await resolveAppID(candidates: mainCandidates,
+            let baseMain = try await resolveAppID(candidates: mainCandidates,
                                                   displayName: item.name,
                                                   existing: existingAppIDs,
                                                   team: team,
                                                   session: session,
                                                   portal: portal)
+            let preparedMain = await prepareAppGroups(requestedAppGroups,
+                                                      for: baseMain.appID,
+                                                      bundleIdentifier: baseMain.bundleIdentifier,
+                                                      team: team,
+                                                      session: session,
+                                                      portal: portal)
+            resolvedMain = (preparedMain, baseMain.bundleIdentifier, baseMain.created)
         }
         existingAppIDs.append(resolvedMain.appID)
         let newMain = resolvedMain.bundleIdentifier
@@ -625,15 +639,22 @@ enum SideloadSigningService {
                 if !sharedMainProfileForExtensions,
                    let existingExtension = existingAppIDs.first(where: {
                        $0.bundleIdentifier.caseInsensitiveCompare(desiredExtensionID) == .orderedSame
-                   }),
-                   let profile = try? await portal.downloadProvisioningProfile(
-                       for: existingExtension,
-                       isTeamProfile: true,
-                       type: .iOS,
-                       team: team,
-                       session: session
-                   ) {
-                    profiles.append(profile)
+                   }) {
+                    let preparedExtension = await prepareAppGroups(requestedAppGroups,
+                                                                   for: existingExtension,
+                                                                   bundleIdentifier: desiredExtensionID,
+                                                                   team: team,
+                                                                   session: session,
+                                                                   portal: portal)
+                    if let profile = try? await portal.downloadProvisioningProfile(
+                        for: preparedExtension,
+                        isTeamProfile: true,
+                        type: .iOS,
+                        team: team,
+                        session: session
+                    ) {
+                        profiles.append(profile)
+                    }
                 }
                 signedExtensionIDs.append(desiredExtensionID)
                 continue
@@ -651,8 +672,14 @@ enum SideloadSigningService {
                                                   session: session,
                                                   portal: portal)
             existingAppIDs.append(resolved.appID)
+            let preparedExtension = await prepareAppGroups(requestedAppGroups,
+                                                           for: resolved.appID,
+                                                           bundleIdentifier: resolved.bundleIdentifier,
+                                                           team: team,
+                                                           session: session,
+                                                           portal: portal)
             let profile = try await portal.downloadProvisioningProfile(
-                for: resolved.appID,
+                for: preparedExtension,
                 isTeamProfile: true,
                 type: .iOS,
                 team: team,
@@ -848,6 +875,111 @@ enum SideloadSigningService {
         } catch {
             return appID
         }
+    }
+
+    /// 读取待安装应用（含扩展）声明或原描述文件携带的 App Group 标识。
+    private static func requestedAppGroupIdentifiers(in appURL: URL) -> [String] {
+        guard let app = AppBundle(fileURL: appURL) else { return [] }
+        var groups = Set<String>()
+        func collect(_ entitlements: [String: any Sendable]) {
+            guard let values = entitlements["com.apple.security.application-groups"] as? [String] else { return }
+            for value in values {
+                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard trimmed.hasPrefix("group."), !trimmed.contains("$(") else { continue }
+                groups.insert(trimmed)
+            }
+        }
+        func collect(_ bundle: AppBundle) {
+            collect(bundle.entitlements)
+            if let profile = bundle.provisioningProfile {
+                collect(profile.entitlements)
+            }
+        }
+        collect(app)
+        for ext in app.appExtensions {
+            collect(ext)
+        }
+        return groups.sorted()
+    }
+
+    /// 与 SideStore 一致：个人团队 App Group 标识追加 Team ID，避免与原始开发者的分组冲突；
+    /// SideStore/LiveContainer 按 `group.<原标识>.<TeamID>` 查找共享容器。GTGo 本体保持精确分组。
+    private static func adjustedAppGroupIdentifier(_ raw: String,
+                                                  bundleIdentifier: String,
+                                                  teamIdentifier: String) -> String? {
+        let group = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard group.hasPrefix("group."), !group.contains("$(") else { return nil }
+        let lowerBundleID = bundleIdentifier.lowercased()
+        if lowerBundleID == "com.ddh.gtgo" || lowerBundleID.hasPrefix("com.ddh.gtgo."),
+           group.caseInsensitiveCompare("group.com.ddh.GTGo") == .orderedSame {
+            return "group.com.ddh.GTGo"
+        }
+        let team = teamIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !team.isEmpty else { return group }
+        let lower = group.lowercased()
+        // SideStore / LiveContainer 使用固定前缀 + 当前 Team ID 查找共享容器。
+        let knownBases: [(prefix: String, canonical: String)] = [
+            ("group.com.sidestore.sidestore", "group.com.SideStore.SideStore"),
+            ("group.com.rileytestut.altstore", "group.com.rileytestut.AltStore")
+        ]
+        for base in knownBases where lower.hasPrefix(base.prefix) {
+            let suffix = lower.hasPrefix(base.prefix + ".altwidget") ? ".AltWidget" : ""
+            return base.canonical + suffix + "." + team
+        }
+        if lower.hasSuffix("." + team.lowercased()) { return group }
+        return group + "." + team
+    }
+
+    /// 为独立应用及其扩展创建/复用并分配所需 App Group，确保下载到的描述文件包含对应权限。
+    private static func prepareAppGroups(_ rawGroups: [String],
+                                         for appID: AppID,
+                                         bundleIdentifier: String,
+                                         team: Team,
+                                         session: Session,
+                                         portal: DeveloperPortal) async -> AppID {
+        guard !rawGroups.isEmpty else { return appID }
+        var adjusted: [String] = []
+        var seen = Set<String>()
+        for raw in rawGroups {
+            guard let group = adjustedAppGroupIdentifier(raw,
+                                                         bundleIdentifier: bundleIdentifier,
+                                                         teamIdentifier: team.identifier),
+                  seen.insert(group.lowercased()).inserted else { continue }
+            adjusted.append(group)
+        }
+        guard !adjusted.isEmpty else { return appID }
+
+        var updated = appID
+        if updated.features[.appGroups]?.lowercased() != "true" {
+            updated.features[.appGroups] = "true"
+            if let saved = try? await portal.updateAppID(updated, team: team, session: session) {
+                updated = saved
+            }
+        }
+        var existing = (try? await portal.fetchAppGroups(for: team, session: session)) ?? []
+        var assignedGroups: [AppGroup] = []
+        for groupID in adjusted {
+            if let match = existing.first(where: { $0.identifier.caseInsensitiveCompare(groupID) == .orderedSame }) {
+                assignedGroups.append(match)
+                continue
+            }
+            let sanitizedName = String(("GTGo " + groupID.replacingOccurrences(of: ".", with: " ")).prefix(64))
+            if let created = try? await portal.addAppGroup(name: sanitizedName,
+                                                           groupIdentifier: groupID,
+                                                           team: team,
+                                                           session: session) {
+                existing.append(created)
+                assignedGroups.append(created)
+            }
+        }
+        guard !assignedGroups.isEmpty else { return updated }
+        if let assigned = try? await portal.assignAppGroups(assignedGroups,
+                                                            to: updated,
+                                                            team: team,
+                                                            session: session) {
+            updated = assigned
+        }
+        return updated
     }
 
     /// Apple 开发者后台的 App ID 名称（appIdName）仅接受有限字符；

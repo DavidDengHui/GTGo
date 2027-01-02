@@ -126,7 +126,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.32.1-beta.258（Build 258，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.33.0-beta.259（Build 259，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.33.0 独立应用 App Group 权限支持：独立应用重签前自动读取主应用与扩展声明的 `com.apple.security.application-groups`（二进制 entitlements 与原 `embedded.mobileprovision`），按 SideStore 规则为个人团队追加 Team ID（SideStore/LiveContainer 使用 `group.com.SideStore.SideStore.<TeamID>` / `group.com.rileytestut.AltStore.<TeamID>` 规范形式），自动创建/复用并分配 App Group 到主应用与扩展 App ID，再下载包含该权限的描述文件；重签器保留描述文件中的 App Group 权限，修复 LiveContainer+SideStore 组合包作为独立应用启动时报“App Group Container Inaccessible / Refusing to create or use a private sandbox fallback database”的问题。更新 GT Go 后需对已安装的 LC+SS 重新安装/重签一次使新描述文件生效。验证：Debug 编译与 Release IPA 打包通过；真机 App Group 描述文件分配与 LC+SS 启动待验收。
 
 6.32.1-beta.258 修复独立应用安装确认卡住：将 Bundle ID 确认与扩展签名方式选择合并到同一确认弹窗（可同时编辑包名并选择「共用主包名（推荐）」或「分别注册扩展包名」），避免包名弹窗退场后第二个弹窗无法展示导致忙碌遮罩消失、进度卡住；安装确认弹窗增加当前模态退场等待与失败兜底，不会因弹窗竞争而永久挂起。注意：桌面 WebClip 快捷方式会由 iOS 创建独立的 Web App 容器（后台空白窗口），描述文件无法省略该容器或直接无容器启动自定义 URL Scheme，只能继续使用 WebClip 或改用真实安装的应用/快捷指令。验证：Debug 编译与 iOS 27.2 模拟器合并弹窗验证；真机安装确认流程待验收。
 

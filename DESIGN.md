@@ -106,6 +106,15 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.33.0 独立应用 App Group 权限自动配置
+
+- `SideloadSigningService.resignAndInstall` 解包后通过 `requestedAppGroupIdentifiers(in:)` 从 `AppBundle` 主应用与全部 `.appex` 的二进制 entitlements 及原 `embedded.mobileprovision` 中提取 `com.apple.security.application-groups`（过滤占位符与非法标识）。
+- `adjustedAppGroupIdentifier` 遵循 SideStore 规则为个人团队追加 Team ID：通用分组为 `group.<原标识>.<TeamID>`；`group.com.SideStore.SideStore` 与 `group.com.rileytestut.AltStore` 规范化为对应大小写前缀（含 `.AltWidget` 后缀）；GTGo 本体 `group.com.ddh.GTGo` 保持精确分组不追加 Team ID。
+- `prepareAppGroups` 在 `resolveAppID` / 续签既有 App ID 后为 App ID 打开 `.appGroups` 功能、按需 `addAppGroup` 创建分组、`assignAppGroups` 分配分组，主应用与所有扩展（共用一个主描述文件时使用并集）在下载描述文件前完成分配；`preserveBundleIdentifiers` 的既有扩展也同步更新分组后重新下载描述文件。
+- 本地 vendored `SideSign/Sources/CodeSigning/CodeSignerAPI.swift` 保留描述文件中的 `com.apple.security.application-groups`（即使应用二进制本身未声明该键），保证已分配的 App Group 写入最终签名 entitlements；GTGo 自身分享扩展仍使用既有 `group.com.ddh.GTGo`。
+- 该改动修复 LiveContainer+SideStore 组合包作为独立应用签入后无法访问共享 App Group 容器（数据库拒绝回退私有沙箱）的问题；已安装的该类应用需要更新 GT Go 后重新安装/重签一次。
+- 验证：Debug 编译与 Release IPA 打包通过；真机描述文件 App Group 分配与 LC+SS 启动待验收。
+
 ### 6.32.1-beta.258 修复安装确认卡死与扩展签名合并确认
 
 - 修复 `6.32.1-beta.257` 选择 Bundle ID 后弹窗与忙碌遮罩消失、安装卡住的问题：将 `BundleIDConfirmationView` 扩展为合并确认弹窗，可在同一界面编辑 Bundle ID / 选择快捷尾缀并选择扩展签名方式（共用主包名（推荐）或分别注册扩展包名），`SideloadManager.askInstallConfirmation` 一次返回 `bundleID + sharedMainProfileForExtensions`，不再在包名模态退场动画期间连续 present 第二个 UIKit 弹窗导致 continuation 永不恢复与 `awaitingUserConfirmation` 卡住。
