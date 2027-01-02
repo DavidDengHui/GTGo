@@ -1,4 +1,5 @@
 #import "GTGuestRuntime.h"
+#import "GTBackgroundKeepAlive.h"
 #import "LiveContainer/LCSharedUtils.h"
 #import "LiveContainer/LCMachOUtils.h"
 #import "LiveContainer/utils.h"
@@ -465,6 +466,7 @@ static void GTGuestEntryConstructor(void) {
             return;
         }
         setenv("LC_HOME_PATH", home.fileSystemRepresentation, 1);
+        [GTBackgroundKeepAlive installGuestProcessGuard];
         int argc = *_NSGetArgc();
         char **argv = *_NSGetArgv();
         NSLog(@"[GTGuest] booting subapp %@ from %@", selected, home);

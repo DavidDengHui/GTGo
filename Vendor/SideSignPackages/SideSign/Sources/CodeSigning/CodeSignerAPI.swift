@@ -117,7 +117,9 @@ public struct AppBundleSigner: CodeSignerAPI, Sendable {
                 } else if key != "application-identifier"               &&
                           key != "com.apple.developer.team-identifier"  &&
                           key != "get-task-allow" &&
-                          key != "com.apple.security.application-groups"
+                          key != "com.apple.security.application-groups" &&
+                          key != "com.apple.developer.kernel.increased-memory-limit" &&
+                          key != "com.apple.developer.kernel.extended-virtual-addressing"
                 {
                     filteredEntitlements.removeValue(forKey: key)
                 }

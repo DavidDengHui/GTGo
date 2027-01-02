@@ -8,3 +8,4 @@
 
 #import "../../GuestRuntime/Core/GTGuestRuntime.h"
 #import "../../GuestRuntime/Core/GTGuestWindowManager.h"
+#import "../../GuestRuntime/Core/GTBackgroundKeepAlive.h"

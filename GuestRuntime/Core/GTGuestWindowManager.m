@@ -1,5 +1,6 @@
 #import "GTGuestWindowManager.h"
 @import AVKit;
+#import "GTBackgroundKeepAlive.h"
 #import "GTGuestRuntime.h"
 #import "LiveContainer/MultitaskSupport/AppSceneViewController.h"
 
@@ -72,6 +73,12 @@ static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertAc
 @property (nonatomic, assign) BOOL closing;
 @property (nonatomic, assign) BOOL focused;
 @property (nonatomic, assign) BOOL dockAnimating;
+@property (nonatomic, assign) BOOL startedSuccessfully;
+@property (nonatomic, assign) BOOL minimizedInDock;
+/// Set when the guest process ends unexpectedly in the background: the window
+/// is gone from this process but its saved record stays for restoration when
+/// the host returns to the foreground.
+@property (nonatomic, assign) BOOL preserveActiveRecord;
 - (instancetype)initWithDisplayName:(NSString *)displayName
                   bundleFolderName:(NSString *)bundleFolderName
                containerFolderName:(NSString *)containerFolderName
@@ -705,6 +712,14 @@ static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertAc
 @property (nonatomic, assign) CGFloat dockPanStartCenterY;
 @property (nonatomic, assign) CGRect dockPanStartFrame;
 @property (nonatomic, weak, nullable) GTGuestWindowController *focusedController;
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *activeWindowRecords;
+@property (nonatomic, copy, nullable) NSString *focusedContainerName;
+@property (nonatomic, assign) BOOL restoringWindows;
+@property (nonatomic, assign) BOOL restoreRetryScheduled;
+@property (nonatomic, assign) BOOL hostInBackground;
+@property (nonatomic, strong, nullable) NSDate *lastResumeFromBackground;
+@property (nonatomic, strong) NSMutableSet<NSString *> *startingContainers;
+- (BOOL)recentlyBackgrounded;
 - (void)focusWindowController:(GTGuestWindowController *)controller;
 - (void)windowControllerDidMinimize:(GTGuestWindowController *)controller;
 - (GTGuestWindowController *)frontmostVisibleController;
@@ -721,6 +736,13 @@ static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertAc
 - (CGRect)dockAnchorRectForContainer:(NSString *)container inView:(UIView *)view;
 - (void)presentDockController:(GTGuestWindowController *)controller;
 - (CGAffineTransform)dockEdgeHideTransformForView:(UIView *)dock;
+- (void)windowControllerDidStart:(GTGuestWindowController *)controller;
+- (void)windowControllerDidClose:(GTGuestWindowController *)controller preserveRecord:(BOOL)preserveRecord;
+- (void)updateActiveRecordForController:(GTGuestWindowController *)controller;
+- (NSMutableArray<NSDictionary *> *)loadActiveWindowRecords;
+- (NSInteger)indexOfActiveRecordForContainer:(NSString *)containerFolderName;
+- (BOOL)guestBundleExistsForRecord:(NSDictionary *)record;
+- (void)saveActiveWindowRecords;
 @end
 
 @implementation GTGuestWindowManager
@@ -746,12 +768,289 @@ static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertAc
         _dockHideGeneration = 0;
         _dockCenterY = 0;
         _dockExpandedHeight = 147.0;
+        _startingContainers = [NSMutableSet set];
+        _activeWindowRecords = [self loadActiveWindowRecords];
+        _focusedContainerName = [NSUserDefaults.standardUserDefaults stringForKey:@"GTGuestFocusedWindow"];
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(handleWindowAppearanceChanged:)
                                                      name:@"GTGuestWindowAppearanceDidChange"
                                                    object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(handleApplicationDidBecomeActive:)
+                                                     name:UIApplicationDidBecomeActiveNotification
+                                                   object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(handleApplicationDidEnterBackground:)
+                                                     name:UIApplicationDidEnterBackgroundNotification
+                                                   object:nil];
     }
     return self;
+}
+
+- (void)handleApplicationDidEnterBackground:(NSNotification *)notification {
+    self.hostInBackground = YES;
+}
+
+- (void)handleApplicationDidBecomeActive:(NSNotification *)notification {
+    if (self.hostInBackground) {
+        self.hostInBackground = NO;
+        self.lastResumeFromBackground = [NSDate date];
+    }
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [weakSelf restoreWindowsIfNeeded];
+    });
+}
+
+- (BOOL)recentlyBackgrounded {
+    if (self.hostInBackground) return YES;
+    if (UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) return YES;
+    return self.lastResumeFromBackground != nil &&
+           -[self.lastResumeFromBackground timeIntervalSinceNow] < 10.0;
+}
+
+- (NSMutableArray<NSDictionary *> *)loadActiveWindowRecords {
+    NSArray *stored = [NSUserDefaults.standardUserDefaults arrayForKey:@"GTGuestActiveWindows"];
+    NSMutableArray<NSDictionary *> *records = [NSMutableArray array];
+    for (id item in stored) {
+        if (![item isKindOfClass:NSDictionary.class]) continue;
+        NSDictionary *record = (NSDictionary *)item;
+        NSString *displayName = record[@"displayName"];
+        NSString *bundleFolderName = record[@"bundleFolderName"];
+        NSString *containerFolderName = record[@"containerFolderName"];
+        NSString *homePath = record[@"homePath"];
+        if (![displayName isKindOfClass:NSString.class] ||
+            ![bundleFolderName isKindOfClass:NSString.class] || bundleFolderName.length == 0 ||
+            ![containerFolderName isKindOfClass:NSString.class] || containerFolderName.length == 0 ||
+            ![homePath isKindOfClass:NSString.class] || homePath.length == 0) continue;
+        [records addObject:@{
+            @"displayName": displayName,
+            @"bundleFolderName": bundleFolderName,
+            @"containerFolderName": containerFolderName,
+            @"homePath": homePath,
+            @"minimized": @([record[@"minimized"] boolValue])
+        }];
+    }
+    return records;
+}
+
+- (NSInteger)indexOfActiveRecordForContainer:(NSString *)containerFolderName {
+    if (containerFolderName.length == 0) return NSNotFound;
+    for (NSInteger i = 0; i < self.activeWindowRecords.count; i++) {
+        if ([self.activeWindowRecords[i][@"containerFolderName"] isEqualToString:containerFolderName]) return i;
+    }
+    return NSNotFound;
+}
+
+- (NSDictionary *)recordForController:(GTGuestWindowController *)controller {
+    return @{
+        @"displayName": controller.displayTitle ?: @"",
+        @"bundleFolderName": controller.bundleFolderName ?: @"",
+        @"containerFolderName": controller.containerFolderName ?: @"",
+        @"homePath": controller.homePath ?: @"",
+        @"minimized": @(controller.minimizedInDock)
+    };
+}
+
+- (void)saveActiveWindowRecords {
+    [NSUserDefaults.standardUserDefaults setObject:[self.activeWindowRecords copy] forKey:@"GTGuestActiveWindows"];
+    if (self.focusedContainerName.length) {
+        [NSUserDefaults.standardUserDefaults setObject:self.focusedContainerName forKey:@"GTGuestFocusedWindow"];
+    } else {
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"GTGuestFocusedWindow"];
+    }
+    [NSUserDefaults.standardUserDefaults synchronize];
+}
+
+- (void)windowControllerDidStart:(GTGuestWindowController *)controller {
+    if (controller.containerFolderName.length == 0) return;
+    NSDictionary *record = [self recordForController:controller];
+    NSInteger index = [self indexOfActiveRecordForContainer:controller.containerFolderName];
+    if (index == NSNotFound) {
+        [self.activeWindowRecords addObject:record];
+    } else {
+        self.activeWindowRecords[index] = record;
+    }
+    if (self.focusedController == controller || self.focusedContainerName.length == 0) {
+        self.focusedContainerName = controller.containerFolderName;
+    }
+    [self saveActiveWindowRecords];
+    [NSNotificationCenter.defaultCenter postNotificationName:GTGuestWindowActivityDidChangeNotification object:nil];
+}
+
+- (void)updateActiveRecordForController:(GTGuestWindowController *)controller {
+    if (controller.containerFolderName.length == 0) return;
+    NSInteger index = [self indexOfActiveRecordForContainer:controller.containerFolderName];
+    if (index == NSNotFound) return;
+    self.activeWindowRecords[index] = [self recordForController:controller];
+    [self saveActiveWindowRecords];
+}
+
+- (void)windowControllerDidClose:(GTGuestWindowController *)controller preserveRecord:(BOOL)preserveRecord {
+    NSString *container = controller.containerFolderName;
+    if (container.length) {
+        [self.controllers removeObjectForKey:container];
+        [self.containerOrder removeObject:container];
+        [self.startingContainers removeObject:container];
+    }
+    if (self.focusedController == controller) {
+        GTGuestWindowController *next = [self frontmostVisibleController];
+        self.focusedController = next;
+        for (GTGuestWindowController *candidate in self.controllers.allValues) {
+            [candidate setFocused:(candidate == next)];
+        }
+    }
+    if (!preserveRecord && container.length) {
+        NSInteger index = [self indexOfActiveRecordForContainer:container];
+        if (index != NSNotFound) [self.activeWindowRecords removeObjectAtIndex:index];
+    }
+    if ([self.focusedContainerName isEqualToString:container]) {
+        self.focusedContainerName = preserveRecord ? container : (self.focusedController.containerFolderName ?: @"");
+    }
+    [self saveActiveWindowRecords];
+    if (UIApplication.sharedApplication.applicationState != UIApplicationStateBackground) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self refreshDock];
+        });
+    }
+    [NSNotificationCenter.defaultCenter postNotificationName:GTGuestWindowActivityDidChangeNotification object:nil];
+}
+
+- (BOOL)hasOpenWindows {
+    if (![NSThread isMainThread]) {
+        __block BOOL result = NO;
+        dispatch_sync(dispatch_get_main_queue(), ^{
+            result = [self hasOpenWindows];
+        });
+        return result;
+    }
+    if (self.controllers.count > 0) return YES;
+    NSInteger index = 0;
+    BOOL changed = NO;
+    BOOL found = NO;
+    while (index < self.activeWindowRecords.count) {
+        NSDictionary *record = self.activeWindowRecords[index];
+        if ([self guestBundleExistsForRecord:record]) {
+            found = YES;
+            index += 1;
+        } else {
+            [self.activeWindowRecords removeObjectAtIndex:index];
+            changed = YES;
+        }
+    }
+    if (changed) [self saveActiveWindowRecords];
+    return found;
+}
+
+- (BOOL)guestBundleExistsForRecord:(NSDictionary *)record {
+    NSString *homePath = record[@"homePath"];
+    NSString *bundleFolderName = record[@"bundleFolderName"];
+    if (homePath.length == 0 || bundleFolderName.length == 0) return NO;
+    NSString *path = [[homePath stringByAppendingPathComponent:@"Documents/Applications"]
+        stringByAppendingPathComponent:bundleFolderName];
+    return [[NSFileManager defaultManager] fileExistsAtPath:path];
+}
+
+- (void)restoreWindowsIfNeeded {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self restoreWindowsIfNeeded]; });
+        return;
+    }
+    if (self.restoringWindows) return;
+    UIApplicationState state = UIApplication.sharedApplication.applicationState;
+    if (state == UIApplicationStateBackground) return;
+    NSArray<NSDictionary *> *snapshot = [self.activeWindowRecords copy];
+    if (snapshot.count == 0) return;
+    // The host's scene must have a window before guest scenes can be hosted.
+    if (![self keyWindow]) {
+        if (!self.restoreRetryScheduled) {
+            self.restoreRetryScheduled = YES;
+            __weak typeof(self) weakSelf = self;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                weakSelf.restoreRetryScheduled = NO;
+                [weakSelf restoreWindowsIfNeeded];
+            });
+        }
+        return;
+    }
+
+    NSMutableArray<NSDictionary *> *toLaunch = [NSMutableArray array];
+    BOOL changed = NO;
+    for (NSDictionary *record in snapshot) {
+        NSString *container = record[@"containerFolderName"];
+        if (container.length == 0) continue;
+        if (self.controllers[container] != nil) continue;
+        if ([self.startingContainers containsObject:container]) continue;
+        if (![self guestBundleExistsForRecord:record]) {
+            NSInteger index = [self indexOfActiveRecordForContainer:container];
+            if (index != NSNotFound) {
+                [self.activeWindowRecords removeObjectAtIndex:index];
+                changed = YES;
+            }
+            continue;
+        }
+        [toLaunch addObject:record];
+    }
+    if (changed) {
+        [self saveActiveWindowRecords];
+        [NSNotificationCenter.defaultCenter postNotificationName:GTGuestWindowActivityDidChangeNotification object:nil];
+    }
+    if (toLaunch.count == 0) {
+        [self refreshDock];
+        return;
+    }
+
+    self.restoringWindows = YES;
+    NSString *desiredFocus = self.focusedContainerName;
+    __block NSInteger pending = (NSInteger)toLaunch.count;
+    __weak typeof(self) weakSelf = self;
+    for (NSDictionary *record in toLaunch) {
+        NSString *container = record[@"containerFolderName"];
+        [self.startingContainers addObject:container];
+        BOOL minimized = [record[@"minimized"] boolValue];
+        [self launchGuestWithDisplayName:record[@"displayName"] ?: @""
+                        bundleFolderName:record[@"bundleFolderName"]
+                     containerFolderName:container
+                                homePath:record[@"homePath"]
+                               launchURL:nil
+                              completion:^(NSError * _Nullable error) {
+            GTGuestWindowManager *strongSelf = weakSelf;
+            if (!strongSelf) return;
+            [strongSelf.startingContainers removeObject:container];
+            GTGuestWindowController *controller = strongSelf.controllers[container];
+            if (error || !controller) {
+                NSInteger index = [strongSelf indexOfActiveRecordForContainer:container];
+                if (index != NSNotFound) {
+                    [strongSelf.activeWindowRecords removeObjectAtIndex:index];
+                    [strongSelf saveActiveWindowRecords];
+                    [NSNotificationCenter.defaultCenter postNotificationName:GTGuestWindowActivityDidChangeNotification object:nil];
+                }
+            } else {
+                controller.preserveActiveRecord = NO;
+                if (minimized) {
+                    controller.minimizedInDock = YES;
+                    controller.view.hidden = YES;
+                    [strongSelf updateActiveRecordForController:controller];
+                    if (strongSelf.focusedController == controller) {
+                        strongSelf.focusedController = [strongSelf frontmostVisibleController];
+                    }
+                } else {
+                    controller.minimizedInDock = NO;
+                    controller.view.hidden = NO;
+                    [strongSelf updateActiveRecordForController:controller];
+                }
+                [strongSelf refreshDock];
+            }
+            pending -= 1;
+            if (pending <= 0) {
+                strongSelf.restoringWindows = NO;
+                GTGuestWindowController *focus = desiredFocus.length ? strongSelf.controllers[desiredFocus] : nil;
+                if (!focus) focus = [strongSelf frontmostVisibleController];
+                if (focus) [strongSelf focusWindowController:focus];
+                [strongSelf refreshDock];
+            }
+        }];
+    }
 }
 
 - (void)handleWindowAppearanceChanged:(NSNotification *)notification {
@@ -903,6 +1202,7 @@ static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertAc
 
 - (void)presentDockController:(GTGuestWindowController *)target {
     if (!target || self.controllers[target.containerFolderName] != target) return;
+    target.minimizedInDock = NO;
     if (target.view.hidden) {
         target.view.hidden = NO;
         [self focusWindowController:target];
@@ -913,6 +1213,7 @@ static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertAc
     } else {
         [self bringWindowToFrontForContainer:target.containerFolderName];
     }
+    [self updateActiveRecordForController:target];
     [self refreshDock];
 }
 
@@ -936,9 +1237,11 @@ static UIAlertAction *GTGuestAction(NSString *title, NSString *symbol, UIAlertAc
 - (void)bringWindowToFrontForContainer:(NSString *)containerFolderName {
     GTGuestWindowController *controller = self.controllers[containerFolderName];
     if (!controller) return;
+    controller.minimizedInDock = NO;
     controller.view.hidden = NO;
     [controller.view setNeedsLayout];
     [self focusWindowController:controller];
+    [self updateActiveRecordForController:controller];
     [self refreshDock];
 }
 
@@ -1299,15 +1602,24 @@ static UIImage *GTGuestDockFallbackIcon(NSString *title) {
     }
     if (self.focusedController == controller && controller.focused) return;
     self.focusedController = controller;
+    if (controller.containerFolderName.length) {
+        self.focusedContainerName = controller.containerFolderName;
+        [self saveActiveWindowRecords];
+    }
     for (GTGuestWindowController *candidate in self.controllers.allValues) {
         [candidate setFocused:(candidate == controller)];
     }
 }
 
 - (void)windowControllerDidMinimize:(GTGuestWindowController *)controller {
+    [self updateActiveRecordForController:controller];
     if (self.focusedController != controller) return;
     GTGuestWindowController *next = [self frontmostVisibleController];
     self.focusedController = next;
+    if (next) {
+        self.focusedContainerName = next.containerFolderName;
+        [self saveActiveWindowRecords];
+    }
     if (next && next.view.superview) {
         [next.view.superview bringSubviewToFront:next.view];
     }
@@ -2446,6 +2758,7 @@ API_AVAILABLE(ios(16.0))
     [self focusSelf];
     __weak typeof(self) weakSelf = self;
     [self minimizeToDockAnimatedWithCompletion:^{
+        weakSelf.minimizedInDock = YES;
         weakSelf.view.hidden = YES;
         [[GTGuestWindowManager shared] windowControllerDidMinimize:weakSelf];
     }];
@@ -2567,6 +2880,8 @@ API_AVAILABLE(ios(16.0))
 
 - (void)cleanupWindow {
     [self persistCurrentWindowState];
+    BOOL preserveRecord = self.preserveActiveRecord;
+    self.preserveActiveRecord = NO;
     if (self.completion && !self.completed) {
         self.completed = YES;
         // Caller expected completion; closing manually after successful start already completed.
@@ -2587,7 +2902,7 @@ API_AVAILABLE(ios(16.0))
     [self willMoveToParentViewController:nil];
     [self.view removeFromSuperview];
     [self removeFromParentViewController];
-    [[GTGuestWindowManager shared] removeController:self];
+    [[GTGuestWindowManager shared] windowControllerDidClose:self preserveRecord:preserveRecord];
 }
 
 #pragma mark - AppSceneViewControllerDelegate
@@ -2604,6 +2919,8 @@ API_AVAILABLE(ios(16.0))
         }
         if (!self.completed) {
             self.completed = YES;
+            self.startedSuccessfully = YES;
+            [[GTGuestWindowManager shared] windowControllerDidStart:self];
             if (self.completion) self.completion(nil);
         }
         [self.view setNeedsLayout];
@@ -2634,9 +2951,20 @@ API_AVAILABLE(ios(16.0))
         if (self.closing) {
             return;
         }
-        // Guest app terminated or was killed.
+        // A guest process ending while the host is in the background (usually
+        // because iOS reclaimed it at the lock screen) keeps its window record:
+        // the window and Dock entry are restored when the host returns. The
+        // exit callback often lands just after the host becomes active again,
+        // so the short grace period after a background stay counts too.
+        BOOL preserve = self.startedSuccessfully && [[GTGuestWindowManager shared] recentlyBackgrounded];
+        self.preserveActiveRecord = preserve;
         self.closing = YES;
         [self cleanupWindow];
+        if (preserve) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                [[GTGuestWindowManager shared] restoreWindowsIfNeeded];
+            });
+        }
     });
 }
 

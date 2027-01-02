@@ -5922,6 +5922,7 @@ final class SideloadManager: ObservableObject {
 /// 后台定时续签：应用存活时由整点定时器探测，BGAppRefresh 作为系统唤醒兜底。
 enum SideloadRenewScheduler {
     static let taskIdentifier = "com.ddh.GTGo.sideload.renew"
+    static let processingTaskIdentifier = "com.ddh.GTGo.sideload.renew.processing"
     private static var registered = false
 
     static func register() {
@@ -5934,10 +5935,18 @@ enum SideloadRenewScheduler {
             }
             handle(refresh)
         }
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: processingTaskIdentifier, using: .main) { task in
+            guard let processing = task as? BGProcessingTask else {
+                task.setTaskCompleted(success: false)
+                return
+            }
+            handleProcessing(processing)
+        }
     }
 
     static func scheduleIfNeeded() {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskIdentifier)
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: processingTaskIdentifier)
         let defaults = UserDefaults.standard
         let auto = defaults.object(forKey: SideloadSettingsKeys.autoRenewEnabled) as? Bool ?? true
         let schedule = SideloadSchedule.current
@@ -5965,9 +5974,33 @@ enum SideloadRenewScheduler {
             NSLog("[Sideload] BGTask submit failed: %@", error.localizedDescription)
             #endif
         }
+        // BGAppRefresh 常被系统大幅延后；增加 BGProcessing 作为第二路兜底，允许在
+        // 设备空闲且有网络时唤醒进程执行同一套自动续签探测。二者都仍由系统择机调度。
+        let processingRequest = BGProcessingTaskRequest(identifier: processingTaskIdentifier)
+        processingRequest.requiresNetworkConnectivity = true
+        processingRequest.requiresExternalPower = false
+        processingRequest.earliestBeginDate = next
+        do {
+            try BGTaskScheduler.shared.submit(processingRequest)
+        } catch {
+            #if DEBUG
+            NSLog("[Sideload] BGProcessing submit failed: %@", error.localizedDescription)
+            #endif
+        }
     }
 
     private static func handle(_ task: BGAppRefreshTask) {
+        scheduleIfNeeded()
+        let work = Task { @MainActor in
+            let success = await SideloadManager.shared.performScheduledRenewal()
+            task.setTaskCompleted(success: success)
+        }
+        task.expirationHandler = {
+            work.cancel()
+        }
+    }
+
+    private static func handleProcessing(_ task: BGProcessingTask) {
         scheduleIfNeeded()
         let work = Task { @MainActor in
             let success = await SideloadManager.shared.performScheduledRenewal()

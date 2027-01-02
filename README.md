@@ -73,7 +73,7 @@
   - 指定应用续签：深链 `gtgo://renew?bundleId=com.example.app`、App Intent 可选「应用 ID」参数；主屏快捷「一键续签」可在侧载设置中选择具体目标应用（默认全部），快捷续签目标列表与实际「独立应用」一致（包含书库已安装应用与当前账号签名的已安装侧载应用）；每次手动、自动与定时续签都会写入「设置 → 侧载设置 → 诊断 → 续签日志」，可查看应用、动作、触发方式、有效期与错误并清空日志；
   - Anisette 模式：自动选择（服务列表故障转移）、手动选择、自定义服务器、本机（首次使用联网下载 ODA/ADI 组件）。远程模式把 Anisette 请求交给服务器；本机模式在设备内用 Unicorn/ADI 生成请求头，**只使用本机 ADI 组件、不再自动回退远程服务器**；本机 ODA 的 Android ADI 库按要求以 Android 平台声明完成 Apple provisioning 并改走 gsa.apple.com，生成登录头时使用 Mac 平台声明，同时每次请求使用独立短连接，修复本机登录在 PTM/TK 阶段返回 HTTP 401/-29003 与间歇连接失败；
   - 自动续签：应用存活期间每小时整点探测，并且每次回到前台展示时也立即探测一次；设定时间要求满足、当天尚无成功续期日志、Apple ID 网络可达且本机回环通道可用时，后台静默完成续期并仅写入续签日志，不弹通知或提示；当天完成过一次续期（手动或自动）后不再探测，任一条件不满足跳过本次；仅当侧载功能启用、自动续签开启且定时续签非关闭时才会创建整点定时器与后台任务，关闭侧载功能后完全不运行任何自动续签检查任务；
-  - 定时续签：关闭 / 每天 / 每 3 天 / 每周 / 自定义；自定义支持 1–168 小时或 1–30 天间隔，并可设置每日执行时间窗口（跨午夜窗口也支持），整点探测生效，`BGAppRefreshTask` 作系统唤醒兜底；
+  - 定时续签：关闭 / 每天 / 每 3 天 / 每周 / 自定义；自定义支持 1–168 小时或 1–30 天间隔，并可设置每日执行时间窗口（跨午夜窗口也支持），整点探测生效，`BGAppRefreshTask` 与 `BGProcessingTask` 作系统唤醒兜底（系统择机调度，不保证准点；子应用/窗口后台保活期间整点 Timer 可继续运行）；
   - 到期提醒：到期前一天推送本地通知，点按通知直接进入续签；可在侧载设置中关闭；
   - 便捷入口：App Intent「续签侧载应用」（可选指定应用 ID）、深链 `gtgo://renew` / `gtgo://sideload`、主屏幕长按快捷操作「一键续签」（未改动的旧默认快捷项会自动迁移为含一键续签的新默认项；快捷目标可在侧载设置中指定）。
 - 设置→权限提供全面权限自检：定位、通知、相机、相册、麦克风、本地网络（系统管理）与后台 App 刷新状态，并支持请求授权或跳转系统设置。
@@ -126,7 +126,9 @@ GT Go 使用 **hotd0g** 沙箱逃逸技术（无需越狱）直接读取广铁�
 
 ## 版本
 
-当前：6.33.0-beta.259（Build 259，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+当前：6.34.0-beta.260（Build 260，独立 6.x 测试分支 `gtgo-side`）。版本规则：大范围重构或重磅新功能升第一位，新增小功能升第二位，纯界面完善与修复升第三位；构建号每次累加；未指定正式版时保留 beta 标记。详见 [DESIGN.md](DESIGN.md)。
+
+6.34.0 后台驻留、内存上限与自动续签兜底：GT Go 主应用与 GTLiveProcess 扩展在 `Config/GTGo.entitlements` 增加 `com.apple.developer.kernel.increased-memory-limit` 与 `com.apple.developer.kernel.extended-virtual-addressing`，宿主与扩展补齐与 LiveContainer 一致的 `UIBackgroundModes`；独立应用重签自动为 App ID 开启并让重签器保留这两项内存权限，同时在 Info.plist 补 `audio` 后台模式；新增 `GTBackgroundKeepAlive`：窗口模式宿主在存在打开窗口时、GTLiveProcess 扩展进程与全屏子应用在后台播放静音循环音频，锁屏后继续保持进程存活；窗口模式持久化打开窗口列表、顺序、最小化与焦点状态，锁屏期间窗口进程被系统回收后回到前台自动重开窗口与 Dock，宿主重启后也可恢复；自动续签整点 Timer 在子应用/窗口后台驻留期间可继续运行，并新增 `BGProcessingTask`（`processing` 后台模式 + `com.ddh.GTGo.sideload.renew.processing`）作为系统唤醒兜底（自动续签仍按经典配对、时间窗口/间隔、当天成功续期去重、网络与本机回环可达等条件执行，跳过不写日志）。已安装的 GT Go 与独立应用需重新侧载签名/重签一次使新内存权限进入描述文件与签名 entitlements。验证：Debug 编译、Release IPA 打包、iOS 27.2 模拟器启动与后台静音音频保活（后台存活/前台停止）通过；真机锁屏后台驻留、内存权限描述文件分配、独立应用后台播放与自动续签待验收。
 
 6.33.0 独立应用 App Group 权限支持：独立应用重签前自动读取主应用与扩展声明的 `com.apple.security.application-groups`（二进制 entitlements 与原 `embedded.mobileprovision`），按 SideStore 规则为个人团队追加 Team ID（SideStore/LiveContainer 使用 `group.com.SideStore.SideStore.<TeamID>` / `group.com.rileytestut.AltStore.<TeamID>` 规范形式），自动创建/复用并分配 App Group 到主应用与扩展 App ID，再下载包含该权限的描述文件；重签器保留描述文件中的 App Group 权限，修复 LiveContainer+SideStore 组合包作为独立应用启动时报“App Group Container Inaccessible / Refusing to create or use a private sandbox fallback database”的问题。更新 GT Go 后需对已安装的 LC+SS 重新安装/重签一次使新描述文件生效。验证：Debug 编译与 Release IPA 打包通过；真机 App Group 描述文件分配与 LC+SS 启动待验收。
 

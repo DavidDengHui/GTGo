@@ -168,6 +168,7 @@ struct RootView: View {
         .onAppear {
             appearance.apply()
             ShortcutMenuStore.apply()
+            GTGuestWindowManager.shared().restoreWindowsIfNeeded()
             promptAccessIfNeeded()
             let sharedDefaults = UserDefaults(suiteName: SharedInboxFiles.appGroupIdentifiers.first ?? SharedInboxConstants.appGroupID)
             if let raw = UserDefaults.standard.string(forKey: "GTGuestPendingDeepLink")
@@ -256,6 +257,7 @@ struct RootView: View {
             if phase == .active {
                 appearance.apply()
                 ShortcutMenuStore.apply()
+                GTGuestWindowManager.shared().restoreWindowsIfNeeded()
                 AppUpdateService.shared.handleForegroundAfterInstallIfNeeded()
                 blinkModel.consumeDeferredFieldworkJumpIfNeeded()
                 consumePending()

@@ -5,6 +5,7 @@
 #import "utils.h"
 #import "Tweaks.h"
 #import "LCSharedUtils.h"
+#import "GTBackgroundKeepAlive.h"
 
 extern int LiveContainerMain(int argc, char *argv[]);
 
@@ -47,6 +48,7 @@ static int LiveProcessMain(int argc, char *argv[]) {
         return 1;
     }
     NSLog(@"[GTLiveProcess] configuration: %@", appInfo);
+    [GTBackgroundKeepAlive installExtensionGuard];
 
     NSMutableArray<NSURL *> *urls = [NSMutableArray array];
     NSArray *bookmarks = appInfo[@"bookmarks"];

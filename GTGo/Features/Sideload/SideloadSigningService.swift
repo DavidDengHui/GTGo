@@ -467,7 +467,12 @@ enum SideloadSigningService {
             guard let extensionAppID = existingAppIDs.first(where: {
                 $0.bundleIdentifier.caseInsensitiveCompare(extensionID) == .orderedSame
             }) else { continue }
-            if let profile = try? await portal.downloadProvisioningProfile(for: extensionAppID,
+            let preparedExtension = await prepareMemoryCapabilities(appID: extensionAppID,
+                                                                    bundleIdentifier: extensionID,
+                                                                    team: team,
+                                                                    session: session,
+                                                                    portal: portal)
+            if let profile = try? await portal.downloadProvisioningProfile(for: preparedExtension,
                                                                            isTeamProfile: true,
                                                                            type: .iOS,
                                                                            team: team,
@@ -536,6 +541,7 @@ enum SideloadSigningService {
         ) ?? originalMain
         let extensionEntries = BundleIDRewriter.extensionEntries(inAppAt: appURL)
         let requestedAppGroups = requestedAppGroupIdentifiers(in: appURL)
+        ensureAudioBackgroundMode(atAppURL: appURL)
         var existingAppIDs = try await portal.fetchAppIDs(for: team, session: session)
         let initiallyExistingAppIDs = existingAppIDs
 
@@ -846,8 +852,13 @@ enum SideloadSigningService {
         session: Session,
         portal: DeveloperPortal
     ) async -> AppID {
+        let positioned = await prepareMemoryCapabilities(appID: appID,
+                                                         bundleIdentifier: bundleID,
+                                                         team: team,
+                                                         session: session,
+                                                         portal: portal)
         let lower = bundleID.lowercased()
-        guard lower == "com.ddh.gtgo" || lower.hasPrefix("com.ddh.gtgo.") else { return appID }
+        guard lower == "com.ddh.gtgo" || lower.hasPrefix("com.ddh.gtgo.") else { return positioned }
         do {
             let groups = try await portal.fetchAppGroups(for: team, session: session)
             let group: AppGroup
@@ -861,7 +872,7 @@ enum SideloadSigningService {
                                                     team: team,
                                                     session: session)
             }
-            var updated = appID
+            var updated = positioned
             if updated.features[.appGroups]?.lowercased() != "true" {
                 updated.features[.appGroups] = "true"
                 if let saved = try? await portal.updateAppID(updated, team: team, session: session) {
@@ -873,8 +884,53 @@ enum SideloadSigningService {
             }
             return updated
         } catch {
-            return appID
+            return positioned
         }
+    }
+
+    /// 为应用与扩展开启免费的内存能力（Increased Memory Limit / Extended Virtual
+    /// Addressing），让侧载重签后的描述文件携带对应 entitlements，从而提高前后台
+    /// 内存上限、减少锁屏后被 jetsam 回收。与 App Group 一样尽力而为；个人免费团队
+    /// 同样包含这两项能力（见 SideSign Feature.freeFeatures）。
+    private static func prepareMemoryCapabilities(appID: AppID,
+                                                  bundleIdentifier: String,
+                                                  team: Team,
+                                                  session: Session,
+                                                  portal: DeveloperPortal) async -> AppID {
+        var updated = appID
+        var changed = false
+        for feature in [Feature.increasedMemoryLimit, Feature.extendedVirtualAddressing] {
+            if updated.features[feature]?.lowercased() != "true" {
+                updated.features[feature] = "true"
+                changed = true
+            }
+        }
+        guard changed else { return updated }
+        if let saved = try? await portal.updateAppID(updated, team: team, session: session) {
+            return saved
+        }
+        return updated
+    }
+
+    /// 独立应用重签时补齐 `UIBackgroundModes` 的 `audio` 声明：音乐、听书等应用于
+    /// 后台播放音频时才会被系统按音频后台模式保留；原本已声明则原样保留（写回时
+    /// 保持 XML/二进制 plist 格式）。
+    private static func ensureAudioBackgroundMode(atAppURL appURL: URL) {
+        let infoURL = appURL.appendingPathComponent("Info.plist")
+        guard let data = try? Data(contentsOf: infoURL) else { return }
+        var format = PropertyListSerialization.PropertyListFormat.xml
+        guard let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: &format) as? [String: Any] else {
+            return
+        }
+        var modes = (plist["UIBackgroundModes"] as? [String]) ?? []
+        guard !modes.contains(where: { $0.caseInsensitiveCompare("audio") == .orderedSame }) else { return }
+        modes.append("audio")
+        var updated = plist
+        updated["UIBackgroundModes"] = modes
+        guard let output = try? PropertyListSerialization.data(fromPropertyList: updated, format: format, options: 0) else {
+            return
+        }
+        try? output.write(to: infoURL, options: .atomic)
     }
 
     /// 读取待安装应用（含扩展）声明或原描述文件携带的 App Group 标识。
@@ -937,7 +993,12 @@ enum SideloadSigningService {
                                          team: Team,
                                          session: Session,
                                          portal: DeveloperPortal) async -> AppID {
-        guard !rawGroups.isEmpty else { return appID }
+        let positioned = await prepareMemoryCapabilities(appID: appID,
+                                                         bundleIdentifier: bundleIdentifier,
+                                                         team: team,
+                                                         session: session,
+                                                         portal: portal)
+        guard !rawGroups.isEmpty else { return positioned }
         var adjusted: [String] = []
         var seen = Set<String>()
         for raw in rawGroups {
@@ -947,9 +1008,9 @@ enum SideloadSigningService {
                   seen.insert(group.lowercased()).inserted else { continue }
             adjusted.append(group)
         }
-        guard !adjusted.isEmpty else { return appID }
+        guard !adjusted.isEmpty else { return positioned }
 
-        var updated = appID
+        var updated = positioned
         if updated.features[.appGroups]?.lowercased() != "true" {
             updated.features[.appGroups] = "true"
             if let saved = try? await portal.updateAppID(updated, team: team, session: session) {

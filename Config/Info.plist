@@ -5,6 +5,7 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.ddh.GTGo.sideload.renew</string>
+		<string>com.ddh.GTGo.sideload.renew.processing</string>
 	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>zh-Hans</string>
@@ -132,8 +133,14 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
-		<string>location</string>
+		<string>bluetooth-central</string>
+		<string>external-accessory</string>
 		<string>fetch</string>
+		<string>location</string>
+		<string>nearby-interaction</string>
+		<string>remote-notification</string>
+		<string>voip</string>
+		<string>processing</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict>

@@ -43,4 +43,8 @@
 
 - `SideSign/Sources/CodeSigning/CodeSignerAPI.swift`：`AppBundleSigner.prepare` 在按应用 entitlements 过滤描述文件权限时保留 `com.apple.security.application-groups`，即使应用二进制未声明该键，也将描述文件中已分配的 App Group 写入最终签名 entitlements；用于 LiveContainer+SideStore 等依赖共享 App Group 容器的独立应用。
 
+本地功能补丁（6.34.0-beta.260，后台驻留内存能力）：
+
+- `SideSign/Sources/CodeSigning/CodeSignerAPI.swift`：`AppBundleSigner.prepare` 同样保留描述文件中的 `com.apple.developer.kernel.increased-memory-limit` 与 `com.apple.developer.kernel.extended-virtual-addressing`（即使应用二进制未声明），使 GT Go、GTLiveProcess 与独立重签应用都能获得更大的内存上限，降低锁屏后被 jetsam 回收的概率。
+
 各包原始许可证/授权文件保留在各目录内。SideSign 负责 Apple Developer Portal 认证、证书/描述文件与 IPA 重签名；GTGo 只负责 UI、持久化、续签调度与基于本地回环的设备安装/卸载。

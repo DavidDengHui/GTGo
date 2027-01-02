@@ -106,6 +106,16 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.34.0 后台驻留、内存上限与自动续签兜底
+
+- 内存权限：`Config/GTGo.entitlements` 增加 `com.apple.developer.kernel.increased-memory-limit` 与 `com.apple.developer.kernel.extended-virtual-addressing`，打包脚本对主 App 与 `GTLiveProcess.appex` 使用同一份 entitlements；appcast 应用条目声明 `appPermissions.entitlements` 两项权限。`SideloadSigningService.prepareMemoryCapabilities` 在 `prepareOwnAppGroup` / `prepareAppGroups` / 扩展刷新路径中为 App ID 开启 `.increasedMemoryLimit` 与 `.extendedVirtualAddressing` 后再下载描述文件；vendored `SideSign/CodeSigning/CodeSignerAPI.swift` 保留描述文件中的两项内存权限写入签名 entitlements（独立应用即使未声明也获得）。
+- 后台模式：`Config/Info.plist` 的 `UIBackgroundModes` 与 `GuestRuntime/LiveProcess/Info.plist` 对齐 LiveContainer（audio / bluetooth-central / external-accessory / fetch / location / nearby-interaction / remote-notification / voip；宿主另含 processing）；独立应用重签在 Info.plist 中补齐 `UIBackgroundModes` 的 `audio`（保留原格式与已有项）。
+- 后台保活：`GTBackgroundKeepAlive`（`GuestRuntime/Core/GTBackgroundKeepAlive.{h,m}`，同时编入宿主与 GTLiveProcess）+ `GTBackgroundKeepAlive installHostGuard`（宿主：仅在有打开/待恢复子应用窗口时，后台以 8kHz 单声道静音 WAV + `AVAudioPlayer` 循环 + `AVAudioSessionCategoryPlayback`（必要时 `.mixWithOthers`）保持进程存活，回前台停止并保留 guest 自身音频会话）与 `installGuestProcessGuard`（全屏 guest 进程）/`installExtensionGuard`（GTLiveProcess 扩展进程，因 guest scene 始终保持 foreground 无自身后台通知，启动后即保持静音保活直到扩展退出）；处理 AVAudioSession 中断结束/路由丢失/媒体服务重置后重启播放。
+- 窗口/Dock 恢复：`GTGuestWindowManager` 持久化 `GTGuestActiveWindows`（displayName/bundleFolderName/containerFolderName/homePath/minimized）与 `GTGuestFocusedWindow`；窗口启动成功、最小化/恢复、焦点、关闭时更新；显式关闭移除记录，后台期间 guest 进程意外退出保留记录（含回前台 10 秒宽限），宿主启动/回前台（`restoreWindowsIfNeeded`，由 RootView onAppear、scenePhase active 与 `GTGuestWindowManager` 自身 `UIApplicationDidBecomeActiveNotification` 触发）按记录重新拉起窗口并恢复最小化与焦点，缺失应用记录自动清理；Dock 由恢复后的 live controllers 自动重建。
+- 自动续签：整点 Timer 在宿主/扩展被后台保活期间继续运行；`SideloadRenewScheduler` 注册并调度 `BGAppRefreshTask`（`com.ddh.GTGo.sideload.renew`）与 `BGProcessingTask`（`com.ddh.GTGo.sideload.renew.processing`，`requiresNetworkConnectivity = true`、`requiresExternalPower = false`），`Config/Info.plist` 的 `BGTaskSchedulerPermittedIdentifiers` 同步加入第二个标识；自动探测仍要求侧载功能/自动续签/定时续签开启、经典配对与账号、时间窗口/间隔满足、当天无成功续期日志（手动/自动均计入）、目标到期或达到定时间隔、Apple 网络可达且本机回环可用，任一条件不满足静默跳过且不写日志。
+- 说明：已安装的 GT Go 与独立应用需重新侧载/重签一次使新内存权限进入描述文件；自动续签的 BGTask 仍由 iOS 择机调度，不保证准点。
+- 验证：Debug 编译、Release IPA 打包、iOS 27.2 模拟器启动与后台静音音频保活（后台存活/回前台停止）通过；真机锁屏后的窗口/全屏子应用驻留、内存权限分配、独立应用后台播放、窗口/Dock 恢复与自动续签触发待验收。
+
 ### 6.33.0 独立应用 App Group 权限自动配置
 
 - `SideloadSigningService.resignAndInstall` 解包后通过 `requestedAppGroupIdentifiers(in:)` 从 `AppBundle` 主应用与全部 `.appex` 的二进制 entitlements 及原 `embedded.mobileprovision` 中提取 `com.apple.security.application-groups`（过滤占位符与非法标识）。

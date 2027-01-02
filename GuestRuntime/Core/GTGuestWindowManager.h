@@ -11,6 +11,14 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (BOOL)hasActiveWindowForContainer:(NSString *)containerFolderName;
 
+/// Whether any guest window is open now or persisted from a previous session
+/// and waiting to be restored (the background keep-alive guard reads this).
+- (BOOL)hasOpenWindows;
+
+/// Reopens persisted guest windows after the host launches or comes back to the
+/// foreground (for example after iOS ended a guest process while locked).
+- (void)restoreWindowsIfNeeded;
+
 /// 关闭指定子应用窗口并终止其运行进程（按数据容器目录名标识）。
 - (void)closeWindowForContainer:(NSString *)containerFolderName;
 

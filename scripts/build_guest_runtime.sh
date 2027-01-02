@@ -16,6 +16,7 @@ fi
 mkdir -p "$OUT_FRAMEWORKS" "$OUT_PLUGINS"
 
 INCLUDES=(
+  -I "$ROOT/GuestRuntime/Core"
   -I "$ROOT/GuestRuntime/Core/LiveContainer"
   -I "$ROOT/GuestRuntime/Core/LiveContainer/LivePlugInSupport"
   -I "$ROOT/GuestRuntime/Core/LiveContainer/Tweaks"
@@ -52,10 +53,11 @@ xcrun clang \
   -DGT_LIVE_PROCESS=1 \
   -isysroot "$SDK" \
   "${INCLUDES[@]}" \
-  -framework Foundation -framework UIKit -framework Security \
+  -framework Foundation -framework UIKit -framework Security -framework AVFoundation \
   -Wl,-undefined,dynamic_lookup \
   -Wl,-e,_NSExtensionMain \
   "$ROOT/GuestRuntime/LiveProcess/main.m" \
+  "$CORE/GTBackgroundKeepAlive.m" \
   "$LIVE/LCBootstrap.m" \
   "$LIVE/LCSharedUtils.m" \
   "$LIVE/LCMachOUtils.m" \

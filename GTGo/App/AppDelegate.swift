@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             QuickLaunch.shared.begin()
         }
         CrashReporter.install()
+        GTBackgroundKeepAlive.installHostGuard()
         SideloadNotificationCenter.shared.configure()
         SideloadRenewScheduler.register()
         ShortcutMenuStore.apply()
