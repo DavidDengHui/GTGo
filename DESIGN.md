@@ -106,6 +106,14 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.35.0 自动续签跳过原因日志
+
+- `SideloadManager.performHourlyAutoRenewProbe` 的所有条件跳过分支改为记录日志：`logAutoRenewSkip(_:now:)` 生成 `action = "自动续签跳过"`、`trigger = "自动续签"`、`success = false`、`message = 具体原因` 的条目，写入统一 `renewalLogs`（最多 300 条）。
+- 覆盖原因：正在执行其他任务；今日已成功续期；未到定时续签间隔（含剩余小时/天）；当前不在自定义续签时间窗口内；未导入经典配对文件；尚未登录 Apple ID；当前没有到期或达到定时周期的应用；Apple 服务网络不可达；本机回环接口不可用；本机回环连接不可用；后台续签任务被系统中断。
+- 通过 UserDefaults `sideload.lastAutoRenewSkipSignature` 按「当前小时起点 + 原因」去重，同一小时同一原因只记一次，清空续签日志时重置；跳过条目 `success = false` 且 action 非实际续签动作，不参与 `hasCompletedRenewalToday` 判定；取消/实际续签失败仍沿用既有失败日志。
+- `RenewalLogView` 将 action 含「跳过」的条目显示为灰色减号图标与「跳过」状态（不再显示为红色失败），空状态与页脚文案补充自动跳过原因说明。
+- 验证：Debug 编译与 Release IPA 打包通过；自动跳过日志展示与真机自动续签待验收。
+
 ### 6.34.0 后台驻留、内存上限与自动续签兜底
 
 - 内存权限：`Config/GTGo.entitlements` 增加 `com.apple.developer.kernel.increased-memory-limit` 与 `com.apple.developer.kernel.extended-virtual-addressing`，打包脚本对主 App 与 `GTLiveProcess.appex` 使用同一份 entitlements；appcast 应用条目声明 `appPermissions.entitlements` 两项权限。`SideloadSigningService.prepareMemoryCapabilities` 在 `prepareOwnAppGroup` / `prepareAppGroups` / 扩展刷新路径中为 App ID 开启 `.increasedMemoryLimit` 与 `.extendedVirtualAddressing` 后再下载描述文件；vendored `SideSign/CodeSigning/CodeSignerAPI.swift` 保留描述文件中的两项内存权限写入签名 entitlements（独立应用即使未声明也获得）。

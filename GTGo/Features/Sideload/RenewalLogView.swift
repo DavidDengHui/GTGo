@@ -13,7 +13,7 @@ struct RenewalLogView: View {
             if entries.isEmpty {
                 EmptyHint(symbol: "doc.text.magnifyingglass",
                           title: "暂无续签日志",
-                          message: "记录手动、自动与定时续签结果。")
+                          message: "记录手动、自动与定时续签结果及自动跳过原因。")
             } else {
                 List {
                     Section {
@@ -23,7 +23,7 @@ struct RenewalLogView: View {
                     } header: {
                         Text("续签记录（\(entries.count)）")
                     } footer: {
-                        Text("最多 300 条，含自动与定时续签。")
+                        Text("最多 300 条，含自动与定时续签及自动跳过原因。")
                     }
                 }
                 .listStyle(.insetGrouped)
@@ -51,10 +51,13 @@ struct RenewalLogView: View {
     }
 
     private func row(_ entry: SideloadRenewalLogEntry) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: entry.success ? "checkmark.circle.fill" : "xmark.octagon.fill")
+        let skipped = entry.action.contains("跳过")
+        let statusText = skipped ? "跳过" : (entry.success ? "成功" : "失败")
+        let statusColor: Color = skipped ? .secondary : (entry.success ? Theme.green : Theme.red)
+        return HStack(alignment: .top, spacing: 10) {
+            Image(systemName: skipped ? "minus.circle.fill" : (entry.success ? "checkmark.circle.fill" : "xmark.octagon.fill"))
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(entry.success ? Theme.green : Theme.red)
+                .foregroundStyle(statusColor)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -80,9 +83,9 @@ struct RenewalLogView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
-                Text("\(entry.action) · \(entry.success ? "成功" : "失败")")
+                Text("\(entry.action) · \(statusText)")
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(entry.success ? Theme.green : Theme.red)
+                    .foregroundStyle(statusColor)
                 Text(entry.message)
                     .font(.caption)
                     .foregroundStyle(.secondary)

@@ -46,6 +46,7 @@ enum SideloadSettingsKeys {
     static let renewLeadDays = "sideload.renewLeadDays"
     static let schedule = "sideload.schedule"
     static let lastScheduledRun = "sideload.lastScheduledRun"
+    static let lastAutoRenewSkipSignature = "sideload.lastAutoRenewSkipSignature"
     static let anisetteMode = "sideload.anisetteMode"
     static let anisetteManualServer = "sideload.anisetteManualServer"
     static let anisetteCustomServer = "sideload.anisetteCustomServer"
@@ -771,6 +772,7 @@ final class SideloadManager: ObservableObject {
 
     func clearRenewalLogs() {
         renewalLogs = []
+        defaults.removeObject(forKey: SideloadSettingsKeys.lastAutoRenewSkipSignature)
         SideloadStore.saveRenewalLogs([])
     }
 
@@ -2889,41 +2891,101 @@ final class SideloadManager: ObservableObject {
         }
     }
 
-    private func scheduleTimeRequirementMet(now: Date) -> Bool {
-        guard autoRenewEnabled, scheduledRenewal != .off else { return false }
+    private func scheduleSkipReason(now: Date) -> String? {
+        guard autoRenewEnabled, scheduledRenewal != .off else { return "自动续签已关闭" }
         if scheduledRenewal == .custom, !SideloadScheduleConfig.window().contains(now) {
-            return false
+            return "当前不在自定义续签时间窗口内"
         }
         let interval = SideloadScheduleConfig.interval()
-        if let last = defaults.object(forKey: SideloadSettingsKeys.lastScheduledRun) as? Date,
-           now.timeIntervalSince(last) < interval {
-            return false
+        if let last = defaults.object(forKey: SideloadSettingsKeys.lastScheduledRun) as? Date {
+            let elapsed = now.timeIntervalSince(last)
+            if elapsed < interval {
+                let remaining = max(interval - elapsed, 60)
+                let hours = Int(ceil(remaining / 3600))
+                if hours > 24 {
+                    return "未到定时续签间隔（约 \(Int(ceil(Double(hours) / 24))) 天后）"
+                }
+                return "未到定时续签间隔（约 \(hours) 小时后）"
+            }
         }
-        return true
+        return nil
+    }
+
+    /// 自动续签每次被跳过都写入续签日志，按「小时 + 原因」去重，避免同一原因在
+    /// 前台/定时探测中重复刷屏；原因变化或跨小时后会再次记录。
+    private func logAutoRenewSkip(_ reason: String, now: Date = Date()) {
+        let calendar = Calendar.current
+        let hourStart = calendar.dateInterval(of: .hour, for: now)?.start ?? now
+        let signature = "\(Int(hourStart.timeIntervalSince1970))|\(reason)"
+        if defaults.string(forKey: SideloadSettingsKeys.lastAutoRenewSkipSignature) == signature {
+            return
+        }
+        defaults.set(signature, forKey: SideloadSettingsKeys.lastAutoRenewSkipSignature)
+        appendRenewalLog(appName: "GT Go",
+                         bundleIdentifier: "",
+                         action: "自动续签跳过",
+                         success: false,
+                         message: reason,
+                         silent: true)
     }
 
     private func performHourlyAutoRenewProbe(ignoreHourlyDedupe: Bool = false) async {
         guard autoRenewSchedulerActive else { return }
-        guard !hourlyProbeActive, !isBusy else { return }
+        guard !hourlyProbeActive else { return }
+        if isBusy {
+            logAutoRenewSkip("正在执行其他任务，本次跳过")
+            return
+        }
         let now = Date()
         let calendar = Calendar.current
-        guard !hasCompletedRenewalToday(now: now) else { return }
+        if hasCompletedRenewalToday(now: now) {
+            logAutoRenewSkip("今日已成功续期，本次跳过", now: now)
+            return
+        }
         let hourStart = calendar.dateInterval(of: .hour, for: now)?.start ?? now
         if !ignoreHourlyDedupe, lastHourlyProbeHour == hourStart { return }
         lastHourlyProbeHour = hourStart
-        guard scheduleTimeRequirementMet(now: now) else { return }
-        guard PairingStore.hasClassicPairing else { return }
-        guard !accounts.isEmpty else { return }
+        if let reason = scheduleSkipReason(now: now) {
+            logAutoRenewSkip(reason, now: now)
+            return
+        }
+        guard PairingStore.hasClassicPairing else {
+            logAutoRenewSkip("未导入经典配对文件，请先在设置 → 设备配对导入", now: now)
+            return
+        }
+        guard !accounts.isEmpty else {
+            logAutoRenewSkip("尚未登录 Apple ID", now: now)
+            return
+        }
         let ids = Array(Set(dueItemIDs(now: now) + scheduledItemIDs(now: now)))
         let extras = dueInstalledExtras(force: false)
         let includeSelf = selfRenewDue(force: false)
-        guard !ids.isEmpty || !extras.isEmpty || includeSelf else { return }
-        guard await AppUpdateService.appleReachable() else { return }
-        guard LocalLoopback.hasUsableInterface else { return }
+        guard !ids.isEmpty || !extras.isEmpty || includeSelf else {
+            logAutoRenewSkip("当前没有到期或达到定时周期的应用", now: now)
+            return
+        }
+        guard await AppUpdateService.appleReachable() else {
+            logAutoRenewSkip("Apple 服务网络不可达", now: now)
+            return
+        }
+        guard LocalLoopback.hasUsableInterface else {
+            logAutoRenewSkip("本机回环接口不可用（需连接 Wi-Fi 或个人热点）", now: now)
+            return
+        }
         let loopback = await NetworkStatus.probe(timeout: 1.5)
-        guard loopback.reachable else { return }
-        guard !isBusy, !hourlyProbeActive else { return }
-        guard !hasCompletedRenewalToday() else { return }
+        guard loopback.reachable else {
+            logAutoRenewSkip("本机回环连接不可用", now: now)
+            return
+        }
+        guard !hourlyProbeActive else { return }
+        if isBusy {
+            logAutoRenewSkip("正在执行其他任务，本次跳过", now: now)
+            return
+        }
+        if hasCompletedRenewalToday() {
+            logAutoRenewSkip("今日已成功续期，本次跳过", now: now)
+            return
+        }
 
         hourlyProbeActive = true
         let previousStatus = statusMessage
@@ -2953,6 +3015,9 @@ final class SideloadManager: ObservableObject {
             isBusy = false
             busyText = nil
             _ = await refreshSelfProfile(silent: true)
+        }
+        if Task.isCancelled {
+            logAutoRenewSkip("后台续签任务被系统中断", now: now)
         }
         SideloadRenewScheduler.scheduleIfNeeded()
     }
