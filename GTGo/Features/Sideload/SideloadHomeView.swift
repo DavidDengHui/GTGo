@@ -106,6 +106,11 @@ struct SideloadHomeView: View {
                     manager.debugShowBundleIDConfirmation()
                 }
             }
+            if env["GT_SHOW_EXTENSION_CHOICE"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    manager.debugShowExtensionSigningChoice()
+                }
+            }
             if env["GT_SHOW_SUBAPP_SHORTCUT"] != nil, let app = subApps.apps.first {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 11.5) { sendToHomeScreen(app) }
             }
@@ -363,7 +368,11 @@ struct SideloadHomeView: View {
     }
 
     private var installedLibraryItems: [SideloadedIPA] {
-        manager.library.filter { manager.installedApp(matching: $0) != nil }
+        var seen = Set<String>()
+        return manager.library.filter { item in
+            guard let app = manager.installedApp(matching: item) else { return false }
+            return seen.insert(app.bundleIdentifier.lowercased()).inserted
+        }
     }
 
     private var uninstalledLibraryItems: [SideloadedIPA] {
@@ -372,7 +381,10 @@ struct SideloadHomeView: View {
 
     private var librarySection: some View {
         let installedItems = installedLibraryItems.compactMap { manager.installedApp(matching: $0) }
-        let installedExtras = manager.managedInstalledSideloadApps
+        var seen = Set(installedItems.map { $0.bundleIdentifier.lowercased() })
+        let installedExtras = manager.managedInstalledSideloadApps.filter {
+            seen.insert($0.bundleIdentifier.lowercased()).inserted
+        }
         return Section {
             if installedItems.isEmpty && installedExtras.isEmpty {
                 Text(manager.installedAppsScanning ? "正在扫描本机已安装应用…" : "暂无独立应用")

@@ -497,6 +497,7 @@ enum SideloadSigningService {
         installMode: SideloadInstallMode = .overwrite,
         explicitInstallChoice: Bool = false,
         preserveBundleIdentifiers: Bool = false,
+        sharedMainProfileForExtensions: Bool = false,
         skipCustomization: Bool = false,
         progress: (@Sendable (String) -> Void)? = nil
     ) async throws -> ResignedInstallResult {
@@ -609,49 +610,29 @@ enum SideloadSigningService {
         var profiles: [ProvisioningProfile] = [mainProfile]
         var signedExtensionIDs: [String] = []
         for entry in extensionEntries {
-            if preserveBundleIdentifiers {
-                // 续签既有应用：不新建扩展 App ID，也不追加 .GTGo 尾缀；
-                // 仅当缓存副本的扩展前缀与已安装主包名前缀不一致时，按 iOS 要求映射为 <主包名>.<扩展后缀>。
-                let desiredExtensionID: String
-                let extLower = entry.bundleIdentifier.lowercased()
-                let sourceLower = sourceMain.lowercased()
-                let mainLower = newMain.lowercased()
-                if extLower.hasPrefix(mainLower + ".") {
-                    desiredExtensionID = entry.bundleIdentifier
-                } else if extLower.hasPrefix(sourceLower + ".") {
-                    desiredExtensionID = newMain + entry.bundleIdentifier.dropFirst(sourceMain.count)
-                } else {
-                    // 缓存副本可能是改名前的原扩展 ID（如 com.vendor.app.LiveProcess），
-                    // 按共同点分前缀取扩展后缀并挂到已安装主包名下，满足 iOS 扩展前缀要求。
-                    let extParts = entry.bundleIdentifier.split(separator: ".").map(String.init)
-                    let mainParts = newMain.split(separator: ".").map(String.init)
-                    var common = 0
-                    while common < extParts.count && common < mainParts.count &&
-                            extParts[common].caseInsensitiveCompare(mainParts[common]) == .orderedSame {
-                        common += 1
-                    }
-                    if common >= 2 && common < extParts.count {
-                        desiredExtensionID = newMain + "." + extParts[common...].joined(separator: ".")
-                    } else if let last = extParts.last, !last.isEmpty {
-                        desiredExtensionID = newMain + "." + last
-                    } else {
-                        desiredExtensionID = newMain + ".extension"
-                    }
-                }
+            if preserveBundleIdentifiers || sharedMainProfileForExtensions {
+                // 续签既有应用，或用户选择扩展共用主包名：不新建扩展 App ID，也不追加 .GTGo 尾缀；
+                // 仅当扩展前缀与主包名前缀不一致时，按 iOS 要求映射为 <主包名>.<扩展后缀>。
+                let desiredExtensionID = mappedExtensionBundleIdentifier(originalExtension: entry.bundleIdentifier,
+                                                                         sourceMain: sourceMain,
+                                                                         newMain: newMain)
                 if desiredExtensionID.caseInsensitiveCompare(entry.bundleIdentifier) != .orderedSame {
                     try BundleIDRewriter.updateBundleIdentifier(infoPlistURL: entry.infoPlistURL,
                                                                  to: desiredExtensionID)
                 }
-                // 本团队已注册的扩展 App ID 复用原描述文件；未单独注册的扩展由主描述文件签名（与 SideStore 使用主描述文件一致）。
-                if let existingExtension = existingAppIDs.first(where: {
-                    $0.bundleIdentifier.caseInsensitiveCompare(desiredExtensionID) == .orderedSame
-                }), let profile = try? await portal.downloadProvisioningProfile(
-                    for: existingExtension,
-                    isTeamProfile: true,
-                    type: .iOS,
-                    team: team,
-                    session: session
-                ) {
+                // 续签既有应用时，本团队已注册的扩展 App ID 复用原描述文件；
+                // 共用主包名模式不查询/注册扩展 App ID，全部扩展由主描述文件签名。
+                if !sharedMainProfileForExtensions,
+                   let existingExtension = existingAppIDs.first(where: {
+                       $0.bundleIdentifier.caseInsensitiveCompare(desiredExtensionID) == .orderedSame
+                   }),
+                   let profile = try? await portal.downloadProvisioningProfile(
+                       for: existingExtension,
+                       isTeamProfile: true,
+                       type: .iOS,
+                       team: team,
+                       session: session
+                   ) {
                     profiles.append(profile)
                 }
                 signedExtensionIDs.append(desiredExtensionID)
@@ -733,6 +714,33 @@ enum SideloadSigningService {
             signedExtensionBundleIdentifiers: signedExtensionIDs,
             didRenameBundleIdentifier: newMain.caseInsensitiveCompare(originalMain) != .orderedSame
         )
+    }
+
+    private static func mappedExtensionBundleIdentifier(originalExtension: String,
+                                                        sourceMain: String,
+                                                        newMain: String) -> String {
+        let extLower = originalExtension.lowercased()
+        let sourceLower = sourceMain.lowercased()
+        let mainLower = newMain.lowercased()
+        if extLower.hasPrefix(mainLower + ".") {
+            return originalExtension
+        }
+        if extLower.hasPrefix(sourceLower + ".") {
+            return newMain + originalExtension.dropFirst(sourceMain.count)
+        }
+        let extParts = originalExtension.split(separator: ".").map(String.init)
+        let mainParts = newMain.split(separator: ".").map(String.init)
+        var common = 0
+        while common < extParts.count && common < mainParts.count &&
+                extParts[common].caseInsensitiveCompare(mainParts[common]) == .orderedSame {
+            common += 1
+        }
+        if common >= 2 && common < extParts.count {
+            return newMain + "." + extParts[common...].joined(separator: ".")
+        } else if let last = extParts.last, !last.isEmpty {
+            return newMain + "." + last
+        }
+        return newMain + ".extension"
     }
 
     private static func deduplicatedBundleIDs(_ ids: [String]) -> [String] {

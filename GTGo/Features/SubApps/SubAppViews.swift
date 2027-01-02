@@ -56,6 +56,11 @@ struct InstallChoiceSheet: View {
                                     Text("\(item.bundleIdentifier) · \(item.version)")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
+                                    if !item.extensionBundleIdentifiers.isEmpty {
+                                        Text("含 \(item.extensionBundleIdentifiers.count) 个扩展，安装时可选择共用主包名或分别注册 App ID")
+                                            .font(.caption2)
+                                            .foregroundStyle(.tertiary)
+                                    }
                                 }
                             }
                         }

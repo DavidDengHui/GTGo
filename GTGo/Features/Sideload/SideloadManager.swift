@@ -271,6 +271,7 @@ final class SideloadManager: ObservableObject {
     private var twoFactorContinuation: CheckedContinuation<TwoFactorResponse, Error>?
     private var installChoiceContinuation: CheckedContinuation<SideloadInstallMode?, Never>?
     private var bundleIDContinuation: CheckedContinuation<String?, Never>?
+    private var extensionSigningContinuation: CheckedContinuation<Bool?, Never>?
     private var activeInstalledAppsScanID: UUID?
     private var externalIconBundleCache: [String: URL] = [:]
     private var externalIconLookupAttempted = Set<String>()
@@ -794,7 +795,7 @@ final class SideloadManager: ObservableObject {
             let updated = cache.apps.map {
                 Self.applyingCurrentAppVersion(to: Self.applyingLocalBackupMetadata(to: $0))
             }
-            installedApps = updated
+            installedApps = Self.deduplicatedInstalledApps(updated)
             installedAppsLastScannedAt = cache.generatedAt
             // 缓存仅用于秒显；启动后自动重新扫描/快速校正，避免已卸载或旧描述文件长期残留。
             installedAppsCacheStale = true
@@ -805,9 +806,9 @@ final class SideloadManager: ObservableObject {
             if installedAppManagementEnabled { installedAppsCacheStale = true }
             if let managed = SideloadStore.loadManagedSideloadAppsCache() {
                 // 关闭本机应用管理或全量缓存不可用时，先用轻量持久化缓存秒显独立应用。
-                installedApps = managed.map {
+                installedApps = Self.deduplicatedInstalledApps(managed.map {
                     Self.applyingCurrentAppVersion(to: Self.applyingLocalBackupMetadata(to: $0))
-                }
+                })
             }
         }
         AppContainerIndex.shared.register(apps: installedApps)
@@ -1224,6 +1225,47 @@ final class SideloadManager: ObservableObject {
         continuation?.resume(returning: bundleID)
     }
 
+    private func resumeExtensionSigningChoice(_ sharedMainProfile: Bool?) {
+        awaitingUserConfirmation = false
+        let continuation = extensionSigningContinuation
+        extensionSigningContinuation = nil
+        continuation?.resume(returning: sharedMainProfile)
+    }
+
+    /// 安装带扩展的独立应用时询问：扩展共用主描述文件（不额外注册 App ID）或分别注册扩展包名。
+    private func askExtensionSigningChoice(appName: String, extensionIDs: [String]) async -> Bool? {
+        if let pending = extensionSigningContinuation {
+            extensionSigningContinuation = nil
+            pending.resume(returning: nil)
+        }
+        guard Self.topViewController() != nil else { return true }
+        awaitingUserConfirmation = true
+        try? await Task.sleep(nanoseconds: 60_000_000)
+        return await withCheckedContinuation { continuation in
+            guard let top = Self.topViewController() else {
+                awaitingUserConfirmation = false
+                continuation.resume(returning: true)
+                return
+            }
+            extensionSigningContinuation = continuation
+            let count = extensionIDs.count
+            let preview = extensionIDs.prefix(3).joined(separator: "\n")
+            let more = count > 3 ? "\n…等共 \(count) 个扩展" : ""
+            let message = "「\(appName)」包含 \(count) 个应用扩展。\n\n共用主包名：扩展使用主描述文件签名，不额外注册 App ID（推荐，节省名额）。\n分别注册：每个扩展单独创建/复用 App ID，可能占用免费账号 10 个名额。\n\n\(preview)\(more)"
+            let alert = UIAlertController(title: "检测到应用扩展", message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "共用主包名（推荐）", style: .default) { [weak self] _ in
+                self?.resumeExtensionSigningChoice(true)
+            })
+            alert.addAction(UIAlertAction(title: "分别注册扩展包名", style: .destructive) { [weak self] _ in
+                self?.resumeExtensionSigningChoice(false)
+            })
+            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in
+                self?.resumeExtensionSigningChoice(nil)
+            })
+            top.present(alert, animated: true)
+        }
+    }
+
     /// 「安装时确认包名」开启时弹窗：可编辑 Bundle ID；快捷加尾缀作为勾选条目，只更新输入框，需手动确认安装。
     private func askBundleIDConfirmation(appName: String,
                                         defaultID: String,
@@ -1319,6 +1361,20 @@ final class SideloadManager: ObservableObject {
                                                        originalID: "com.example.demo",
                                                        teamIdentifier: "DEMO123456")
             statusMessage = "调试包名：\(result ?? "已取消")"
+        }
+    }
+
+    func debugShowExtensionSigningChoice() {
+        Task {
+            let result = await askExtensionSigningChoice(
+                appName: "示例应用",
+                extensionIDs: [
+                    "com.example.demo.ShareExtension",
+                    "com.example.demo.WidgetExtension",
+                    "com.example.demo.LiveActivityExtension"
+                ]
+            )
+            statusMessage = result == nil ? "已取消扩展签名方式" : (result == true ? "扩展共用主包名" : "扩展分别注册包名")
         }
     }
     #endif
@@ -3103,11 +3159,28 @@ final class SideloadManager: ObservableObject {
                 }
                 bundleIDOverride = chosen
             }
-            let udid = try await SideloadDeviceEngine.fetchUDID(pairingPath: pairingPath)
             let ipaURL = try SideloadStore.ipaURL(for: item)
             guard FileManager.default.fileExists(atPath: ipaURL.path) else {
                 throw SideloadUserError("原始 IPA 已丢失，请重新导入。")
             }
+            var extensionIDs = item.extensionBundleIdentifiers
+            if extensionIDs.isEmpty,
+               let inspected = try? SideloadIPAInspector.inspect(ipaURL) {
+                extensionIDs = inspected.extensionBundleIdentifiers
+            }
+            var sharedMainProfileForExtensions = true
+            if !preservingInstalledBundleID, !extensionIDs.isEmpty, !silent {
+                guard let useSharedMainProfile = await askExtensionSigningChoice(appName: item.name,
+                                                                                 extensionIDs: extensionIDs) else {
+                    statusMessage = "已取消安装 \(item.name)"
+                    appendRenewalLog(appName: item.name, bundleIdentifier: item.bundleIdentifier,
+                                     action: "书库续签", success: false, message: "用户取消扩展签名方式",
+                                     silent: silent)
+                    return false
+                }
+                sharedMainProfileForExtensions = useSharedMainProfile
+            }
+            let udid = try await SideloadDeviceEngine.fetchUDID(pairingPath: pairingPath)
             let result = try await SideloadSigningService.resignAndInstall(
                 item: item,
                 ipaURL: ipaURL,
@@ -3124,6 +3197,7 @@ final class SideloadManager: ObservableObject {
                 installMode: installMode,
                 explicitInstallChoice: explicitChoice,
                 preserveBundleIdentifiers: preservingInstalledBundleID,
+                sharedMainProfileForExtensions: sharedMainProfileForExtensions,
                 progress: { text in
                     Task { @MainActor [weak self] in
                         self?.busyText = "\(item.name)：\(text)"
@@ -3132,6 +3206,7 @@ final class SideloadManager: ObservableObject {
             )
 
             updated = item
+            if !extensionIDs.isEmpty { updated.extensionBundleIdentifiers = extensionIDs }
             updated.expirationDate = result.profile.expirationDate
             updated.lastRenewedAt = Date()
             updated.lastError = nil
@@ -3163,6 +3238,9 @@ final class SideloadManager: ObservableObject {
             var doneMessage = silent ? "已自动续签 \(item.name)" : "已续签并安装 \(item.name)"
             if result.didRenameBundleIdentifier {
                 doneMessage += "（原包名被占，已改用 \(result.signedBundleIdentifier)）"
+            }
+            if !extensionIDs.isEmpty, !preservingInstalledBundleID {
+                doneMessage += sharedMainProfileForExtensions ? "（扩展共用主包名，不额外占用 App ID）" : "（扩展已分别注册包名）"
             }
             statusMessage = doneMessage
             appendRenewalLog(
@@ -4628,9 +4706,24 @@ final class SideloadManager: ObservableObject {
         return updated
     }
 
+    private nonisolated static func deduplicatedInstalledApps(_ apps: [InstalledDeviceApp]) -> [InstalledDeviceApp] {
+        var result: [InstalledDeviceApp] = []
+        var indexByID: [String: Int] = [:]
+        for app in apps {
+            let key = app.bundleIdentifier.lowercased()
+            if let index = indexByID[key] {
+                result[index] = app
+            } else {
+                indexByID[key] = result.count
+                result.append(app)
+            }
+        }
+        return result
+    }
+
     private func applyInstalledAppMetadata(_ apps: [InstalledDeviceApp]) -> [InstalledDeviceApp] {
         let libraryIDs = Set(library.map { $0.bundleIdentifier.lowercased() })
-        return apps.map { app in
+        let mapped = apps.map { app in
             var updated = Self.applyingLocalBackupMetadata(to: app)
             updated = Self.applyingCurrentAppVersion(to: updated)
             let key = app.bundleIdentifier.lowercased()
@@ -4656,6 +4749,7 @@ final class SideloadManager: ObservableObject {
             }
             return updated
         }
+        return Self.deduplicatedInstalledApps(mapped)
     }
 
     /// 同步保存完整应用缓存与轻量侧载缓存，确保重启后独立应用列表、包名与描述文件保持最新。

@@ -106,6 +106,13 @@
 - 缩略图走异步加载 + `NSCache`（见 `AppModel.imageThumbnail`）。
 - 列表行保持轻量：不嵌套大面积模糊、阴影、渐变叠层。
 
+### 6.32.1-beta.257 扩展签名方式选择与独立应用列表去重
+
+- `SideloadSigningService.resignAndInstall` 新增 `sharedMainProfileForExtensions`：为 true 时不解析/注册扩展 App ID，扩展 Bundle ID 经 `mappedExtensionBundleIdentifier` 映射到主包名前缀并共用主描述文件签名（与 SideStore Use Main Profile 一致）；保留原有 `preserveBundleIdentifiers` 续签复用与分别注册扩展 App ID 的路径。
+- `SideloadManager` 在非静默安装且非沿用既有包名、检测到 `extensionBundleIdentifiers` 非空时，通过 `askExtensionSigningChoice` 弹出「检测到应用扩展」选择：共用主包名（推荐，不额外占用 App ID，默认）或分别注册扩展包名（可能占用免费账号 10 个名额），支持取消；IPA 书库旧条目缺扩展列表时从 IPA 重新解析并回填。`InstallChoiceSheet` 安装包行提示扩展数量。
+- `SideloadHomeView.installedLibraryItems` 与 `librarySection` 按已安装 Bundle ID 去重，避免 IPA 书库重复条目全部匹配同一已安装应用时独立应用列表出现两行；`managedInstalledSideloadApps` 同步排除已显示条目。
+- 验证：Debug/Release IPA 编译与 iOS 27.2 模拟器扩展选择弹窗验证；真机共用主描述文件签名/安装与 App ID 名额节省待验收。
+
 ### 6.32.1-beta.256 独立应用安装即时写入与启动自动校正
 
 - `SideloadManager` 新增 `recordInstalledAppAfterInstall` 与 `persistInstalledAppCaches`：独立应用安装/重签成功后读取实际安装快照（失败时回退已签副本与入参）并立即更新 `installedApps`，写入完整 `installedApps` 缓存与 `managed-sideload-cache`，同时更新 `AppContainerIndex` 与账户应用安装标记；`tryRenewUsingDevice`、`renewInstalledAppUnlocked`、自定义名称/图标重签、修改包名均统一走该流程，卸载/批量卸载/残留清理也同步双缓存，重启后不会丢失新包名或回退旧信息。
