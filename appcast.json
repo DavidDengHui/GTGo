@@ -128,6 +128,16 @@
           "track": "nightly",
           "releases": [
             {
+              "version": "6.33.0-beta.259",
+              "buildVersion": "259",
+              "date": "2027-01-02T12:46:30Z",
+              "size": 7481012,
+              "minOSVersion": "15.0",
+              "downloadURL": "https://github.com/DavidDengHui/GTGo/releases/download/v6.33.0-beta.259/GTGo-beta-6.33.0-259.ipa",
+              "sidestoreUrl": "https://github.com/DavidDengHui/GTGo/releases/download/v6.33.0-beta.259/com.ddh.GTGo.ipa",
+              "localizedDescription": "gtgo-side 测试分支：\n- 独立应用重签自动识别并配置应用与扩展的 App Group 权限，按个人团队规则创建/分配共享分组后再下载描述文件。\n- 修复 LiveContainer+SideStore 组合独立应用启动报「App Group Container Inaccessible」的问题；更新后需重新安装/重签该类应用。\n最低系统 iOS 15.0。"
+            },
+            {
               "version": "6.32.1-beta.258",
               "buildVersion": "258",
               "date": "2027-01-02T12:19:43Z",
